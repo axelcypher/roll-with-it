@@ -14,6 +14,7 @@ export const HELPER_SEEN_MS = 45_000;
 const LAST_MS = 35_000; // however many stay silent, the paid way still has time to answer
 const SETTLE_MS = 1500; // a paid way waits until the plan is no longer being changed
 const FRESH_MS = 10 * 60_000;
+const MEMORY = 12_000; // characters of what happened so far
 
 const WORD: Record<Result, 'klappt' | 'haken' | 'scheitert'> = { k: 'klappt', h: 'haken', s: 'scheitert' };
 const RESULTS: Result[] = ['k', 'h', 's'];
@@ -226,6 +227,7 @@ export class Broker {
     const options = a ? effectOptions(scene, a) : { k: [], h: [], s: [] };
     const hero = a ? heroOf(adv, a.who) : null;
     const now = Date.now();
+    const memory = this.table.memory(MEMORY);
     const foes = scene.foes.map((f, i) => ({ id: `g${i}`, name: f.name, tp: s.foes[s.scene]?.[i] ?? f.hp, tp_voll: f.hp }));
     const data: Record<string, unknown> = {
       anfrage: id,
@@ -256,6 +258,7 @@ export class Broker {
       gruppe: adv.heroes.filter((h) => !s.away.includes(h.name)).map((h) => ({ name: h.name, art: h.sub, tp: s.hp[h.name] })),
       geheim: { fakten: scene.facts.map(([x, y]) => `${x}: ${y}`), merkzettel: s.notes.slice(0, 12).map((n) => n.text) },
       zuletzt: s.used.slice(-5).map((u) => u.text),
+      ...(memory ? { verlauf: memory } : {}),
     };
     const basis = a ? basisOf(a) : '';
     return { id, about, basis, kind, at: now, asked: [], askedAt: now, closed: false, answered: false, options, data };

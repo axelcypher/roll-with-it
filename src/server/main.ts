@@ -56,7 +56,7 @@ const app = createApp(db, {
   modelDir: env.SPEECH_MODEL_DIR ?? '',
   threads: Number(env.SPEECH_THREADS) || 4,
   eventHelper: env.EVENT_HELPER_NAME || 'KI',
-  paid: paidVendors.length ? { vendors: paidVendors, cap: Number(env.PAID_LIMIT || 5) } : undefined,
+  paid: paidVendors.length ? { vendors: paidVendors, cap: Number(env.PAID_LIMIT || 5), memory: env.PAID_MEMORY === '1' } : undefined,
   clientHeader: (env.CLIENT_HEADER || 'x-mcp-agent').toLowerCase(),
 });
 if (!secret('SETUP_CODE') && !app.auth.isSetUp && !(app.auth.owner && env.OIDC_ISSUER))

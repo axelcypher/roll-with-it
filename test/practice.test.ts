@@ -476,3 +476,77 @@ test('a break forgets nobody who was meant', async (t) => {
   await run(3000, () => says('Ach so.'));
   assert.equal(jobs[from]?.hero, jobs[1]!.hero);
 });
+
+/** Lets the game master talk until something has to be summed up. */
+const chatter = async (r: ReturnType<typeof room>, count: number, answer: (j: Job) => string | null) => {
+  for (let i = 0; i < count; i++) {
+    r.p.say(`Satz Nummer ${i} der Leitung.`);
+    await r.run(20_000, answer);
+  }
+};
+const NOTE = '- Tilda schuldet dem Wirt eine Ziege, das ist noch offen.';
+
+test('players remember the beginning of a long rehearsal, and all of it is kept', async (t) => {
+  const r = room(t);
+  r.p.start(true, 'normal', []);
+  r.p.say('Tilda, der Wirt will eine Ziege von dir.');
+  await chatter(r, 60, (j) => (j.hero ? says(`Aha, sagt ${j.hero}.`) : NOTE));
+  const notes = r.jobs.filter((j) => !j.hero);
+  assert.ok(notes.length >= 1, 'somebody summed it up');
+  assert.match(notes[0]!.full, /Ziege/);
+  assert.equal(notes[0]!.model, 'claude-haiku-5-5');
+  const last = r.jobs.findLast((j) => j.hero)!;
+  assert.match(last.full, /Was früher am Abend war[^]*Ziege[^]*Wort für Wort/);
+  assert.match(last.full, /Satz Nummer 59/);
+  assert.ok(last.full.length < 14_000 + 4000, 'the talk itself does not grow for ever');
+  // no message is missing between the chapters and the talk
+  const heard = notes.map((j) => j.full).join('\n') + last.full;
+  for (let i = 0; i < 60; i++) assert.ok(heard.includes(`Satz Nummer ${i} der`), `message ${i}`);
+
+  const run = r.table.evening;
+  const kept = r.db.history(run, true);
+  assert.equal(kept.filter((e) => e.kind === 'chat' && e.text.startsWith('Satz Nummer')).length, 60);
+  assert.ok(!JSON.stringify(r.db.history(run)).includes('Satz Nummer'), 'the talk is not mixed with the table');
+});
+
+test('the summary never gets to see what only the game master knows', async (t) => {
+  const r = room(t);
+  r.p.start(true, 'normal', []);
+  r.table.apply({ type: 'note', id: 'n-1', text: 'Der Wirt ist der Drache' });
+  await chatter(r, 50, (j) => (j.hero ? says('Aha.') : NOTE));
+  const { facts } = r.table.adventure.scenes[0]!;
+  assert.ok(r.jobs.some((j) => !j.hero));
+  for (const j of r.jobs)
+    for (const secret of ['Der Wirt ist der Drache', ...facts.map(([, x]) => x)])
+      assert.ok(!(j.system + j.full + j.news).includes(secret), secret);
+});
+
+test('without a usable summary the start of every message has to do', async (t) => {
+  const r = room(t);
+  r.p.start(true, 'normal', []);
+  r.p.say('Tilda, der Wirt will eine Ziege von dir.');
+  await chatter(r, 60, (j) => (j.hero ? says('Aha.') : ''));
+  assert.ok(r.jobs.filter((j) => !j.hero).length >= 2, 'it was tried twice');
+  assert.match(r.jobs.findLast((j) => j.hero)!.full, /Was früher am Abend war[^]*Ziege/);
+  assert.equal(r.p.view('off', 'x').paused, '');
+});
+
+test('nothing from one rehearsal gets into the next one, nor over a start from the beginning', async (t) => {
+  const r = room(t);
+  r.p.start(true, 'normal', []);
+  r.p.say('Hier liegt eine Banane.');
+  await chatter(r, 50, (j) => (j.hero ? says('Aha, die Banane.') : '- Alle reden über die Banane, lange schon.'));
+  r.table.apply({ type: 'reset' });
+  r.jobs.length = 0;
+  r.p.say('Tilda, es geht los.');
+  await r.run(5000, () => says('Gut.'));
+  assert.ok(r.jobs.length);
+  for (const j of r.jobs) assert.ok(!(j.full + j.news).includes('Banane'));
+  assert.match(r.jobs[0]!.full, /es geht los/);
+  r.p.end();
+  r.p.start(true, 'normal', []);
+  r.jobs.length = 0;
+  r.p.say('Tilda, noch einmal.');
+  await r.run(5000, () => says('Gut.'));
+  for (const j of r.jobs) assert.doesNotMatch(j.full + j.news, /Banane|es geht los/);
+});

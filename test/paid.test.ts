@@ -13,7 +13,7 @@ const good = { klappt: outcome('ja'), haken: outcome('halb'), scheitert: outcome
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 /** Stands in for the paid API: counts the calls and answers what the test wants. */
-async function start(t: TestContext, cap = 5, both = false) {
+async function start(t: TestContext, cap = 5, both = false, memory = false) {
   const calls: { body: Json; key: string; path: string }[] = [];
   const reply = { status: 200, text: JSON.stringify(good), stop: 'end_turn', out: 1000, cut: false, wait: 0, second: 200 };
   const api = createServer(async (req: IncomingMessage, res) => {
@@ -55,7 +55,7 @@ async function start(t: TestContext, cap = 5, both = false) {
   const url = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
   const vendors: VendorConfig[] = [{ vendor: 'anthropic', key: 'paid-key', model: 'claude-opus-5-6', url }];
   if (both) vendors.push({ vendor: 'openai', key: 'other-key', model: 'gpt-6.3-astra', url });
-  const paid = { vendors, cap };
+  const paid = { vendors, cap, memory };
   const app = createApp(db, {
     dist: '/nowhere',
     version: 'test',
@@ -108,6 +108,16 @@ test('with nobody else the paid API answers once, after the plan has settled', a
   assert.equal(calls[0]!.body.model, 'claude-opus-5-6');
   assert.equal(app.table.state.action?.ai.by, 'Claude API');
   assert.equal(way.state!.spent, 0.044); // 5000 in at 4.4 $ and 1000 out at 22 $ per million
+});
+
+test('what happened before is not paid for, unless somebody wants that', async (t) => {
+  for (const memory of [false, true]) {
+    const { app, act, calls } = await start(t, 5, false, memory);
+    app.table.apply({ type: 'note', id: 'n-1', text: 'Tilda schuldet Finn eine Ziege' });
+    act('act-1');
+    await until(() => calls.length === 1);
+    assert.equal(JSON.parse(calls[0]!.body.messages[0].content).verlauf !== undefined, memory);
+  }
 });
 
 test('a connected helper comes first, the paid API only after its silence', async (t) => {

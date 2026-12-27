@@ -9,6 +9,7 @@ import type { Table } from './table.ts';
 
 const PROTOCOLS = ['2025-03-26', '2025-06-18', '2025-11-25'];
 const WAIT_MS = 50_000;
+const MEMORY = 30_000; // characters
 const s = (description: string, more: object = {}) => ({ type: 'string', description, ...more });
 const object = (properties: object, required: string[] = []) => ({ type: 'object', additionalProperties: false, properties, required });
 
@@ -17,7 +18,7 @@ const TOOLS = [
   {
     name: 'lies_tisch',
     description:
-      'Zeigt Szene, Figuren mit Trefferpunkten, Gegner, Merkzettel, letzte Aktionen und die offene Anfrage. Enthält Geheimnisse der Spielleitung.',
+      'Zeigt Szene, Figuren mit Trefferpunkten, Gegner, Merkzettel, den ganzen bisherigen Verlauf und die offene Anfrage. Enthält Geheimnisse der Spielleitung.',
     inputSchema: object({}),
     annotations: { readOnlyHint: true },
   },
@@ -96,6 +97,7 @@ const EVENT_DEFINITION = {
       gruppe: { type: 'array', description: 'Alle Figuren' },
       geheim: { type: 'object', description: 'Fakten und Merkzettel, nur für die Spielleitung' },
       zuletzt: { type: 'array', description: 'Die letzten Aktionen' },
+      verlauf: { type: 'object', description: 'Was bisher am Abend passiert ist, nur für die Spielleitung. Alles davon zeigt lies_tisch' },
     },
   },
 };
@@ -155,6 +157,7 @@ export class Mcp {
       zaehler: scene.counter ? { name: scene.counter.name, stand: t.counters[t.scene], ziel: scene.counter.max } : null,
       geheim: { fakten: scene.facts.map(([a, b]) => `${a}: ${b}`), merkzettel: t.notes.map((n) => n.text) },
       zuletzt: t.used.slice(-10).map((u) => u.text),
+      verlauf: this.table.memory(MEMORY),
       offene_anfrage: this.broker.current()?.data ?? null,
     };
   }

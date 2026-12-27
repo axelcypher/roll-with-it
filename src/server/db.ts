@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import type { Entry, Log } from './history.ts';
 
 export interface TokenRow {
   hash: string;
@@ -39,6 +40,11 @@ export class Db {
         old_secret TEXT, old_until INTEGER, until INTEGER NOT NULL, error TEXT
       ) STRICT;
       CREATE TABLE IF NOT EXISTS answer_time (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, helper TEXT NOT NULL, ms INTEGER NOT NULL) STRICT;
+      CREATE TABLE IF NOT EXISTS history (
+        id INTEGER PRIMARY KEY, run TEXT NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL, ref TEXT NOT NULL,
+        gone INTEGER NOT NULL DEFAULT 0, json TEXT NOT NULL
+      ) STRICT;
+      CREATE INDEX IF NOT EXISTS history_run ON history (run, kind, ref);
     `);
   }
 
@@ -54,15 +60,34 @@ export class Db {
     this.db.prepare('INSERT INTO setting VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
   }
   /** All or nothing. */
-  setAll(values: Record<string, string>) {
+  setAll(values: Record<string, string>, log?: Log) {
     this.db.exec('BEGIN IMMEDIATE');
     try {
       for (const [key, value] of Object.entries(values)) this.set(key, value);
+      if (log) this.write(log);
       this.db.exec('COMMIT');
     } catch (e) {
       this.db.exec('ROLLBACK');
       throw e;
     }
+  }
+  private write({ run, add, gone }: Log) {
+    const put = this.db.prepare('INSERT INTO history (run, at, kind, ref, json) VALUES (?, ?, ?, ?, ?)');
+    for (const e of add) put.run(run, Date.now(), e.kind, e.ref, JSON.stringify(e));
+    if (gone) this.db.prepare('UPDATE history SET gone = 1 WHERE run = ? AND kind = ? AND ref = ?').run(run, gone.kind, gone.ref);
+  }
+  /** Somebody was interrupted: less was said than what is written down. */
+  rewrite(run: string, e: Entry) {
+    this.db.prepare('UPDATE history SET json = ? WHERE run = ? AND kind = ? AND ref = ?').run(JSON.stringify(e), run, e.kind, e.ref);
+  }
+  /** Everything of one evening or rehearsal, without what was taken back. */
+  history(run: string, chat = false): Entry[] {
+    const kinds = chat ? "kind = 'chat'" : "kind NOT IN ('chat', 'roll', 'change')";
+    const rows = this.db.prepare(`SELECT json FROM history WHERE run = ? AND gone = 0 AND ${kinds} ORDER BY id`).all(run);
+    return (rows as { json: string }[]).map((r) => JSON.parse(r.json));
+  }
+  hasHistory(run: string) {
+    return !!this.db.prepare("SELECT 1 FROM history WHERE run = ? AND kind <> 'chat' LIMIT 1").get(run);
   }
   unset(key: string) {
     this.db.prepare('DELETE FROM setting WHERE key = ?').run(key);
