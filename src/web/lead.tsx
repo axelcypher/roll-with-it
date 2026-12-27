@@ -721,7 +721,7 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
             onClick={() => store.do({ type: 'ai', on: !s.ai })}
           >
             <i aria-hidden="true" class={s.ai && !view.helpers.length ? 'leer' : ''} />
-            <span>{!s.ai ? 'KI aus' : (view.helpers[0] ?? (view.helpElsewhere === null ? 'Keine KI-Hilfe' : 'KI im anderen Spiel'))}</span>
+            <span>{!s.ai ? 'KI aus' : (view.helpers[0] ?? (view.helpElsewhere === null ? 'Keine KI-Hilfe' : 'KI woanders'))}</span>
           </button>
           <button
             class="ib"

@@ -33,12 +33,14 @@ export function TablePanel(p: { adv: Adventure; s: State; view: LeadView; store:
   const file = useRef<HTMLInputElement>(null);
   const base = view.join.url || location.origin;
   const link = `${base}/?code=${view.join.code}`;
-  const attempt = async (fn: () => Promise<unknown>, done = '') => {
+  /** `again`: what was typed stays there when it did not work. */
+  const attempt = async (fn: () => Promise<unknown>, done = '', again = false) => {
     try {
       await fn();
       setMessage(done);
     } catch (e) {
       setMessage(sayError(e));
+      if (again) return;
     }
     setSure('');
   };
@@ -121,10 +123,14 @@ export function TablePanel(p: { adv: Adventure; s: State; view: LeadView; store:
       <h3>Hilfe von der KI</h3>
       {view.helpElsewhere !== null && (
         <p class="sicher">
-          Deine Helfer sind gerade im Spiel „{view.helpElsewhere}“.
-          <button class="mini" onClick={() => attempt(() => api('/api/lead/help-here', {}), 'Die Helfer sind jetzt in diesem Spiel.')}>
-            Hierher holen
-          </button>
+          {view.helpElsewhere
+            ? `Deine Helfer sind gerade im Spiel „${view.helpElsewhere}“.`
+            : 'Die Helfer sind gerade in einem anderen Spiel.'}
+          {view.helpElsewhere && (
+            <button class="mini" onClick={() => attempt(() => api('/api/lead/help-here', {}), 'Die Helfer sind jetzt in diesem Spiel.')}>
+              Hierher holen
+            </button>
+          )}
         </p>
       )}
       <p>
@@ -188,9 +194,19 @@ export function TablePanel(p: { adv: Adventure; s: State; view: LeadView; store:
       <input ref={file} type="file" accept=".json,application/json" hidden onChange={(e) => read(e.currentTarget.files?.[0])} />
       {sure === 'load' ? (
         <p class="sicher">
-          „{loaded?.title}“ laden? Der Abend beginnt dann von vorn.
-          <button class="mini" onClick={() => attempt(() => api('/api/lead/adventure', loaded), 'Das Abenteuer ist geladen.')}>
-            Ja, laden
+          „{loaded?.title}“ laden? {view.practice ? 'Im Chatroom läuft noch eine Übung, sie endet damit. ' : ''}Der Abend beginnt dann
+          von vorn.
+          <button
+            class="mini"
+            onClick={() =>
+              attempt(
+                () => api('/api/lead/adventure' + (view.practice ? '?uebung=ende' : ''), loaded),
+                'Das Abenteuer ist geladen.',
+                true,
+              )
+            }
+          >
+            {view.practice ? 'Übung beenden und laden' : 'Ja, laden'}
           </button>
           <button class="mini" onClick={() => setSure('')}>
             Nein
@@ -232,10 +248,17 @@ export function TablePanel(p: { adv: Adventure; s: State; view: LeadView; store:
             onSubmit={(e) => {
               e.preventDefault();
               const data = Object.fromEntries(new FormData(e.currentTarget));
-              void attempt(() => api('/api/lead/code', data), 'Der neue Leitungscode gilt. Wer nur den alten kannte, ist abgemeldet.');
+              void attempt(
+                () => api('/api/lead/code', data),
+                'Der neue Leitungscode gilt. Wer nur den alten kannte, ist abgemeldet.',
+                true,
+              );
             }}
           >
-            <p>Damit kommst du auch ohne dein Konto auf diese Seite. Helfer und Mitspieler bleiben verbunden.</p>
+            <p>
+              {view.newCode === 'yes' && 'Damit kommst du auch ohne dein Konto auf diese Seite. '}
+              Die Mitspieler und deine Helfer bleiben verbunden.
+            </p>
             {view.newCode === 'old' && (
               <input name="old" type="password" aria-label="Bisheriger Leitungscode" placeholder="Bisheriger Code" required />
             )}
@@ -264,9 +287,11 @@ export function TablePanel(p: { adv: Adventure; s: State; view: LeadView; store:
           </div>
         ))}
       {view.accounts && (
-        <a class="link" href="/leitung?spiele">
-          Andere Spiele
-        </a>
+        <div>
+          <a class="link" href="/leitung?spiele">
+            Andere Spiele
+          </a>
+        </div>
       )}
       <button class="link" onClick={() => attempt(async () => (await api('/api/lead/logout', {}), p.out()))}>
         Hier abmelden

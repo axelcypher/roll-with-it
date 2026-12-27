@@ -223,6 +223,21 @@ function Computer({ view, attempt }: { view: RoomView; attempt: Try }) {
         Nur {names[view.can[0]!]} ist bereit. Die Übung geht trotzdem, die anderen Plätze übernimmt dann auch {names[view.can[0]!]}.
       </p>
     );
+  if (view.helpElsewhere !== null)
+    return (
+      <div class="anschluss">
+        <p>
+          {view.helpElsewhere
+            ? `Deine Helfer sind gerade im Spiel „${view.helpElsewhere}“.`
+            : 'Die Helfer sind gerade in einem anderen Spiel.'}
+        </p>
+        {view.helpElsewhere && (
+          <button class="mini" onClick={() => attempt(() => api('/api/lead/help-here', {}))}>
+            Hierher holen
+          </button>
+        )}
+      </div>
+    );
   const command = `${windows ? 'curl.exe' : 'curl'} -fsSO ${location.origin}/helfer.mjs\nnode helfer.mjs --stopp\nnode helfer.mjs --start ${location.origin} ${code}`;
   return (
     <div class="anschluss">

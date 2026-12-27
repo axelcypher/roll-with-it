@@ -67,17 +67,20 @@ computer.
 **With `OIDC_OPERATOR`** the first game belongs to this account as soon as it signs in, without any code, and all of its games
 use the helpers, the MCP endpoint and the paid APIs with one common limit. Helpers are in one game at a time: they come
 along when the operator opens another game, unless a game master page of the game they are in is still open somewhere.
-"Tisch einrichten" says where they are and brings them over. Games of other accounts never get any of this. Nothing
-goes along from one game to the other: every request belongs to one game, an answer that comes after the change is dropped,
-and the helper starts a new conversation. A helper from before 0.6.0 stays in the first game until its computer is
-connected again. The operator
-signs in once after the setting was made or changed.
+"Tisch einrichten" says where they are and brings them over. A computer that was connected by somebody who only signed in
+with the game master code stays in the first game, and so does a helper from before 0.6.0 until its computer is connected again.
+Games of other accounts never get any of this. The operator signs in once after the setting was made or changed.
+
+Nothing goes along from one game to the other: every request belongs to one game, an answer that comes after the change is
+dropped, and the helper starts a new conversation. `notiere` and `lade_abenteuer` need the mark `abend` of the evening they are
+meant for.
 
 **Without it** the first game belongs to the first account that signs in, so with `OIDC_ALLOWED=*` sign in yourself before you
 share the address; if it already has a game master code, to the first one that also enters this code. The installation's
 helpers stay with this game alone.
 
-"Tisch einrichten", "Leitungscode ändern" signs out who came in with the old code and leaves everything else as it is.
+"Tisch einrichten", "Leitungscode ändern" signs out who came in with the old code, and in the game of an account also the
+computers they connected; the rest stays as it is.
 Setting it anew with the setup code signs everybody out of the first game and lets go of its account.
 
 ## Helpers

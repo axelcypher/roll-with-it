@@ -120,6 +120,10 @@ export class Db {
   dropCodeLeads(except: string) {
     this.db.prepare("DELETE FROM token WHERE role = 'lead' AND name = '' AND hash <> ?").run(except);
   }
+  dropHelpers(except: string[]) {
+    const marks = except.map(() => '?').join();
+    this.db.prepare(`DELETE FROM token WHERE role = 'helper' AND hash NOT IN (${marks})`).run(...except);
+  }
   /** Signs out every game master who came in with an account. */
   dropAccounts() {
     this.db.exec("DELETE FROM token WHERE role = 'account' OR (role = 'lead' AND name <> '')");

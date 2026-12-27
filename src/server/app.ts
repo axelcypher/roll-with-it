@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
 import type { Entry } from '../shared/views.ts';
 import { Accounts } from './accounts.ts';
-import { Limiter, addressKeys, sha } from './auth.ts';
+import { type Auth, Limiter, addressKeys, sha } from './auth.ts';
 import type { Db } from './db.ts';
 import { Ears } from './ears.ts';
 import type { post } from './events.ts';
@@ -72,13 +72,13 @@ export function createApp(db: Db, cfg: Config) {
     const id = accounts?.helping ?? '';
     return (account && ownerOf(id) === account && games.get(id)) || main;
   };
-  const seen = new Map<string, string>();
+  const mcp = () => helped().mcp;
   const helpElsewhere = (id: string) => () => (helped().id === id ? null : helped().table.adventure.title);
   /**
    * The game that every installation has. The API key, the event, the paid APIs and the helpers that were connected in it
    * belong to it alone, or to all games of the operator when OIDC_OPERATOR names one.
    */
-  const main = createGame(db, cfg, ears, '', !!accounts, { seen, helpElsewhere: helpElsewhere('') });
+  const main = createGame(db, cfg, ears, '', !!accounts, { mcp, helpElsewhere: helpElsewhere('') });
   games.set('', main);
   const rules = oidc && cfg.oidc ? sha([cfg.oidc.issuer, cfg.oidc.clientId, ...cfg.oidc.allowed].join('\n')) : '';
   main.auth.accountRules(rules);
@@ -86,10 +86,10 @@ export function createApp(db: Db, cfg: Config) {
     const account = operator();
     const game =
       account && ownerOf(id) === account
-        ? createGame(accounts!.db(id), { ...cfg, setupCode: '' }, ears, id, true, {
+        ? createGame(accounts!.db(id), { ...cfg, apiKey: '', setupCode: '' }, ears, id, true, {
             db,
             auth: main.auth,
-            seen,
+            mcp,
             helpElsewhere: helpElsewhere(id),
           })
         : createGame(accounts!.db(id), { ...cfg, apiKey: '', setupCode: '', paid: undefined }, ears, id, true);
@@ -172,7 +172,7 @@ export function createApp(db: Db, cfg: Config) {
     const before = leads(c);
     if (before) leave(before); // one game per browser: another tab must not go on in the old one
     // the helpers come along, but a game opened by mistake must not take them away from the table where somebody plays
-    if ((game === main || (account && account === operator())) && !helped().led) helpIn(game);
+    if ((game === main || (account && account === operator())) && !helped().led()) helpIn(game);
     return setCookie(c, 'rwi_lead', game.auth.issue('lead', account), COOKIE_DAYS, !!account && https);
   };
   const byCode = (c: Ctx) => {
@@ -254,7 +254,8 @@ export function createApp(db: Db, cfg: Config) {
       if (secret.length < 8 || secret.length > 100) throw new Refused(400, 'Der neue Leitungscode braucht mindestens 8 Zeichen.');
       if (may === 'old')
         await guess(c, 'lead', () => main.auth.isLead(String(b.old ?? '').slice(0, 100)), 'Der bisherige Leitungscode stimmt nicht.');
-      await main.auth.changeLead(secret, now.row.hash);
+      const still = () => !!db.token(now.row.hash) && main.newCode(now.row) === may; // somebody else can have been faster
+      if (!(await main.auth.changeLead(secret, now.row.hash, still))) throw new Refused(409, 'Inzwischen gilt schon ein anderer Code.');
       json(c.res, 200, {});
       main.table.touch();
     },
@@ -263,7 +264,9 @@ export function createApp(db: Db, cfg: Config) {
       await readJson(c.req);
       const now = leads(c);
       if (!now) throw new Refused(401, 'Bitte neu anmelden.');
-      if (now.game !== main && ownerOf(now.game.id) !== operator()) throw new Refused(403, 'Das geht in diesem Spiel nicht.');
+      const account = operator();
+      if ((account && now.row.name !== account) || (now.game !== main && !account))
+        throw new Refused(403, 'Das geht in diesem Spiel nicht.');
       helpIn(now.game);
       json(c.res, 200, {});
     },
@@ -372,27 +375,35 @@ export function createApp(db: Db, cfg: Config) {
     'POST /api/helper/pair': async (c) => {
       const b = await readJson(c.req);
       let game: Game | undefined;
+      let by: ReturnType<Auth['pair']> = null;
       await guess(
         c,
         'pair',
-        () => !!(game = [...games.values()].find((g) => g.auth.pair(b.code))),
+        () => !!(game = [...games.values()].find((g) => (by = g.auth.pair(b.code)))),
         'Der Kopplungscode stimmt nicht oder ist abgelaufen.',
       );
+      const { roams, game: from } = by!;
       // a computer that already helps in this game keeps its sign-in, and its helper goes on undisturbed
       const now = c.req.headers.authorization?.replace(/^Bearer /, '');
-      if (game!.auth.who(now)?.role === 'helper') return json(c.res, 200, { same: true });
-      json(c.res, 200, { token: game!.auth.issue('helper', String(b.name ?? 'Helfer').slice(0, 30)) });
+      const same = game!.auth.who(now)?.role === 'helper';
+      const token = same ? now! : game!.auth.issue('helper', String(b.name ?? 'Helfer').slice(0, 30));
+      if (roams) game!.auth.letRoam(token);
+      // whoever connects a computer on the page of a game wants it there
+      const there = roams && from !== undefined && games.get(from);
+      if (there) helpIn(there);
+      json(c.res, 200, same ? { same } : { token });
     },
   };
   /** What is not above belongs to one game. */
   const routeOf = (c: Ctx, name: string): Handler | undefined => {
     if (Object.hasOwn(routes, name)) return routes[name];
     if (!Object.hasOwn(main.routes, name)) return;
-    if (c.url.pathname === '/mcp') return helped().routes[name];
+    if (c.url.pathname === '/mcp') return main.routes[name];
     const token = TOKEN.find(([path]) => path.test(c.url.pathname))?.[1](c);
     const from = gameOf(token);
-    // a helper from before could carry something from one game into the other, so it stays in the first one
-    const moves = c.url.pathname.startsWith('/api/helper/') && c.req.headers['x-rwi-helper'] !== undefined;
+    // a helper from before could carry something from one game into the other, so it stays in the first one; so does one
+    // that was connected by somebody who only knows the code of that game
+    const moves = c.url.pathname.startsWith('/api/helper/') && c.req.headers['x-rwi-helper'] !== undefined && main.auth.roams(token);
     const game = from === main && moves ? helped() : from;
     const meant = c.req.headers['x-rwi-game'];
     if (meant !== undefined && meant !== game.id) throw new Refused(400, 'In diesem Browser ist inzwischen ein anderes Spiel offen.');

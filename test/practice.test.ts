@@ -261,6 +261,14 @@ test('only the game master gets in, and only a paired computer plays', async (t)
   assert.equal(job.hero, 'Tilda');
   assert.deepEqual((await post('/api/helper/play/answer', { id: job.id, text: says('Hallo!') }, { authorization })).body, { taken: true });
   assert.equal((await post('/api/room/end', {}, { cookie })).status, 200);
+
+  // the page offers to end the rehearsal and load in one go; a broken file does not end it
+  await post('/api/room/start', { own: true, pace: 'normal' }, { cookie });
+  const file = { ...structuredClone(app.table.adventure), title: 'Neu' };
+  assert.equal((await post('/api/lead/adventure?uebung=ende', { title: 'Kaputt' }, { cookie })).status, 400);
+  assert.ok(app.practice.active);
+  assert.equal((await post('/api/lead/adventure?uebung=ende', file, { cookie })).status, 200);
+  assert.deepEqual([app.practice.active, app.table.adventure.title], [false, 'Neu']);
   await live.body!.cancel();
 });
 

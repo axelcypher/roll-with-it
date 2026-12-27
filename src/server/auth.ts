@@ -22,8 +22,18 @@ export const ACCOUNT_MS = 7 * 86_400_000;
 /** Came in with an account; for a player or a helper the name is only a name. */
 const accountToken = (row: TokenRow) => row.role === 'account' || (row.role === 'lead' && row.name !== '');
 
+interface Pairing {
+  by: 'page' | 'program';
+  /** May go to all games of the operator: fetched by the operator, not by somebody who only knows the code of the first game. */
+  roams: boolean;
+  /** The game where it was fetched; undefined for a program. */
+  game?: string;
+  code: string;
+  until: number;
+}
+
 export class Auth {
-  private pairings: { by: string; code: string; until: number }[] = [];
+  private pairings: Pairing[] = [];
   private db: Db;
   /** Whoever knows this code may set the code of the game master: once at the start, or again when it is forgotten. */
   readonly setupCode: string;
@@ -52,13 +62,19 @@ export class Auth {
     this.db.set('lead', salt + ':' + hash.toString('hex'));
     this.db.unset('owner');
   }
-  /** Changes the code while everything goes on: only who came in with the old one is signed out, except `keep`. */
-  async changeLead(secret: string, keep: string) {
+  /**
+   * Changes the code while everything goes on: only who came in with the old one is signed out, except `keep`. In the game
+   * of an account that goes for the computers they connected too. False: `still` says no, now that the slow part is over.
+   */
+  async changeLead(secret: string, keep: string, still: () => boolean) {
     const salt = randomBytes(16).toString('hex');
     const hash = await derive(secret, salt, 32);
+    if (!still()) return false;
+    if (this.owner) this.db.dropHelpers(this.roaming);
     this.db.dropCodeLeads(keep);
     this.db.dropRole('known');
     this.db.set('lead', salt + ':' + hash.toString('hex'));
+    return true;
   }
   /** The account that the table belongs to: the first one that signs in, until the code is set anew. */
   get owner() {
@@ -93,16 +109,27 @@ export class Auth {
   }
 
   /** The codes from before stay valid: one may be on the page while a program fetches others. */
-  startPairing(by: 'page' | 'program' = 'page') {
+  startPairing(by: Pairing['by'] = 'page', roams = false, game?: string) {
     const open = this.pairings.filter((p) => p.until > Date.now());
     const old = open.filter((p) => p.by === by).slice(0, -4);
-    this.pairings = [...open.filter((p) => !old.includes(p)), { by, code: code(8), until: Date.now() + PAIR_MS }];
+    this.pairings = [...open.filter((p) => !old.includes(p)), { by, roams, game, code: code(8), until: Date.now() + PAIR_MS }];
     return this.pairings.at(-1)!.code;
   }
-  pair(value: unknown): boolean {
+  pair(value: unknown): Pairing | null {
     const hit = this.pairings.find((p) => p.until > Date.now() && same(clean(value), p.code));
     this.pairings = this.pairings.filter((p) => p !== hit);
-    return !!hit;
+    return hit ?? null;
+  }
+  /** Helpers that the operator connected; the others stay in the first game. */
+  private get roaming(): string[] {
+    return JSON.parse(this.db.get('roaming') ?? '[]');
+  }
+  letRoam(token: string) {
+    const known = this.roaming.filter((h) => this.db.token(h)?.role === 'helper');
+    this.db.set('roaming', JSON.stringify([...new Set([...known, sha(token)])]));
+  }
+  roams(token: string | undefined) {
+    return !!token && this.roaming.includes(sha(token));
   }
 
   issue(role: TokenRow['role'], name = '') {
