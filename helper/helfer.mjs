@@ -518,10 +518,10 @@ if (address && code) {
       }
     } else {
       table.token = answer.token;
-      if (pid && !end(pid)) throw new Unusable(STUCK); // it belongs to another table, or is no longer let in
       mkdirSync(store, { recursive: true, mode: 0o700 });
       writeFileSync(file, JSON.stringify(table), { mode: 0o600 });
       chmodSync(file, 0o600);
+      if (pid && !end(pid)) throw new Unusable(STUCK); // it belongs to another table, or is no longer let in
     }
   } catch (e) {
     console.error(`Das Verbinden hat nicht geklappt: ${e.cause?.code ?? e.message}`);

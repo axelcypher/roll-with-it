@@ -205,9 +205,13 @@ export class Practice {
     for (const w of this.waiting.splice(0)) w.give(null);
   }
 
+  /** Somebody may have been signed out: whoever waits asks again at once, and has to show that it may. */
+  wake() {
+    for (const w of this.waiting.splice(0)) w.give(null);
+  }
   /** The computers go to another game. */
   release() {
-    for (const w of this.waiting.splice(0)) w.give(null);
+    this.wake();
     this.computers.clear();
   }
 

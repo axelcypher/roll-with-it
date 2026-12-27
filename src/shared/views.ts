@@ -38,6 +38,7 @@ export interface Entry {
 /** What a player gets: the own sheet and nothing about scenes, foes or notes. */
 export interface PlayerView {
   rev: number;
+  evening: string; // goes along with every step
   art: Art;
   heroes: { name: string; sub: string; portrait: string; taken: boolean }[];
   me: {

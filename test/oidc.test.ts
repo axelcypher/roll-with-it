@@ -580,6 +580,9 @@ test('nothing of one game gets into another, however fast the operator changes',
   const loaded = await mcp('lade_abenteuer', { ...adventure, abend });
   assert.equal(loaded.status, 'geladen');
   assert.equal((await mcp('notiere', { text: 'Passt nicht mehr', abend })).status, 'anderer_abend');
+  assert.equal((await mcp('lade_abenteuer', { ...adventure, abend })).abend, loaded.abend, 'sent twice');
+  assert.equal((await mcp('lade_abenteuer', { ...adventure, abend: before.abend })).status, 'anderer_abend');
+  assert.equal((await mcp('lade_abenteuer', { ...adventure, abend: '' })).status, 'anderer_abend');
   abend = loaded.abend;
   assert.equal((await mcp('notiere', { text: 'Passt immer noch', abend })).status, 'notiert');
 });
@@ -614,14 +617,26 @@ test('the code of the first game leads into no other game of the operator', asyn
   assert.deepEqual(await pair(second, bearer(mine)), { same: true });
   assert.equal(app.accounts!.helping, game.id);
   // the operator can take over a computer from before
-  assert.deepEqual(await pair(first, bearer(early)), { same: true });
-  assert.ok(app.auth.roams(early) && !app.auth.roams(theirs));
+  const { token: taken } = await pair(first, bearer(early));
+  assert.ok(app.auth.roams(taken) && !app.auth.who(early) && !app.auth.roams(theirs));
+  assert.equal((await post('/api/lead/paid', { name: null }, { cookie: guest })).status, 403);
+  const { code: late } = (await (await post('/api/lead/pairing', {}, { cookie: guest })).json()) as any;
+  await post('/api/lead/op', { key: 'key-one-2', op: { type: 'reset' } }, { cookie: second });
+  await post('/api/lead/help-here', {}, { cookie: second });
+  assert.equal((await post('/api/lead/login', { code: 'geheim' })).status, 200);
+  assert.equal(app.accounts!.helping, game.id, 'a sign-in with the code calls no helper away');
+  const racing = Promise.all(Array.from({ length: 6 }, () => post('/api/lead/login', { code: 'geheim' })));
+  const waiting = post('/api/helper/next', { name: 'Fremd' }, pc(theirs));
 
   // a new code ends everything that hangs on the old one
   assert.equal((await post('/api/lead/code', { code: 'viel besser' }, { cookie: first })).status, 200);
   assert.deepEqual(
-    [theirs, early, mine].map((x) => !!app.auth.who(x)),
+    [theirs, taken, mine].map((x) => !!app.auth.who(x)),
     [false, true, true],
   );
+  assert.equal(((await (await waiting).json()) as any).request, null, 'signed out, so it waits for nothing any more');
+  assert.equal((await post('/api/helper/pair', { code: late, name: 'Fremd' })).status, 403);
   assert.equal((await post('/api/lead/pairing', {}, { cookie: guest })).status, 401);
+  for (const r of await racing)
+    if (r.ok) assert.equal((await post('/api/lead/pairing', {}, { cookie: (await cookieOf(r)).cookie! })).status, 401);
 });
