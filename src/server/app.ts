@@ -77,13 +77,13 @@ export function createApp(db: Db, cfg: Config) {
       paid = new Paid(
         db,
         cfg.paid,
-        (id, raw) => broker.answer(cfg.paid!.name, id, raw),
+        (name, id, raw) => broker.answer(name, id, raw),
         () => table.touch(),
       );
   } catch (e) {
     console.error('The paid helper stays off:', e instanceof Error ? e.message : e); // the table works without it
   }
-  if (paid) broker.pushWays.push(paid);
+  if (paid?.state) broker.pushWays.push(paid);
   const mcp = new Mcp(table, broker, events, cfg.version);
   const ears = new Ears(cfg.modelDir, cfg.threads, () => table.touch());
   // counted apart: a player who mistypes the join code must not lock out the game master in the same network

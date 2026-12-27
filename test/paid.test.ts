@@ -5,7 +5,7 @@ import { type TestContext, test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import { PASS_ON_MS } from '../src/server/broker.ts';
 import { Db } from '../src/server/db.ts';
-import { Paid } from '../src/server/paid.ts';
+import { Paid, type VendorConfig } from '../src/server/paid.ts';
 
 type Json = Record<string, any>;
 const outcome = (word: string) => ({ vorlesen: [word], frage: 'Und jetzt?', sieht: 'a', hoert: 'b', satz: word, wirkung: [], notiz: '' });
@@ -13,13 +13,24 @@ const good = { klappt: outcome('ja'), haken: outcome('halb'), scheitert: outcome
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 /** Stands in for the paid API: counts the calls and answers what the test wants. */
-async function start(t: TestContext, cap = 5) {
-  const calls: { body: Json; key: string }[] = [];
-  const reply = { status: 200, text: JSON.stringify(good), stop: 'end_turn', out: 1000, cut: false, wait: 0 };
+async function start(t: TestContext, cap = 5, both = false) {
+  const calls: { body: Json; key: string; path: string }[] = [];
+  const reply = { status: 200, text: JSON.stringify(good), stop: 'end_turn', out: 1000, cut: false, wait: 0, second: 200 };
   const api = createServer(async (req: IncomingMessage, res) => {
     let text = '';
     for await (const part of req) text += part;
-    calls.push({ body: JSON.parse(text), key: String(req.headers.authorization) });
+    calls.push({ body: JSON.parse(text), key: String(req.headers.authorization), path: req.url ?? '' });
+    if (req.url === '/v1/responses') {
+      res.writeHead(reply.second, { 'content-type': 'application/json' });
+      const content = [{ type: 'output_text', text: JSON.stringify(good) }];
+      return void res.end(
+        JSON.stringify({
+          status: 'completed',
+          usage: { input_tokens: 5000, output_tokens: 1000 },
+          output: [{ type: 'reasoning' }, { type: 'message', content }],
+        }),
+      );
+    }
     await wait(reply.wait);
     if (reply.cut) return void res.destroy();
     res.writeHead(reply.status, { 'content-type': 'application/json' });
@@ -41,13 +52,10 @@ async function start(t: TestContext, cap = 5) {
   });
   await new Promise<void>((done) => api.listen(0, '127.0.0.1', done));
   const db = new Db(':memory:');
-  const paid = {
-    key: 'paid-key',
-    name: 'Kasse',
-    model: 'claude-opus-5-6',
-    cap,
-    url: `http://127.0.0.1:${(api.address() as AddressInfo).port}`,
-  };
+  const url = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
+  const vendors: VendorConfig[] = [{ vendor: 'anthropic', key: 'paid-key', model: 'claude-opus-5-6', url }];
+  if (both) vendors.push({ vendor: 'openai', key: 'other-key', model: 'gpt-6.2-sol', url });
+  const paid = { vendors, cap };
   const app = createApp(db, {
     dist: '/nowhere',
     version: 'test',
@@ -81,6 +89,7 @@ const closedPort = async () => {
   await new Promise((done) => s.close(done));
   return `http://127.0.0.1:${port}`;
 };
+const yes = () => true;
 const until = async (ok: () => boolean) => {
   for (let i = 0; i < 80 && !ok(); i++) await wait(50);
   assert.ok(ok());
@@ -96,8 +105,8 @@ test('with nobody else the paid API answers once, after the plan has settled', a
   assert.equal(calls.length, 1);
   assert.equal(calls[0]!.key, 'Bearer paid-key');
   assert.equal(calls[0]!.body.model, 'claude-opus-5-6');
-  assert.equal(app.table.state.action?.ai.by, 'Kasse');
-  assert.equal(way.state.spent, 0.04); // 5000 in at 4 $ and 1000 out at 20 $ per million
+  assert.equal(app.table.state.action?.ai.by, 'Claude API');
+  assert.equal(way.state!.spent, 0.04); // 5000 in at 4 $ and 1000 out at 20 $ per million
 });
 
 test('a connected helper comes first, the paid API only after its silence', async (t) => {
@@ -133,7 +142,7 @@ test('with many silent helpers the paid API still gets its turn in time', async 
 test('the limit of the evening holds, also after a restart', async (t) => {
   const { app, db, act, calls, way, paid } = await start(t, 0.3);
   act('act-1');
-  await until(() => way.state.spent === 0.04);
+  await until(() => way.state!.spent === 0.04);
   db.set('paid_spent', db.get('paid_spent')!.split(' ')[0] + ' 0.2');
   assert.equal(way.ready(), false);
   assert.equal(
@@ -142,7 +151,7 @@ test('the limit of the evening holds, also after a restart', async (t) => {
       paid,
       () => ({ status: 'angenommen' }),
       () => {},
-    ).state.full,
+    ).state?.full,
     true,
   );
   act('act-2');
@@ -157,7 +166,7 @@ test('two calls at the same moment do not get past the limit together', async (t
   const { app, act, calls, way } = await start(t, 0.2);
   act('act-1');
   const r = app.broker.current()!;
-  await Promise.allSettled([way.push(r), way.push(r), way.push(r)]);
+  await Promise.allSettled([way.push(r, yes), way.push(r, yes), way.push(r, yes)]);
   assert.equal(calls.length, 1);
 });
 
@@ -165,8 +174,8 @@ test('an empty credit is silent, costs nothing and is not asked again and again'
   const { app, act, calls, reply, way, errors } = await start(t);
   reply.status = 400;
   act('act-1');
-  await until(() => way.state.trouble);
-  assert.equal(way.state.spent, 0);
+  await until(() => !!way.state?.trouble.length);
+  assert.equal(way.state!.spent, 0);
   act('act-2');
   await wait(2700);
   assert.equal(calls.length, 1);
@@ -180,15 +189,15 @@ test('a call without an answer stays booked, and a useless answer changes nothin
   act('act-1');
   await until(() => calls.length === 1);
   await wait(100);
-  assert.ok(way.state.spent > 0.12);
-  const before = way.state.spent;
+  assert.ok(way.state!.spent > 0.12);
+  const before = way.state!.spent;
   assert.notEqual(app.table.state.action?.ai.status, 'wait');
-  assert.equal(way.state.trouble, true);
-  (way as unknown as { restUntil: number }).restUntil = 0;
+  assert.equal(way.state?.trouble.length, 1);
+  (way as unknown as { vendors: { restUntil: number }[] }).vendors[0]!.restUntil = 0;
   reply.cut = false;
   reply.stop = 'max_tokens';
   act('act-2');
-  await until(() => way.state.spent === Number((before + 0.04).toFixed(6)));
+  await until(() => way.state!.spent === Number((before + 0.04).toFixed(6)));
   assert.equal(app.table.state.action?.ai.outcomes, undefined);
 });
 
@@ -196,14 +205,14 @@ test('without a network nothing is charged, and it rests', async (t) => {
   const { app, act, way, paid, db } = await start(t);
   const alone = new Paid(
     db,
-    { ...paid, url: await closedPort() },
+    { ...paid, vendors: [{ ...paid.vendors[0]!, url: await closedPort() }] },
     () => ({ status: 'angenommen' }),
     () => {},
   );
   act('act-1');
-  await assert.rejects(alone.push(app.broker.current()!));
-  assert.equal(way.state.spent, 0);
-  assert.equal(alone.state.trouble, true);
+  await assert.rejects(alone.push(app.broker.current()!, yes));
+  assert.equal(way.state!.spent, 0);
+  assert.deepEqual(alone.state?.trouble, ['Claude API']);
 });
 
 test('nothing is paid for a plan that was rolled or left the table', async (t) => {
@@ -250,16 +259,63 @@ test('switched off means no call', async (t) => {
   assert.equal(calls.length, 0);
 });
 
-test('a model without a known price is refused', () => {
+test('the second API stands in when the first one fails, on the same budget', async (t) => {
+  const { app, act, calls, reply, way } = await start(t, 5, true);
+  act('act-1');
+  await until(() => app.table.state.action?.ai.status === 'ready');
+  assert.deepEqual(
+    calls.map((c) => c.path),
+    ['/v1/messages'],
+  );
+  reply.status = 402;
+  act('act-2');
+  await until(() => app.table.state.action?.ai.by === 'OpenAI API' && app.table.state.action.ai.status === 'ready');
+  const last = calls.at(-1)!;
+  assert.equal(last.key, 'Bearer other-key');
+  assert.equal(last.body.store, false);
+  assert.ok(!JSON.stringify(last.body.text).includes('maxLength'));
+  assert.equal(way.state!.spent, 0.06475); // 0.04 and then 5000 in at 2.75 $ and 1000 out at 11 $
+  assert.deepEqual(way.state!.trouble, ['Claude API']);
+  act('act-3');
+  await until(() => calls.length === 4);
+  assert.equal(calls[3]!.path, '/v1/responses'); // the first one rests
+  reply.second = 401;
+  act('act-4');
+  await until(() => way.state!.trouble.length === 2);
+  assert.equal(way.ready(), false);
+  assert.notEqual(app.table.state.action?.ai.status, 'wait');
+});
+
+test('no second paid call when the die has fallen or the switch was used meanwhile', async (t) => {
+  const { app, act, calls, reply, way } = await start(t, 5, true);
+  reply.status = 500;
+  reply.wait = 800;
+  act('act-1');
+  await until(() => calls.length === 1);
+  app.table.apply({ type: 'roll', id: 'act-1', n: 12 });
+  await wait(1200);
+  assert.equal(calls.length, 1);
+  (way as unknown as { vendors: { restUntil: number }[] }).vendors[0]!.restUntil = 0;
+  act('act-2');
+  await until(() => calls.length === 2);
+  way.turn(false);
+  await wait(1200);
+  assert.equal(calls.length, 2);
+});
+
+test('a wrong setting switches off only what it belongs to', (t) => {
+  t.mock.method(console, 'error', () => {});
   const db = new Db(':memory:');
-  const make = (model: string, cap: number) =>
+  const make = (model: string, key: string, cap = 5) =>
     new Paid(
       db,
-      { key: 'k', name: 'K', model, cap },
+      { vendors: [{ vendor: 'openai', key, model }], cap },
       () => ({ status: 'angenommen' }),
       () => {},
     );
-  assert.throws(() => make('something', 5));
-  assert.throws(() => make('claude-opus-5-6', Number.NaN));
+  assert.equal(make('something', 'k').state, null);
+  assert.equal(make('gpt-6.2-sol', '<no value>').state, null);
+  assert.deepEqual(make('gpt-6.2-sol', 'k').state?.names, ['OpenAI API']);
+  assert.throws(() => make('gpt-6.2-sol', 'k', Number.NaN));
   db.close();
 });

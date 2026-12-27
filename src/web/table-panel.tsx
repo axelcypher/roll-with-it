@@ -139,14 +139,15 @@ export function TablePanel(p: { adv: Adventure; s: State; view: LeadView; store:
       {view.paid && (
         <>
           <p class="kosten">
-            {view.paid.name} kostet Geld und springt nur ein, wenn sonst niemand antwortet. Heute Abend: {dollars(view.paid.spent)} von
-            höchstens {dollars(view.paid.cap)}.{' '}
+            {view.paid.names.join(' und ')} {view.paid.names.length > 1 ? 'kosten' : 'kostet'} Geld und{' '}
+            {view.paid.names.length > 1 ? 'springen' : 'springt'} nur ein, wenn sonst niemand antwortet. Heute Abend:{' '}
+            {dollars(view.paid.spent)} von höchstens {dollars(view.paid.cap)}.{' '}
             {!view.paid.on
               ? 'Gerade ausgeschaltet.'
               : view.paid.full
-                ? 'Die Grenze ist erreicht, es geht ohne sie weiter.'
-                : view.paid.trouble
-                  ? 'Sie nimmt gerade nichts an, vielleicht ist das Guthaben leer. Es geht ohne sie weiter.'
+                ? 'Die Grenze ist erreicht, es geht ohne weiter.'
+                : view.paid.trouble.length
+                  ? `${view.paid.trouble.join(' und ')} nimmt gerade nichts an, vielleicht ist das Guthaben leer.`
                   : ''}
           </p>
           <button class="mini" onClick={() => attempt(() => api('/api/lead/paid', { on: !view.paid!.on }))}>

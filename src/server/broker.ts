@@ -40,7 +40,7 @@ export interface PushWay {
   name: string;
   last?: boolean; // costs money: only when everybody else stayed silent or nobody else is there
   ready(request?: Request): boolean; // with a request: also for exactly this one, right now
-  push(request: Request): Promise<void>;
+  push(request: Request, needed: () => boolean): Promise<void>;
 }
 export type Verdict =
   { status: 'angenommen' | 'zusatz' | 'bereits_beantwortet' | 'abgeschlossen' } | { status: 'ungueltig'; feld: string; grund: string };
@@ -199,11 +199,13 @@ export class Broker {
     if (wantsText && a && !a.foeTurn && a.die == null && !a.sure && !a.heal && !a.ai.outcomes) {
       const known = this.open && !this.open.closed && this.open.about === a.id ? this.open : null;
       if (known?.basis !== basisOf(a) || !known.asked.length) {
+        if (this.open) this.open.closed = true;
         this.open = this.build('aktion', a.id, a);
         this.offer(this.open);
       }
     } else if (a?.sure && this.open?.about === a.id) this.open.closed = true;
     if (op.type === 'idea' && s.idea?.id === op.id) {
+      if (this.ideaOpen) this.ideaOpen.closed = true;
       this.ideaOpen = this.build('einfall', op.id, null);
       this.offer(this.ideaOpen);
     }
@@ -269,20 +271,26 @@ export class Broker {
     const way = this.pushWays.find((w) => (!w.last || this.worthMoney(r)) && w.ready(r) && !r.asked.includes(w.name));
     if (!way) return;
     this.mark(r, way.name);
-    way.push(r).catch(() => {
-      r.askedAt = 0; // could not be delivered: pass it on with the next tick
-      const a = this.table.state.action;
-      if (way.last && a?.id === r.about && a.ai.status === 'wait' && a.ai.by === way.name)
-        quietly(() => this.table.apply({ type: 'aiNone', id: r.about }));
-    });
+    way
+      .push(r, () => this.needed(r))
+      .catch(() => {
+        r.askedAt = 0; // could not be delivered: pass it on with the next tick
+        const a = this.table.state.action;
+        if (way.last && a?.id === r.about && a.ai.status === 'wait' && a.ai.by === way.name)
+          quietly(() => this.table.apply({ type: 'aiNone', id: r.about }));
+      });
   }
 
-  /** Somebody still needs the answer, and nobody else gives it. */
+  /** Somebody still waits for this answer. */
+  private needed(r: Request) {
+    const { action: a, idea, ai } = this.table.state;
+    if (!ai || r.closed || r.answered) return false;
+    return r.kind === 'aktion' ? a?.id === r.about && a.die == null && !a.sure : idea?.id === r.about && !idea.idea;
+  }
+  /** Needed, and nobody else gives it. */
   private worthMoney(r: Request) {
-    const { action: a, idea } = this.table.state;
-    const needed = r.kind === 'aktion' ? a?.id === r.about && a.die == null && !a.sure : idea?.id === r.about && !idea.idea;
     const age = Date.now() - r.at;
-    if (!needed || age < SETTLE_MS || Date.now() < this.freeOnlyUntil) return false;
+    if (!this.needed(r) || age < SETTLE_MS || Date.now() < this.freeOnlyUntil) return false;
     const now = Date.now();
     const others =
       [...this.seen].some(([name, at]) => now - at < HELPER_SEEN_MS && !r.asked.includes(name)) ||
