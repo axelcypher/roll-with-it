@@ -321,3 +321,24 @@ test('an unknown placeholder is named when the adventure is loaded', () => {
   own.scenes[0]!.price = 'verliert {N} {seinen} Hut';
   assert.match((checkAdventure(own) as { error: string }).error, /price: \{seinen\}/);
 });
+
+test('the foes go for the hero they were angry at, once', () => {
+  const own = structuredClone(adv);
+  own.scenes[1]!.outcomes.s.effect = { prey: true };
+  const last = own.heroes.at(-1)!.name;
+  let s = reduce(own, freshState(own), { type: 'scene', scene: 1 });
+  s = { ...reduce(own, s, act('Ich tanze auf dem Tisch', last)), prey: last };
+  s = reduce(own, s, { type: 'finish', id: 'a1', apply: false, note: 'n1' });
+  s = reduce(own, s, { type: 'foeTurn', id: 'a2', at: 2 });
+  assert.equal(s.action!.who, last);
+  s = reduce(own, reduce(own, s, { type: 'roll', id: 'a2', n: 1 }), { type: 'finish', id: 'a2', apply: true, note: 'n2' });
+  assert.equal(s.prey, null);
+  assert.equal(reduce(own, s, { type: 'undo' }).prey, last);
+});
+
+test('with all heroes down there is a way back', () => {
+  const s = freshState(adv);
+  const out = { ...s, hp: Object.fromEntries(adv.heroes.map((h) => [h.name, 0])) };
+  assert.equal(heroDown(adv, out)!.name, '');
+  assert.equal(heroDown(adv, { ...out, hp: { ...out.hp, [adv.heroes[0]!.name]: 1 } })!.name, adv.heroes[1]!.name);
+});

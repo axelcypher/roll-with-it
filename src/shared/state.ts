@@ -42,6 +42,7 @@ export function freshState(adv: Adventure): State {
     notes: adv.notes.map((text, i) => ({ id: 'start-' + i, text })),
     waiting: [],
     solved: adv.scenes.map(() => false),
+    prey: null,
     did: [],
     used: [],
     seen: adv.scenes.map(() => false),
@@ -139,9 +140,12 @@ const standing = (row: number[], foe: number | null) => {
 
 /** The same hero doing the same thing again. Hitting twice with the sword is no trick, and neither is what the scene asks for. */
 function isTired(s: State, scene: Scene, a: Pick<Action, 'who' | 'text' | 'sure' | 'example' | 'key' | 'heal' | 'weapon'>): boolean {
-  if (a.sure || a.example != null || a.key != null || a.heal || a.weapon != null) return false;
+  // where something is counted, the scene asks for the same thing again and again
+  if (a.sure || a.heal || a.weapon != null || (scene.counter && (a.example != null || a.key != null))) return false;
   const mine = s.used.filter((u) => u.scene === s.scene && u.who === a.who);
-  if (mine.some((u) => sameTrick(a.text, u.text, scene))) return true;
+  const special = a.key != null && !!scene.keys?.[a.key]?.outcomes;
+  if (mine.some((u) => sameTrick(a.text, u.text, scene) || (special && findKey(u.text, scene) === a.key))) return true;
+  if (a.example != null || a.key != null) return false;
   const last = mine.at(-1);
   return !!last && isAgain(a.text) && !!guessSkill(a.text) && guessSkill(a.text) === guessSkill(last.text);
 }
@@ -242,6 +246,7 @@ function finish(adv: Adventure, s: State, a: Action, apply: boolean, noteId: str
     note: null,
     waiting: done.waiting.length || a.took.length ? [...a.took, ...s.waiting] : [],
     solved: s.solved[s.scene] ?? false,
+    prey: s.prey ?? null,
     did: s.did,
     text: o.after,
     plan: a.foeTurn ? null : a.text,
@@ -261,6 +266,8 @@ function finish(adv: Adventure, s: State, a: Action, apply: boolean, noteId: str
       done.uses = { ...s.uses, [spent]: (s.uses[spent] ?? 0) + 1 };
     }
   }
+  if (a.foeTurn) done.prey = null;
+  if (e.prey) done.prey = a.who;
   if (e.self) change(a.who, e.self);
   if (a.heal && o.result !== 's') change(a.heal, damageOf(adv, scene, a));
   if (e.foes?.length) {
@@ -306,7 +313,7 @@ function undo(adv: Adventure, s: State, id?: string): State {
   if (!u || (id && u.id !== id)) return s; // somebody else took it back already
   const used = s.used.findLastIndex((x) => x.scene === u.scene && x.text === u.plan);
   const hp = { ...s.hp };
-  for (const [who, by] of u.hp) hp[who] = clamp((hp[who] ?? 0) - by, 0, heroOf(adv, who).hp);
+  for (const [who, by] of u.hp.toReversed()) hp[who] = clamp((hp[who] ?? 0) - by, 0, heroOf(adv, who).hp);
   const row = [...(s.foes[u.scene] ?? [])];
   for (const [i, by] of u.foes) row[i] = clamp(row[i]! - by, 0, adv.scenes[u.scene]!.foes[i]!.hp);
   return {
@@ -317,6 +324,7 @@ function undo(adv: Adventure, s: State, id?: string): State {
     notes: s.notes.filter((n) => n.id !== u.note),
     used: s.used.filter((x, i) => i !== used),
     waiting: u.waiting,
+    prey: u.prey,
     did: u.did,
     solved: s.solved.map((v, i) => (i === u.scene ? u.solved : v)),
     uses: u.spent ? { ...s.uses, [u.spent]: Math.max(0, (s.uses[u.spent] ?? 0) - 1) } : s.uses,
@@ -344,7 +352,7 @@ export function reduce(adv: Adventure, s: State, op: ServerOp): State {
       const ready = settle(adv, s);
       const alive = scene.foes.map((_, i) => i).filter((i) => ready.foes[s.scene]![i]! > 0);
       const here = adv.heroes.filter((h) => !s.away.includes(h.name) && (ready.hp[h.name] ?? h.hp) > 0);
-      const who = a?.who ?? (here[s.turn % here.length] ?? adv.heroes[0]!).name;
+      const who = here.find((h) => h.name === ready.prey)?.name ?? a?.who ?? (here[s.turn % here.length] ?? adv.heroes[0]!).name;
       const next = { ...newAction(s, op.id, op.at, who), foeTurn: true, foe: alive[s.turn % alive.length] ?? 0 };
       return { ...ready, turn: s.turn + 1, action: { ...next, ai: { status: 'off', since: op.at } }, idea: null };
     }
@@ -415,7 +423,7 @@ export function reduce(adv: Adventure, s: State, op: ServerOp): State {
       if (!adv.scenes[op.scene]) return s;
       if (op.scene === s.scene) return s;
       const left = settle(adv, s);
-      return { ...left, scene: op.scene, idea: null, rolls: [], waiting: left.waiting.filter((n) => !n.scene) };
+      return { ...left, scene: op.scene, idea: null, rolls: [], prey: null, waiting: left.waiting.filter((n) => !n.scene) };
     }
     case 'hp': {
       const hero = adv.heroes.find((h) => h.name === op.who);

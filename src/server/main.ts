@@ -9,6 +9,7 @@ const secret = (name: string) => (env[name + '_FILE'] ? readFileSync(env[name + 
 const root = resolve(import.meta.dirname, '../..');
 
 const db = new Db(env.DATABASE_PATH || resolve(root, 'data/table.db'));
+if (secret('API_KEY') && secret('API_KEY').length < 20) throw new Error('API_KEY needs at least 20 characters');
 const app = createApp(db, {
   dist: resolve(root, 'dist'),
   version: JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')).version,

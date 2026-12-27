@@ -170,6 +170,11 @@ export const EASY: Outcome = {
   after: 'Keine Folge. Weiter mit der nächsten Person.',
 };
 
+export const ALL_DOWN = [
+  'Einer nach dem anderen sackt zusammen, und es wird dunkel.',
+  'Dann wird es wieder hell. Jemand hat euch zugedeckt.',
+  'Neben euch wird leise gestritten, was man jetzt mit euch macht.',
+];
 export const DOWN = ['{N} sackt zusammen und bleibt liegen.', 'Einen Moment lang ist es sehr still.'];
 type Healed = { self: string[]; other: string[] };
 export const HEAL: { potion: Healed; spell: Healed; care: Healed; fail: string[]; rest: Outcome } = {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Hero, Scene } from '../src/shared/types.ts';
-import { findKey, guessSkill, isTrivial, proper, sameTrick, thirdPerson } from '../src/shared/words.ts';
+import { findKey, guessSkill, healDice, isTrivial, proper, sameTrick, thirdPerson } from '../src/shared/words.ts';
 
 const she = { name: 'Tilda', pronoun: 'sie' } as Hero;
 const he = { name: 'Finn', pronoun: 'er' } as Hero;
@@ -80,4 +80,20 @@ test('key words can be a part, a start, a whole word or words in a row', () => {
   assert.equal(findKey('Mit dem Hut in der Hand', scene(['mit_dem_hut'])), 0);
   assert.equal(findKey('Der Hut liegt mit im Schnee', scene(['mit_dem_hut'])), -1);
   assert.equal(findKey('Um Mitternacht gehe ich schlafen', scene(['mitternacht'], ['um_mitternacht'])), -1);
+});
+
+test('spoken German: "guck", "nen", ß or ss, and what no roll is needed for', () => {
+  const scene = (...words: string[]) => ({ keys: [{ words }] }) as unknown as Scene;
+  assert.equal(guessSkill('ich guck mal'), 'Wahrnehmung');
+  assert.equal(findKey('ich nehm nen Eimer', scene('nehme_einen_eimer')), 0);
+  assert.equal(findKey('Weisst du noch', scene('weißt_du')), 0);
+  assert.ok(isTrivial('wir gehen los') && isTrivial('ich geh raus') && !isTrivial('ich geh auf ihn los'));
+  assert.equal(tell('ich sag dass ich die Zeit angehalten hab'), '{N} sagt dass er die Zeit angehalten hat.');
+  assert.equal(tell('Tilda wirft mich über den Zaun'), '{N} hat einen Plan: „Tilda wirft mich über den Zaun“.');
+  assert.ok(!sameTrick('ich werf den stuhl', 'ich werf den braten') && sameTrick('ich werf den stuhl', 'ich werf den stuhl nochmal'));
+});
+
+test('a talent is also found when its name is split', () => {
+  const hero = { ...she, talents: [{ name: 'Durchschnaufen', text: 'heilt 1W10+1', uses: 1 }] } as Hero;
+  assert.equal(healDice('ich schnauf durch', hero)?.talent, 'durchschnaufen');
 });

@@ -83,6 +83,7 @@ const effect = shape({
   'foes?': list(tuple(int(0, 19), int(-200, 200)), 0, 20),
   'counter?': int(-10, 10),
   'done?': bool,
+  'prey?': bool,
   'next?': next,
 });
 const outcome = shape({
@@ -168,7 +169,7 @@ const adventure = shape({
       'keys?': list(
         shape({
           words: list(text(60, 2), 1, 40),
-          'not?': list(text(60, 2), 1, 20),
+          'not?': list(text(60, 2), 1, 40),
           'bare?': bool,
           'skill?': text(40),
           'target?': int(1, 40),

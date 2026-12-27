@@ -1,5 +1,5 @@
 /** The rules at the table: bonus, target, result, and what follows. Pure functions, used by server and page. */
-import { ALL_HIT, CALM, DONE, DOWN, EASY, FOE_TURNS, HEAL, HITS, LEAD, LOOK, RESULT_LINE, WITH } from './kit.ts';
+import { ALL_DOWN, ALL_HIT, CALM, DONE, DOWN, EASY, FOE_TURNS, HEAL, HITS, LEAD, LOOK, RESULT_LINE, WITH } from './kit.ts';
 import type { Action, Adventure, Hero, Outcome, Result, Scene, State } from './types.ts';
 import { ABILITY_OF, healDice, isTrivial, kindOf, thirdPerson } from './words.ts';
 
@@ -35,7 +35,10 @@ export const diceText = (d: { count: number; faces: number; plus: number }) =>
 
 /** A hero without hit points and what to say about it. */
 export function heroDown(adv: Adventure, s: State) {
-  const hero = adv.heroes.find((h) => !s.away.includes(h.name) && (s.hp[h.name] ?? h.hp) === 0);
+  const here = adv.heroes.filter((h) => !s.away.includes(h.name));
+  const out = here.filter((h) => (s.hp[h.name] ?? h.hp) === 0);
+  if (out.length > 1 && out.length === here.length) return { name: '', lines: ALL_DOWN };
+  const hero = out[0];
   return hero ? { name: hero.name, lines: DOWN.map((t) => t.replaceAll('{N}', hero.name)) } : null;
 }
 

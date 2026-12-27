@@ -1,5 +1,5 @@
 import { render } from 'preact';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { ASK, FAST, RESULT } from '../shared/words.ts';
 import {
   ALMOST,
@@ -99,9 +99,9 @@ function announce(adv: Adventure, scene: Scene, a: Action): [string, string, str
   if (from - ALMOST <= 1 && !attack) return ['Klar, versuch’s.', `Wirf ${what}${how}${chance}`, 'Richtig schiefgehen kann das nicht.'];
   const price = a.example == null && scene.softPrice && isSoft(scene, a) ? scene.softPrice : scene.price;
   return [
-    'Klar, versuch’s.' + (scene.foes.length ? ' Das kostet deine Aktion.' : ''),
+    'Klar, versuch’s.' + (scene.foes.length && !a.calm ? ' Das kostet deine Aktion.' : ''),
     `Wirf ${what}${how}${chance}`,
-    a.heal ? '' : `Wenn es schiefgeht, ${price}.`,
+    a.heal ? '' : a.calm ? 'Wenn es schiefgeht, ist es nicht schlimm.' : `Wenn es schiefgeht, ${price}.`,
   ];
 }
 
@@ -587,6 +587,22 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
     if (phase === 'tell') mic.cancel();
   }, [phase]);
 
+  // on a big screen everything fits without scrolling: a long text gets a little smaller
+  const main = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const fit = () => {
+      const e = main.current;
+      const text = e?.querySelector<HTMLElement>('.text');
+      if (!e || !text) return;
+      text.style.zoom = '';
+      if ((root.current?.clientWidth ?? 0) <= 820) return;
+      for (let z = 0.95; z >= 0.7 && document.documentElement.scrollHeight > innerHeight; z -= 0.05) text.style.zoom = z.toFixed(2);
+    };
+    fit();
+    addEventListener('resize', fit);
+    return () => removeEventListener('resize', fit);
+  });
+
   const top = () =>
     requestAnimationFrame(() => {
       const e = root.current;
@@ -677,7 +693,7 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
     (a.foeTurn ? outcome.result === 's' : outcome.result !== 's' && (!!a.heal || (a.skill === 'Angriff' && a.foe != null)));
   const drops = !!a && !!outcome?.effect?.self && (s.hp[a.who] ?? 0) + outcome.effect.self <= 0;
   // whoever has no hit points left after this
-  const falls = (outcome?.effect?.foes ?? [])
+  const falls = (a?.key != null || a?.example != null ? [] : (outcome?.effect?.foes ?? []))
     .filter(([i, by]) => foes[i]! > 0 && foes[i]! + by <= 0)
     .map(([i]) => scene.foes[i]!.name)
     .slice(0, 6);
@@ -687,6 +703,9 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
       ]
     : [];
   const down = useMemo(() => heroDown(adv, s), [adv, s]);
+  const wakeUp = () => {
+    for (const h of heroes) store.do({ type: 'hp', who: h.name, by: Math.ceil(h.hp / 2) });
+  };
   const counter = scene.counter;
   const done = s.counters[s.scene] ?? 0;
 
@@ -794,7 +813,7 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
       )}
       {panel === 'table' && <TablePanel adv={adv} s={s} view={view} store={store} close={() => setPanel('')} out={out} />}
 
-      <main>
+      <main ref={main}>
         <section class="text" aria-live="polite">
           {phase === 'open' && (
             <>
@@ -822,6 +841,18 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
               {down && !ended && (
                 <>
                   <Lines lines={down.lines} read={read} setRead={setRead} />
+                  {!down.name && (
+                    <>
+                      <p class="q">Ihr wacht langsam auf. Was macht ihr als Erstes?</p>
+                      <button class="solid gap" onClick={wakeUp}>
+                        Alle mit halben Trefferpunkten aufwachen lassen
+                      </button>
+                    </>
+                  )}
+                </>
+              )}
+              {down?.name && !ended && (
+                <>
                   <p class="q">{down.name} liegt am Boden. Wer hilft?</p>
                   <p class="hin">
                     Ein Heiltrank oder Heilzauber klappt ohne Wurf. Schreib zum Beispiel: Ich gebe {down.name} einen Heiltrank.

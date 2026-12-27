@@ -51,6 +51,7 @@ export interface Effect {
   foes?: [index: number, hp: number][];
   counter?: number;
   done?: boolean; // the scene is won
+  prey?: boolean; // the foes go for this hero first
   next?: Omit<Next, 'who'> & { self?: boolean };
 }
 export interface Outcome {
@@ -188,6 +189,7 @@ export interface Undo {
   note: string | null;
   waiting: Next[];
   solved: boolean;
+  prey: string | null;
   did: string[];
   text: string;
   plan: string | null;
@@ -200,6 +202,7 @@ export interface State {
   notes: Note[];
   waiting: Next[];
   solved: boolean[]; // scenes that are won
+  prey: string | null; // the hero the foes go for next
   did: string[]; // "scene:key", the keys that are solved
   used: { scene: number; who: string; text: string }[];
   seen: boolean[];
