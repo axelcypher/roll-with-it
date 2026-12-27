@@ -60,6 +60,13 @@ export interface Outcome {
   effect?: Effect;
 }
 export type Outcomes = Record<Result, Outcome>;
+/** Something the scene already knows: which roll it takes, or that it simply works. */
+export interface Key {
+  words: string[]; // one of them has to be in the plan; "glocke zieh" means both parts
+  skill?: string;
+  target?: number;
+  win?: Outcome; // then there is nothing to roll
+}
 export interface Example extends Outcomes {
   who: string;
   text: string;
@@ -89,6 +96,10 @@ export interface Scene {
   facts: [string, string][];
   ideas: Idea[];
   outcomes: Outcomes;
+  more?: Partial<Record<Result, Outcome[]>>; // further texts that take turns with outcomes
+  quiet?: Outcomes; // when nobody should notice: sneaking and nimble fingers
+  keys?: Key[];
+  done?: { foesLeft?: number; lines: string[]; question: string }; // when the counter is full or only so many foes stand
   hits?: { k: string[]; h: string[] };
   foeTurns?: { k: string[][]; s: string[][] };
   examples: Example[];
@@ -128,6 +139,10 @@ export interface Action {
   why: string;
   guess: 0 | 1 | 2; // known, guessed, no idea
   free: boolean;
+  weapon: number | null; // of the hero; null = something improvised
+  sure: boolean; // works without a roll
+  key: number | null;
+  took: Next | null; // the waiting rule that this roll uses up
   ask: number;
   variant: number;
   example: number | null;
@@ -154,7 +169,7 @@ export interface Undo {
   note: string | null;
   next: Next | null;
   text: string;
-  used: boolean;
+  plan: string | null;
 }
 export interface State {
   scene: number;
@@ -172,7 +187,7 @@ export interface State {
   action: Action | null;
   idea: { id: string; at: number; by?: string; idea?: Idea } | null;
   rolls: PhoneRoll[];
-  last: Undo | null;
+  undos: Undo[]; // the last one first
 }
 
 export type Op =
@@ -180,7 +195,7 @@ export type Op =
   | { type: 'foeTurn'; id: string; at: number }
   | { type: 'adjust'; id: string; patch: Partial<Pick<Action, AdjustKey>> }
   | { type: 'who'; who: string }
-  | { type: 'roll'; id: string; n: number; damage?: number }
+  | { type: 'roll'; id: string; n: number; phone?: string }
   | { type: 'finish'; id: string; apply: boolean; note: string }
   | { type: 'undo' }
   | { type: 'scene'; scene: number }
@@ -204,5 +219,5 @@ export type ServerOp =
   | { type: 'ideaAnswer'; id: string; by: string; idea: Idea }
   | { type: 'phone'; roll: PhoneRoll };
 
-export const ADJUST_KEYS = ['skill', 'target', 'mode', 'tool', 'foe', 'ask', 'variant', 'source', 'damage'] as const;
+export const ADJUST_KEYS = ['skill', 'target', 'mode', 'tool', 'foe', 'ask', 'variant', 'source', 'damage', 'weapon', 'sure'] as const;
 export type AdjustKey = (typeof ADJUST_KEYS)[number];

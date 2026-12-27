@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { checkAdventure } from '../src/shared/adventure.ts';
-import { outcomeOf, resultOf, sceneOf } from '../src/shared/rules.ts';
+import { outcomeOf, resultOf, sceneDone, sceneOf } from '../src/shared/rules.ts';
 import { freshState, reduce, waitingRoll } from '../src/shared/state.ts';
 import type { Adventure, ServerOp, State } from '../src/shared/types.ts';
 
@@ -46,12 +46,40 @@ test('up to 4 below the target works with a catch', () => {
   assert.deepEqual([at(10), at(9), at(6), at(5)], ['k', 'h', 'h', 's']); // bonus 5, target 15
 });
 
-test('the same trick again is harder, in this scene only', () => {
-  let s = run(freshState(adv), act('Ich hebe den Topf hoch'), { type: 'finish', id: 'a1', apply: false, note: 'n1' });
+test('the same trick again is harder, in this scene only, and not for plain attacks', () => {
+  const played = (s: State, id: string) => run(s, { type: 'roll', id, n: 1 }, { type: 'finish', id, apply: false, note: 'n1' });
+  let s = played(run(freshState(adv), act('Ich hebe den Topf hoch')), 'a1');
   s = run(s, act('Ich hebe den schweren Topf hoch', 'Tilda', 'a2'));
   assert.equal(s.action!.target, 20);
   s = run(s, { type: 'scene', scene: 1 }, act('Ich hebe den Topf hoch', 'Tilda', 'a3'));
   assert.equal(s.action!.target, 15);
+  s = played(run(s, act('Ich schlage zu', 'Tilda', 'a4')), 'a4');
+  s = run(s, act('Ich schlage zu', 'Tilda', 'a5'));
+  assert.equal(s.action!.target, adv.scenes[1]!.foeArmor);
+  assert.equal(s.action!.weapon, 0);
+});
+
+test('a plan that was never rolled did not happen', () => {
+  const waiting = { mode: 1 as const, scene: true, why: 'von vorhin' };
+  let s: State = { ...freshState(adv), next: waiting };
+  s = run(s, act('Ich hebe den Topf hoch'));
+  assert.equal(s.action!.mode, 1);
+  s = run(s, act('Ich hebe den Topf hoch!', 'Tilda', 'a2'));
+  assert.equal(s.action!.mode, 1, 'correcting the text keeps the advantage');
+  assert.equal(s.action!.target, 15);
+  s = run(s, { type: 'finish', id: 'a2', apply: false, note: 'n1' });
+  assert.deepEqual(s.next, waiting);
+  assert.deepEqual(s.used, []);
+});
+
+test('several steps can be taken back, one after the other', () => {
+  const start = run(freshState(adv), { type: 'scene', scene: 1 });
+  let s = start;
+  for (const id of ['a1', 'a2', 'a3'])
+    s = run(s, act('Ich schlage Knurps', 'Tilda', id), { type: 'roll', id, n: 12 }, { type: 'finish', id, apply: true, note: 'n' + id });
+  assert.notDeepEqual(s.foes, start.foes);
+  s = run(s, { type: 'undo' }, { type: 'undo' }, { type: 'undo' }, { type: 'undo' });
+  assert.deepEqual([s.foes, s.used, s.next, s.undos], [start.foes, [], null, []]);
 });
 
 test('an advantage waits for the next fitting roll', () => {
@@ -66,10 +94,15 @@ test('an advantage waits for the next fitting roll', () => {
 });
 
 test('damage comes from the dice, a catch halves it', () => {
-  let s = run(freshState(adv), { type: 'scene', scene: 1 }, act('Ich haue Knurps'));
+  let s = run(freshState(adv), { type: 'scene', scene: 1 }, act('Ich haue Knurps mit meinem Topf'));
   assert.equal(s.action!.foe, 0);
   assert.equal(s.action!.target, 12);
-  s = run(s, { type: 'roll', id: 'a1', n: 5, damage: 6 }, { type: 'finish', id: 'a1', apply: true, note: 'n1' });
+  s = run(
+    s,
+    { type: 'roll', id: 'a1', n: 5 },
+    { type: 'adjust', id: 'a1', patch: { damage: 6 } },
+    { type: 'finish', id: 'a1', apply: true, note: 'n1' },
+  );
   assert.equal(s.foes[1]![0], 4);
 });
 
@@ -97,7 +130,35 @@ test('a late answer of a helper never changes what is on screen', () => {
 test('a roll from a phone waits for the hero who acts', () => {
   let s = run(freshState(adv), act('Ich hebe den Topf hoch'));
   s = run(s, { type: 'phone', roll: { id: 'r1', who: 'Finn', label: 'Athletik', n: 3, at: 5 } });
-  assert.equal(waitingRoll(s), null);
+  assert.equal(waitingRoll(adv, s), null);
   s = run(s, { type: 'phone', roll: { id: 'r2', who: 'Tilda', label: 'Athletik', n: 12, at: 6 } });
-  assert.equal(waitingRoll(s)?.n, 12);
+  assert.equal(waitingRoll(adv, s)?.n, 12);
+});
+
+test('an old or unfitting roll is not offered for a new plan', () => {
+  const phone = (label: string, id: string, at = 5): ServerOp => ({ type: 'phone', roll: { id, who: 'Tilda', label, n: 17, at } });
+  let s = run(freshState(adv), phone('Heilkunde', 'r1'), act('Ich hebe den Topf hoch'));
+  assert.equal(waitingRoll(adv, s), null);
+  s = run(s, phone('Athletik', 'r2'));
+  s = run(s, { type: 'roll', id: 'a1', n: 17, phone: 'r2' }, { type: 'finish', id: 'a1', apply: true, note: 'n1' });
+  s = run(s, act('Ich trage die Kiste weg', 'Tilda', 'a2'));
+  assert.equal(waitingRoll(adv, s), null);
+});
+
+test('a scene knows its own rolls, what works at once, and when it is over', () => {
+  const own = structuredClone(adv);
+  const scene = own.scenes[1]!;
+  scene.keys = [
+    { words: ['schloss knack'], skill: 'Fingerfertigkeit', target: 12 },
+    { words: ['suppe schenk'], win: { ...scene.outcomes.k, after: 'Alle sind satt.', effect: undefined } },
+  ];
+  const go = (s: State, op: ServerOp) => reduce(own, s, op);
+  let s = go(go(freshState(own), { type: 'scene', scene: 1 }), act('Ich knacke das Schloss mit dem Schlossdietrich'));
+  assert.equal(s.action!.target, 12);
+  s = go(s, act('Ich schenke ihnen Suppe', 'Tilda', 'a2'));
+  assert.ok(s.action!.sure);
+  assert.equal(outcomeOf(own, scene, s.action!)!.after, 'Alle sind satt.');
+  assert.equal(sceneDone(own, s), null);
+  scene.foes.forEach((_, foe) => (s = go(s, { type: 'foeHp', scene: 1, foe, by: -99 })));
+  assert.ok(sceneDone(own, s));
 });

@@ -78,12 +78,29 @@ export class Auth {
   }
 }
 
-/** Few wrong codes per address, and a wider limit for everybody together. */
+/** One household counts as one address, also with IPv6, where a device can pick any of 2^64. */
+export const addressKey = (ip: string) => {
+  const v4 = /(\d+\.\d+\.\d+\.\d+)$/.exec(ip);
+  if (v4) return v4[1]!;
+  const [head = '', tail] = ip.split('%')[0]!.split('::');
+  const front = head ? head.split(':') : [];
+  const back = tail ? tail.split(':') : [];
+  const all = tail === undefined ? front : [...front, ...Array(Math.max(0, 8 - front.length - back.length)).fill('0'), ...back];
+  return all
+    .slice(0, 4)
+    .map((x) => parseInt(x, 16).toString(16))
+    .join(':');
+};
+
+/**
+ * Few wrong codes per address. The short code of the players also has a limit for everybody together; the game master
+ * has none, so that nobody can lock them out from another device.
+ */
 export class Limiter {
   private fails = new Map<string, number[]>();
   private each: number;
   private all: number;
-  constructor(each = 8, all = 60) {
+  constructor(each = 8, all = Infinity) {
     this.each = each;
     this.all = all;
   }

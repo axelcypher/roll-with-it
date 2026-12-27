@@ -55,6 +55,9 @@ function run(command, params) {
   return child;
 }
 
+/** The program would bill an API key instead of using the subscription. */
+class Paid extends Error {}
+
 /** One warm conversation with Claude Code; only one question at a time. */
 class Claude {
   constructor(system) {
@@ -85,7 +88,15 @@ class Claude {
       } catch {
         return;
       }
-      if (m.type !== 'result' || this.child !== child) return;
+      if (this.child !== child) return;
+      if (m.type === 'system' && m.subtype === 'init' && m.apiKeySource && m.apiKeySource !== 'none') {
+        this.pending?.fail(
+          new Paid('Claude Code würde über einen API-Schlüssel laufen, das kostet extra. Bitte mit dem Abo anmelden: claude, dann /login'),
+        );
+        this.stop();
+        return;
+      }
+      if (m.type !== 'result') return;
       if (m.is_error || typeof m.result !== 'string') this.pending?.fail(new Error(m.result || m.subtype || 'Fehler'));
       else this.pending?.done(m.result);
     });
@@ -122,12 +133,36 @@ class Claude {
 }
 
 let files = 0;
+let codexChecked = false;
+/** Only the sign-in with ChatGPT is part of the subscription. */
+async function checkCodex() {
+  if (codexChecked) return;
+  const child = run('codex', ['login', 'status']);
+  child.stdin.end();
+  let text = '';
+  for (const out of [child.stdout, child.stderr]) out.on('data', (d) => (text = (text + d).slice(-500)));
+  await new Promise((done, fail) => {
+    child.on('error', (e) => fail(new Error(e.code === 'ENOENT' ? 'Codex ist nicht installiert' : e.message)));
+    child.on('close', done);
+  });
+  if (!/ChatGPT/i.test(text)) throw new Paid('Codex ist nicht mit ChatGPT angemeldet. Bitte mit dem Abo anmelden: codex login');
+  codexChecked = true;
+}
+
+/** Codex could read files of this computer; every tool for that is switched off. */
+const NO_TOOLS = ['shell_tool', 'unified_exec', 'apply_patch_freeform', 'view_image', 'apps', 'plugins'].flatMap((x) => [
+  '-c',
+  `features.${x}=false`,
+]);
+
 /** Codex starts anew for every question, so it is only the second choice. */
-function codex(system, question) {
+async function codex(system, question) {
+  await checkCodex();
   const out = join(dir, `antwort-${++files}.txt`);
   const child = run('codex', [
     ...['exec', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '--sandbox', 'read-only'],
-    ...['-c', 'model_reasoning_effort="low"', '--output-last-message', out],
+    ...NO_TOOLS,
+    ...['-c', 'web_search="disabled"', '-c', 'model_reasoning_effort="low"', '--output-last-message', out],
     ...(codexModel ? ['--model', codexModel] : []),
     '-',
   ]);
@@ -154,7 +189,7 @@ function codex(system, question) {
 const readAnswer = (text) => {
   const from = text.indexOf('{');
   const to = text.lastIndexOf('}');
-  if (from < 0 || to < from) throw new Error('Antwort ohne JSON: ' + text.trim().slice(0, 120));
+  if (from < 0 || to < from) throw new SyntaxError('Antwort ohne JSON: ' + text.trim().slice(0, 120));
   return JSON.parse(text.slice(from, to + 1));
 };
 
@@ -179,7 +214,8 @@ async function write(worker, request) {
       return { name, ms: Date.now() - from, answer: readAnswer(text) };
     } catch (e) {
       // a broken text can happen once, everything else means the program needs a rest
-      if (!(e instanceof SyntaxError)) restUntil[name] = Date.now() + REST_MS;
+      if (e instanceof Paid) restUntil[name] = Infinity;
+      else if (!(e instanceof SyntaxError)) restUntil[name] = Date.now() + REST_MS;
       say(`${name} fällt gerade aus: ${e.message}`);
     }
   }
@@ -299,6 +335,10 @@ await Promise.all(
 
 let quiet = false;
 for (;;) {
+  if (order.every((n) => restUntil[n] === Infinity)) {
+    console.error('Keines der Programme ist mit einem Abo angemeldet. Die App läuft auch ohne diesen Helfer.');
+    quit(1);
+  }
   const worker = workers.find((w) => !w.busy);
   if (!worker || !ready()) {
     if (!ready() && !quiet)

@@ -2,6 +2,7 @@
  * Requests to the helpers. Every plan and every "I am out of ideas" becomes one request; it is handed to one helper at
  * a time and passed on when that helper stays silent. Nothing at the table ever waits for it.
  */
+import { randomUUID } from 'node:crypto';
 import { heroOf, isSoft, sceneOf } from '../shared/rules.ts';
 import type { Action, Effect, Idea, Outcome, Outcomes, Result, Scene, ServerOp } from '../shared/types.ts';
 import type { Db } from './db.ts';
@@ -21,7 +22,10 @@ interface Option {
   effect: Effect;
 }
 export interface Request {
-  id: string;
+  id: string; // new for every request, so that an answer to an older version of the plan is recognised
+  about: string; // the action or the idea at the table
+  basis: string; // hero, kind of roll and foe the texts are written for
+  answered: boolean;
   kind: 'aktion' | 'einfall';
   at: number;
   asked: string[]; // helpers that got it, in this order
@@ -113,6 +117,8 @@ function readOutcome(raw: unknown, options: Option[], path: string): Outcome {
   };
 }
 
+const basisOf = (a: Action) => [a.who, a.skill, a.foe].join('|');
+
 export class Broker {
   private open: Request | null = null;
   private ideaOpen: Request | null = null;
@@ -136,7 +142,7 @@ export class Broker {
   }
 
   private get requests() {
-    return [this.open, this.ideaOpen].filter((r): r is Request => !!r && !r.closed);
+    return [this.open, this.ideaOpen].filter((r): r is Request => !!r && !r.closed && !r.answered);
   }
   current() {
     return this.requests.find((r) => Date.now() - r.at < GIVE_UP_MS) ?? null;
@@ -155,25 +161,27 @@ export class Broker {
 
   private onOp(op: ServerOp) {
     const s = this.table.state;
-    if (this.open && s.action?.id !== this.open.id) this.open.closed = true;
-    if (this.ideaOpen && s.idea?.id !== this.ideaOpen.id) this.ideaOpen.closed = true;
+    if (this.open && s.action?.id !== this.open.about) this.open.closed = true;
+    if (this.ideaOpen && s.idea?.id !== this.ideaOpen.about) this.ideaOpen.closed = true;
     if (op.type === 'ai' && !op.on) for (const r of this.requests) r.closed = true;
     if (!s.ai) return;
     const a = s.action;
-    const wantsText = op.type === 'act' || op.type === 'who' || (op.type === 'ai' && op.on);
-    if (wantsText && a && !a.foeTurn && a.die == null && !a.ai.outcomes && (!this.open || this.open.closed || op.type === 'who')) {
-      this.open = this.build('aktion', a.id, a);
-      this.offer(this.open);
-    } else if (op.type === 'adjust' && this.open && !this.open.closed && a && this.open.asked.length === 0) {
-      this.open = this.build('aktion', a.id, a); // nobody has it yet: hand out the corrected roll
-    }
+    const wantsText = op.type === 'act' || op.type === 'who' || op.type === 'adjust' || (op.type === 'ai' && op.on);
+    if (wantsText && a && !a.foeTurn && a.die == null && !a.sure && !a.ai.outcomes) {
+      const known = this.open && !this.open.closed && this.open.about === a.id ? this.open : null;
+      if (known?.basis !== basisOf(a) || !known.asked.length) {
+        this.open = this.build('aktion', a.id, a);
+        this.offer(this.open);
+      }
+    } else if (a?.sure && this.open?.about === a.id) this.open.closed = true;
     if (op.type === 'idea' && s.idea?.id === op.id) {
       this.ideaOpen = this.build('einfall', op.id, null);
       this.offer(this.ideaOpen);
     }
   }
 
-  private build(kind: Request['kind'], id: string, a: Action | null): Request {
+  private build(kind: Request['kind'], about: string, a: Action | null): Request {
+    const id = 'a-' + randomUUID().slice(0, 13);
     const { adventure: adv, state: s } = this.table;
     const scene = sceneOf(adv, s);
     const options = a ? effectOptions(scene, a) : { k: [], h: [], s: [] };
@@ -208,13 +216,14 @@ export class Broker {
       geheim: { fakten: scene.facts.map(([x, y]) => `${x}: ${y}`), merkzettel: s.notes.slice(0, 12).map((n) => n.text) },
       zuletzt: s.used.slice(-5).map((u) => u.text),
     };
-    return { id, kind, at: now, asked: [], askedAt: now, closed: false, options, data };
+    const basis = a ? basisOf(a) : '';
+    return { id, about, basis, kind, at: now, asked: [], askedAt: now, closed: false, answered: false, options, data };
   }
 
   private mark(r: Request, name: string) {
     r.asked.push(name);
     r.askedAt = Date.now();
-    if (r.kind === 'aktion') queueMicrotask(() => this.table.apply({ type: 'aiWait', id: r.id, by: name }));
+    if (r.kind === 'aktion') queueMicrotask(() => this.table.apply({ type: 'aiWait', id: r.about, by: name }));
   }
 
   /** Gives the request to one more helper: first the ones that wait on the line, then the ones that get an event. */
@@ -240,7 +249,7 @@ export class Broker {
     const now = Date.now();
     for (const r of this.requests) {
       if (now - r.at > GIVE_UP_MS) {
-        if (r.kind === 'aktion' && this.table.state.action?.ai.status === 'wait') this.table.apply({ type: 'aiNone', id: r.id });
+        if (r.kind === 'aktion' && this.table.state.action?.ai.status === 'wait') this.table.apply({ type: 'aiNone', id: r.about });
         continue; // a late answer is still welcome as an extra
       }
       if (!r.asked.length || now - r.askedAt > PASS_ON_MS) this.offer(r);
@@ -286,23 +295,24 @@ export class Broker {
       if (r.kind === 'einfall') {
         const o = object(raw.einfall, 'einfall');
         const idea: Idea = { lines: readLines(o.vorlesen, 'einfall.vorlesen'), question: need(o, 'frage', 300, 'einfall') };
-        if (s.idea?.id !== r.id || r.closed) return { status: 'abgeschlossen' };
+        if (s.idea?.id !== r.about || r.closed) return { status: 'abgeschlossen' };
         if (s.idea.idea) return { status: 'bereits_beantwortet' };
-        this.table.apply({ type: 'ideaAnswer', id: r.id, by: name, idea });
+        this.table.apply({ type: 'ideaAnswer', id: r.about, by: name, idea });
       } else {
         const o = object(raw.ausgaenge, 'ausgaenge');
         const outcomes = Object.fromEntries(
           RESULTS.map((k) => [k, readOutcome(o[WORD[k]], r.options[k], `ausgaenge.${WORD[k]}`)]),
         ) as Outcomes;
         const a = s.action;
-        if (a?.id !== r.id || r.closed || Date.now() - r.at > FRESH_MS) return { status: 'abgeschlossen' };
+        if (a?.id !== r.about || r.closed || Date.now() - r.at > FRESH_MS) return { status: 'abgeschlossen' };
         if (a.ai.outcomes) return { status: 'bereits_beantwortet' };
-        this.table.apply({ type: 'aiAnswer', id: r.id, by: name, outcomes });
+        this.table.apply({ type: 'aiAnswer', id: r.about, by: name, outcomes });
       }
     } catch (e) {
       if (e instanceof Bad) return { status: 'ungueltig', feld: e.field, grund: e.message };
       throw e;
     }
+    r.answered = true;
     this.db.addTime(name, Date.now() - r.at);
     return { status: late || s.action?.die != null ? 'zusatz' : 'angenommen' };
   }

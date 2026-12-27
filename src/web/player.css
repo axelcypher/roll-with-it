@@ -170,6 +170,7 @@ h2,
   margin-top: 8px;
 }
 .tp button {
+  flex: none;
   width: 44px;
   height: 44px;
   border-radius: 22px;
@@ -179,6 +180,11 @@ h2,
 .tp p {
   color: var(--mut);
   white-space: nowrap;
+}
+@media (max-width: 380px) {
+  .tp {
+    gap: 7px;
+  }
 }
 .tp b {
   font-size: 27px;

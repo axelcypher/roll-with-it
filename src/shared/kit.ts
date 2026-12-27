@@ -112,15 +112,8 @@ export const FOE_TURNS: { k: string[][]; s: string[][] } = {
     ['{Z} stürmt los, einen Schritt zu schnell.', '{N} muss nur ausweichen.'],
   ],
 };
-/** Clever nonsense that works: the whole group profits. */
-export const FREE_WIN = {
-  lines: ['Alle schauen {ihn} an, und keiner weiß, was er sagen soll.'],
-  question: 'Diesen Moment könnt ihr nutzen. Was macht ihr?',
-  see: 'verblüffte Gesichter',
-  hear: 'einen Moment lang nichts',
-  one: 'Es klappt, und alle schauen verblüfft.',
-  after: 'Der nächste Wurf der Gruppe hat Vorteil.',
-  effect: {
-    next: { mode: 1 as const, scene: true, why: 'Vorteil von vorhin: Der nächste Wurf der Gruppe hat Vorteil.' },
-  },
+/** When a scene brings no words of its own for its end. */
+export const DONE = {
+  lines: ['Dann ist es vorbei. Von den Gegnern steht keiner mehr.'],
+  question: 'Alle atmen durch. Was macht ihr jetzt?',
 };

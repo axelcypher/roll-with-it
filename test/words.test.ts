@@ -15,6 +15,14 @@ test('plans become the third person', () => {
     ['Ich würde gerne den Mond stehlen', '{N} will den Mond stehlen.'],
     ['Ich binde mir eine Rakete um und fliege über das Lager', '{N} bindet sich eine Rakete um und fliegt über das Lager.'],
     ['Ich kitzle die Tür, bis sie lacht', '{N} kitzelt die Tür, bis sie lacht.'],
+    [
+      'ich stopfe mir die Taschen voll, und wenn jemand fragt sage ich, dass ich der Koch bin',
+      '{N} stopft sich die Taschen voll, und wenn jemand fragt sagt er, dass er der Koch ist.',
+    ],
+    ['ich schmelze das Eis', '{N} schmilzt das Eis.'],
+    ['ich klettere hoch und pinkel ihm auf den Kopf', '{N} klettert hoch und pinkelt ihm auf den Kopf.'],
+    ['ich singe, während ich auf einem Bein stehe', '{N} singt, während er auf einem Bein steht.'],
+    ['Ich sage der Tür, dass sie mir egal ist', '{N} sagt der Tür, dass sie ihm egal ist.'],
     ['Finn will tanzen', 'Finn will tanzen.'],
   ];
   for (const [plan, told] of cases) assert.equal(tell(plan), told);
@@ -22,7 +30,8 @@ test('plans become the third person', () => {
 });
 
 test('anything unclear is quoted instead of bent', () => {
-  assert.equal(tell('Hose runter'), '{N} hat einen Plan: „Hose runter“.');
+  assert.equal(tell('Hose runter'), '', 'without a verb the neutral text is better');
+  assert.equal(tell('ich erzähle, wie wir am See waren'), '{N} hat einen Plan: „Ich erzähle, wie wir am See waren“.');
   assert.equal(tell('Ich gehe hin. Dann haue ich ihn.'), '{N} hat einen Plan: „Ich gehe hin. Dann haue ich ihn“.');
 });
 
@@ -31,6 +40,9 @@ test('the kind of roll is guessed from the plan', () => {
   assert.equal(guessSkill('Ich bringe ihm ein Messer'), null);
   assert.equal(guessSkill('Ich verstecke mich'), 'Heimlichkeit');
   assert.equal(guessSkill('Ich verbrenne den Brief'), null);
+  assert.equal(guessSkill('Ich werfe mich auf den Boden und stelle mich tot'), 'Täuschen');
+  assert.equal(guessSkill('Ich versuche die Tür zu verführen'), 'Überzeugen');
+  assert.equal(guessSkill('Ich spalte ihn mit der Axt', true), 'Angriff');
 });
 
 test('the same trick is recognised', () => {

@@ -5,6 +5,7 @@ import { freshState, reduce } from '../shared/state.ts';
 import type { Adventure, ServerOp, State } from '../shared/types.ts';
 import type { Db } from './db.ts';
 
+const STEPS_KEPT = 200;
 const DEMO = new URL('./demo.json', import.meta.url);
 
 export class Table {
@@ -23,6 +24,7 @@ export class Table {
     if ('error' in checked) throw new Error('Das gespeicherte Abenteuer ist nicht lesbar: ' + checked.error);
     this.adventure = checked.adventure;
     const state = db.get('state');
+    this.done = new Map(JSON.parse(db.get('steps') ?? '[]'));
     this.state = state ? { ...freshState(this.adventure), ...JSON.parse(state) } : freshState(this.adventure);
   }
 
@@ -39,15 +41,16 @@ export class Table {
     const known = key && this.done.get(key);
     if (known) return known;
     const next = reduce(this.adventure, this.state, op);
-    if (next !== this.state) {
-      this.state = next;
-      this.rev++;
-      this.db.set('state', JSON.stringify(next));
-    }
-    if (key) {
-      this.done.set(key, this.rev);
-      if (this.done.size > 1000) this.done.delete(this.done.keys().next().value!);
-    }
+    const rev = next === this.state ? this.rev : this.rev + 1;
+    const done = key ? new Map([...this.done, [key, rev] as const].slice(-STEPS_KEPT)) : this.done;
+    // first on disk: a step that could not be stored did not happen, and the page sends it again
+    this.db.setAll({
+      ...(next === this.state ? {} : { state: JSON.stringify(next) }),
+      ...(key ? { steps: JSON.stringify([...done]) } : {}),
+    });
+    this.state = next;
+    this.rev = rev;
+    this.done = done;
     this.touch(op);
     return this.rev;
   }
@@ -56,11 +59,11 @@ export class Table {
   load(raw: unknown): string | null {
     const checked = checkAdventure(raw);
     if ('error' in checked) return checked.error;
+    const state = { ...freshState(checked.adventure), ai: this.state.ai };
     this.db.backupAdventure(JSON.stringify(this.adventure));
+    this.db.setAll({ adventure: JSON.stringify(checked.adventure), state: JSON.stringify(state) });
     this.adventure = checked.adventure;
-    this.db.set('adventure', JSON.stringify(checked.adventure));
-    this.state = { ...freshState(this.adventure), ai: this.state.ai };
-    this.db.set('state', JSON.stringify(this.state));
+    this.state = state;
     this.rev++;
     this.adventureRev = this.rev;
     this.touch();

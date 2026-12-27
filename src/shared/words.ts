@@ -20,23 +20,29 @@ export const ABILITY_OF: Record<string, string> = {
   Religion: 'Intelligenz',
 };
 const GUESS: [RegExp, string][] = [
-  [/\b(werf|wirf|schmeiß|schleuder)[a-z]* .*(nach|auf|gegen) /i, 'Angriff'],
+  [/\b(gebe?|stell\w*|leg\w*|werfe?) mich\b.*\b(als|tot)\b|\btot ?stell|tue? so|verkleid|lüg|täusch|behaupt|verkauf|bluff/i, 'Täuschen'],
+  [/\bgreife?\b.*\ban\b|attackier|angreif|\bangriff/i, 'Angriff'],
+  [/\b(werf|wirf|schmeiß|schleuder)[a-z]* (?!mich).*\b(nach|auf|gegen)\b/i, 'Angriff'],
+  [/feuerpfeil|feuerball|feuerblitz|geschoss|armbrust|\b(ab)?(schieß|feuere)/i, 'Angriff'],
   [/magi|zauber|rune|geisterhand/i, 'Arkane Kunde'],
-  [/segne|\bbete|gott|göttlich|priester/i, 'Religion'],
-  [/verkauf|lüg|täusch|verkleid|tue? so|behaupt/i, 'Täuschen'],
+  [/segne|\bbete\b|göttlich|priester/i, 'Religion'],
+  [/schleich|versteck|heimlich|unbemerkt|unauffällig/i, 'Heimlichkeit'],
   [
-    /überrede|heirat|umarm|flirt|küss|kuss|tröst|schmeichel|kompliment|entschuldig|antrag|überzeug|bitte|verhandel|einlad|lade .* ein|erzähl|\bsing|witz|frage/i,
+    /\brede|\breden|sprech|sprich|predig|überred|heirat|umarm|flirt|küss|kuss|tröst|schmeichel|kompliment|entschuldig|\bantrag|überzeug|\bbitte (ihn|sie|es|den|die|das|um)\b|verhandel|einlad|\blade\b.*\bein\b|erzähl|\bsing|witz|\bfrage?\b|adoptier|verführ/i,
     'Überzeugen',
   ],
-  [/droh|brüll|einschüchter|schrei/i, 'Einschüchtern'],
-  [/\b(er)?(hau|schlag|stech|stich|schieß|prügel|beiß|box|ohrfeig|kopfnuss)|erschlag|verhau|verprügel/i, 'Angriff'],
-  [/schleich|versteck/i, 'Heimlichkeit'],
-  [/klau|stehl|klemm|knack|bastel|steck|dreh|binde|knote/i, 'Fingerfertigkeit'],
-  [/balancier|salto|rutsch|tanz/i, 'Akrobatik'],
-  [/spring|zieh|heb|werf|wirf|schwing|reiß|kletter|\bringe|füßen|schubs|drück|trag|tret|tritt|stoß|\brenn|schmeiß/i, 'Athletik'],
-  [/trink|sauf|\bess|\biss|fress|schluck|halte .* aus/i, 'Konstitution'],
-  [/such|schau|horch|lausch/i, 'Wahrnehmung'],
+  [/droh|brüll|einschüchter|schrei|erschreck|beleidig/i, 'Einschüchtern'],
+  [/\b(er)?(hau|schlag|stech|stich|prügel|beiß|box|ohrfeig|kopfnuss|spalt)|erschlag|verhau|verprügel|köpfe\b/i, 'Angriff'],
+  [/klau|stehl|klemm|knack|bastel|steck|stopf|dreh|binde|knote/i, 'Fingerfertigkeit'],
+  [/balancier|salto|rutsch|tanz|ausweich/i, 'Akrobatik'],
+  [
+    /spring|zieh|heb|werf|wirf|schwing|reiß|kletter|\bringe|füßen|schubs|drück|trag|tret|tritt|stoß|\brenn|schmeiß|stemm|pyramide|\breite?\b|\bzerbrech/i,
+    'Athletik',
+  ],
+  [/trink|sauf|\bess|\biss|fress|schluck|furz|rülps|halte .* aus/i, 'Konstitution'],
+  [/\b(durch)?such|schau|horch|lausch|beobacht/i, 'Wahrnehmung'],
 ];
+const WEAPON = /schwert|bogen|speer|dolch|axt|beil|kolben|pfeil|geschoss|hammer|armbrust|keule|lanze|säbel|degen|peitsche/;
 export const ASK = [
   'Wie genau stellst du das an?',
   'Beschreib uns, wie das aussieht.',
@@ -95,13 +101,30 @@ const IRREGULAR: Record<string, string> = {
   würde: 'würde',
   brate: 'brät',
   rate: 'rät',
+  schmelze: 'schmilzt',
+  treffe: 'trifft',
+  werde: 'wird',
+  befehle: 'befiehlt',
+  erschrecke: 'erschrickt',
+  messe: 'misst',
+  darf: 'darf',
+  muss: 'muss',
+  soll: 'soll',
+  mag: 'mag',
+  weiß: 'weiß',
 };
+const PREFIX = /^(ver|er|be|zer|ent|miss|über|unter|um)(?=[a-zäöüß]{4})/;
+/** Verbs that people also write without the last e, and that may stand right before a noun. */
+const VERB =
+  /^(mach|geh|nehm|werf|schlag|spring|pinkel|hau|sag|lauf|renn|zieh|stell|leg|schrei|ruf|sing|tanz|hol|steck|zeig|schieß|stech|trink|ess|halt|fang|lass|geb|stopf|pack|greif|schmeiß|kletter|tret|hüpf|red|erzähl|frag|küss|lach|brüll|tu|schau|guck|hör|kipp|gieß|zünd|schütt|bau|bastel|mal|schreib|lock|schubs|drück|dreh|wackel|wink|furz|fress|reiß|heb|trag|brat|setz|hoff|klau|kitzel|wart|versteck|behaupt|verkauf|bewerf|erklär|versuch|benutz)e?$/;
 const NOT_A_VERB =
   /^(sie|wie|nie|eure|jene|gute|neue|rote|nahe|eine|keine|meine|seine|ihre|deine|unsere|die|alle|viele|diese|jede|beide|ohne|ganze|große|kleine|alte|heute|gerne|leise|bitte|danke|solche|welche|andere|schöne|laute)$/;
 const inflect = (w: string): string => {
   const e = /e$/.test(w) ? w : w + 'e',
     k = IRREGULAR[w] || IRREGULAR[e];
   if (k) return k;
+  const part = e.match(PREFIX)?.[0];
+  if (part && IRREGULAR[e.slice(part.length)]) return part + IRREGULAR[e.slice(part.length)];
   let s = e.slice(0, -1);
   if (/[^aeiouäöülrh]l$/.test(s)) return s.slice(0, -1) + 'elt';
   return s + (/([dt]|[^aeiouäöülrh][mn])$/.test(s) && !/(mm|nn)$/.test(s) ? 'et' : 't');
@@ -117,7 +140,40 @@ export const kindOf = (skill: string): Kind =>
         ? 'free'
         : 'head';
 
-export const guessSkill = (text: string): string | null => GUESS.find(([re]) => re.test(text))?.[1] ?? null;
+/** The kind of roll a plan sounds like. With foes around, naming a weapon means using it. */
+export function guessSkill(text: string, foes = false): string | null {
+  const found = GUESS.find(([re]) => re.test(text))?.[1] ?? null;
+  if (foes && WEAPON.test(text.toLowerCase()) && (!found || kindOf(found) !== 'talk') && found !== 'Fingerfertigkeit') return 'Angriff';
+  return found;
+}
+
+/** Which weapon of the hero is meant; null = something improvised. */
+export function findWeapon(text: string, hero: Hero, tool: string): number | null {
+  if (!hero.weapons.length) return null;
+  const t = text.toLowerCase();
+  const names = hero.weapons.map((w) => w.name.toLowerCase());
+  const exact = names.findIndex((n) => t.includes(n));
+  if (exact >= 0) return exact;
+  const alike = names.findIndex((n) => t.includes(n.match(WEAPON)?.[0] ?? '\n'));
+  if (alike >= 0) return alike;
+  // "meinen Gürtel" is no weapon of the sheet either
+  if (/\bmein(e|en|em|er)? (?!Waffe)[A-ZÄÖÜ]/.test(text)) return null;
+  const bare = /faust|fäust|kopf|zähn|beiß|tret|tritt|ohrfeig|box|werf|wirf|schmeiß|schleuder/.test(t);
+  return tool || bare ? null : 0;
+}
+
+/** The first thing the scene already knows about this plan, or -1. */
+export function findKey(text: string, scene: Scene): number {
+  const t = text.toLowerCase();
+  return (scene.keys ?? []).findIndex((k) =>
+    k.words.some((w) =>
+      w
+        .toLowerCase()
+        .split(' ')
+        .every((part) => t.includes(part)),
+    ),
+  );
+}
 
 const DATIVE: Record<string, string> = {
   meinem: 'dem',
@@ -154,43 +210,78 @@ export function readPlan(text: string, scene: Scene): { tool: string; foe: numbe
   return { tool, foe: target };
 }
 
-/** "Ich haue ihn mit meinem Gürtel" -> "{N} haut ihn mit seinem Gürtel." Returns '' if there is nothing to repeat. */
+const SUB = /^(dass|ob|weil|damit|während|wenn|bis|sodass|obwohl)$/;
+const SUB_AFTER_COMMA = /^(als|wo|wie|um|die|der|das|den|dem|wer|was|bevor|nachdem)$/;
+
+/**
+ * "Ich haue ihn mit meinem Gürtel" -> "{N} haut ihn mit seinem Gürtel." Returns '' if it is better not to repeat the
+ * plan, and quotes it if bending it could go wrong.
+ */
 export function thirdPerson(plan: string, hero: Hero, names: string[]): string {
   const f = hero.pronoun === 'sie';
+  const he = f ? 'sie' : 'er';
   const t = plan
     .trim()
+    .replace(/\s+/g, ' ')
     .replace(/[.!?…]+$/, '')
-    .replace(/^(kann|könnte|darf|dürfte) ich (mal |bitte )?/i, 'Ich will ')
-    .replace(/^ich (würde|möchte) (gerne? |mal )?/i, 'Ich will ');
-  if (t.length < 4) return '';
+    .replace(/^(kann|könnte|darf|dürfte) ich (mal |bitte )*/i, 'Ich will ')
+    .replace(/^ich (würde|möchte) ((bitte|gerne?|mal|einfach|nur) )*/i, 'Ich will ');
+  if (t.length < 4 || t.length > 140) return '';
   if (names.some((n) => t.startsWith(n + ' '))) return t + '.';
   const m = t.match(/^ich ([a-zäöüß]+)(.*)$/i);
-  // more than one sentence or direct speech: repeating it word for word is safer than bending it
-  if (!m || /[.!?:„“"]/.test(m[2]!)) return '{N} hat einen Plan: „' + t + '“.';
-  const verb = m[1]!.toLowerCase();
-  const modal = /^(will|möchte|kann|würde|sollte)$/.test(verb);
-  const cut = m[2]!.search(/,| ob | dass | weil | damit /);
-  const head = cut < 0 ? m[2]! : m[2]!.slice(0, cut);
-  const tail = (cut < 0 ? '' : m[2]!.slice(cut)).replace(
-    /(\s)(mich|mir)(?![a-zäöüß])/g,
-    (_, a, p) => a + (p === 'mich' ? (f ? 'sie' : 'ihn') : f ? 'ihr' : 'ihm'),
-  );
-  const rest = (head + tail)
-    .replace(/(^|[\s„"])(mich|mir|ich)(?![a-zäöüß])/g, (_, a, p) => a + (p === 'ich' ? (f ? 'sie' : 'er') : 'sich'))
-    .replace(/(^|\s)mein(e[mnrs]?)?(?![a-zäöüß])/g, (_, a, z) => a + (f ? 'ihr' : 'sein') + (z || ''))
-    .replace(/((?:\sund|,)(?: dann| danach)?\s)([a-zäöüß]+e)(?![a-zäöüß])/g, (x, a, v) =>
-      modal || NOT_A_VERB.test(v) ? x : a + inflect(v),
-    )
-    .replace(/ bin(?=,| und|$)/g, ' ist')
-    .replace(/ habe(?=,| und|$)/g, ' hat');
-  return '{N} ' + inflect(verb) + rest + '.';
+  if (!m) return '';
+  // more than one sentence, direct speech or "we": word for word is safer
+  if (/[.!?:„“"]|(^| )(wir|uns|unser[a-z]*)( |$)/.test(m[2]!)) return '{N} hat einen Plan: „I' + t.slice(1) + '“.';
+
+  const pronouns = (c: string, own: boolean) =>
+    c
+      .replace(/([a-zäöüß]+)(?= ich( |$))/g, (v) =>
+        VERB.test(v) || /^(bin|habe|kann|will|muss)$/.test(v) || (/e$/.test(v) && !NOT_A_VERB.test(v)) ? inflect(v) : v,
+      )
+      .replace(/(^|\s)(mich|mir)(?![a-zäöüß])/g, (_, a, p) => a + (own ? 'sich' : p === 'mich' ? (f ? 'sie' : 'ihn') : f ? 'ihr' : 'ihm'))
+      .replace(/(^|\s)ich(?![a-zäöüß])/g, '$1' + he)
+      .replace(/(^|\s)mein(e[mnrs]?)?(?![a-zäöüß])/g, (_, a, z) => a + (f ? 'ihr' : 'sein') + (z || ''));
+  /** A verb at the start of a clause: "und fliege über", ", sage ich". */
+  const first = (c: string) =>
+    c.replace(/^(\s*(?:(?:und|oder|aber|dann|danach|dabei|dafür|so) )*)([a-zäöüß]+)(?=$|\s+(\S*))/, (all, lead, v, after) => {
+      if (after === he) return all; // bent already
+      const known = VERB.test(v);
+      const likely = /e$/.test(v) && !NOT_A_VERB.test(v) && !/^[A-ZÄÖÜ]/.test(after ?? '');
+      return known || likely ? lead + inflect(v) : all;
+    });
+  /** A verb at the end of a clause: "weil ich müde bin", "während ich stehe". */
+  const last = (c: string) =>
+    c.replace(/([a-zäöüß]+)$/, (v) => (/^(bin|habe)$/.test(v) || (/e$/.test(v) && !NOT_A_VERB.test(v)) ? inflect(v) : v));
+
+  const parts = m[2]!.split(/(, ?|\s(?=(?:und|oder|aber|dass|ob|weil|damit|während|wenn|bis|sodass|obwohl)\s))/);
+  let sub = false;
+  let own = true;
+  let out = pronouns(parts[0]!, true);
+  for (let i = 1; i < parts.length; i += 2) {
+    const sep = parts[i]!;
+    const c = parts[i + 1] ?? '';
+    const word = c.trim().split(' ')[0]!;
+    if (SUB.test(word) || (sep.startsWith(',') && SUB_AFTER_COMMA.test(word))) {
+      sub = true;
+      own = / ich( |$)/.test(c) || word === 'um';
+    } else if (!/^(und|oder|aber)$/.test(word)) {
+      sub = false;
+      own = true;
+    }
+    out += sep + pronouns(sub ? (own ? last(c) : c) : first(c), own);
+  }
+  return '{N} ' + inflect(m[1]!.toLowerCase()) + out + '.';
 }
 
-const bigWords = (s: string): string[] => s.toLowerCase().match(/[a-zäöüß]{4,}/g) ?? [];
-/** Is this the same trick again? */
-export function sameTrick(a: string, b: string): boolean {
-  const x = bigWords(a);
-  const y = bigWords(b);
+const FILLER =
+  /^((mein|dein|sein|ihr|ein|kein)(e[mnrs]?)?|möchte|würde|gerne|dann|dass|damit|noch|nochmal|wieder|über|unter|gegen|nach|auch|doch|aber|oder|jetzt|ganz|sich|einfach)$/;
+const bigWords = (s: string): string[] => (s.toLowerCase().match(/[a-zäöüß]{4,}/g) ?? []).filter((w) => !FILLER.test(w));
+/** Is this the same trick again? Naming the same foe does not make it one. */
+export function sameTrick(a: string, b: string, scene?: Scene): boolean {
+  const foes = scene ? bigWords([scene.foeWord ?? '', ...scene.foes.map((f) => f.name)].join(' ')) : [];
+  const known = (w: string) => !foes.some((f) => w.startsWith(f));
+  const x = bigWords(a).filter(known);
+  const y = bigWords(b).filter(known);
   const shared = x.filter((w) => y.includes(w)).length;
   return shared > 0 && shared >= Math.min(x.length, y.length) * 0.6;
 }

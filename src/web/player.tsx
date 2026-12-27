@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { bonusOf, signed } from '../shared/rules.ts';
 import type { Hero, Weapon } from '../shared/types.ts';
 import type { PlayerView } from '../shared/views.ts';
-import { ApiError, api, dice, live, sayError, useStored } from './common.ts';
+import { ApiError, api, dice, live, sayError, uid, useStored } from './common.ts';
 import { D20Icon, Logo, ThemeIcon } from './icons.tsx';
 import { PORTRAITS } from './paint/portraits.js';
 import './player.css';
@@ -39,13 +39,18 @@ function Sheet({ view, light, setLight, bye }: { view: PlayerView; light: boolea
   }, [ask?.id]);
 
   const tell = async (body: object) => {
-    try {
-      await api('/api/play/do', body);
-      setError('');
-      return true;
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 401) bye();
-      return false;
+    const step = { ...body, key: uid() }; // the same key again: the server counts it once
+    for (let tries = 0; ; tries++) {
+      try {
+        await api('/api/play/do', step);
+        setError('');
+        return true;
+      } catch (e) {
+        const own = e instanceof ApiError && e.own;
+        if (own && (e as ApiError).status === 401) bye();
+        if (own || tries === 2) return false;
+        await new Promise((r) => setTimeout(r, 700));
+      }
     }
   };
   const show = (r: Rolled, report?: object) => {
@@ -129,7 +134,7 @@ function Sheet({ view, light, setLight, bye }: { view: PlayerView; light: boolea
               −
             </button>
             <p>
-              <b>{hp}</b> {hp ? `von ${hero.hp} TP` : 'ausgeschaltet'}
+              <b>{hp}</b>/{hero.hp} TP
             </p>
             <button aria-label="Einen Trefferpunkt bekommen" onClick={() => change(1)}>
               +

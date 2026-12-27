@@ -53,6 +53,17 @@ export class Db {
   set(key: string, value: string) {
     this.db.prepare('INSERT INTO setting VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
   }
+  /** All or nothing. */
+  setAll(values: Record<string, string>) {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      for (const [key, value] of Object.entries(values)) this.set(key, value);
+      this.db.exec('COMMIT');
+    } catch (e) {
+      this.db.exec('ROLLBACK');
+      throw e;
+    }
+  }
   unset(key: string) {
     this.db.prepare('DELETE FROM setting WHERE key = ?').run(key);
   }

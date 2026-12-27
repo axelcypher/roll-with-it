@@ -1,12 +1,29 @@
 import { render } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { ASK, FAST, RESULT, kindOf } from '../shared/words.ts';
-import { ALMOST, bonusOf, heroOf, isSoft, outcomeOf, resultOf, sceneOf, signed, fill } from '../shared/rules.ts';
+import { ASK, FAST, RESULT } from '../shared/words.ts';
+import {
+  ALMOST,
+  bonusOf,
+  damageDice,
+  damageOf,
+  diceText,
+  fill,
+  heroOf,
+  isSoft,
+  outcomeOf,
+  resultOf,
+  rollBonus,
+  sceneDone,
+  sceneOf,
+  signed,
+  weaponOf,
+} from '../shared/rules.ts';
 import { waitingRoll } from '../shared/state.ts';
 import type { Action, Adventure, Mode, Result, Scene, State } from '../shared/types.ts';
 import { ABILITY_OF } from '../shared/words.ts';
 import { ApiError, api, dice, sayError, uid, useStored } from './common.ts';
 import {
+  D20Icon,
   AgainIcon,
   BellIcon,
   DownIcon,
@@ -44,7 +61,7 @@ function useClock(scene: Scene) {
   const length = wrap(minutes(scene.end) - minutes(scene.start));
   const left = wrap(minutes(scene.end) - m);
   const text = left > 0 && left <= length + 30 ? `noch ${left} Minuten bis ${scene.end}` : '';
-  return { now: now.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }), left: text };
+  return { time: now.getTime(), now: now.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }), left: text };
 }
 
 function announce(adv: Adventure, scene: Scene, a: Action): [string, string, string] {
@@ -53,9 +70,11 @@ function announce(adv: Adventure, scene: Scene, a: Action): [string, string, str
     const from = Math.max(2, hero.armor - (scene.foe?.bonus ?? 0));
     return ['Wirf einen W20 und tipp die Zahl an.', `Ab einer ${from} trifft es. ${a.who} hat Rüstung ${hero.armor}.`, ''];
   }
-  const what = a.skill === 'Angriff' ? 'einen Angriff' : a.skill in hero.abilities ? 'auf ' + a.skill : a.skill;
+  const weapon = weaponOf(hero, a);
+  const what =
+    a.skill === 'Angriff' ? 'einen Angriff' + (weapon ? ` (${weapon.name})` : '') : a.skill in hero.abilities ? 'auf ' + a.skill : a.skill;
   const how = a.mode === 1 ? ' mit zwei Würfeln, der höhere zählt.' : a.mode === 2 ? ' mit zwei Würfeln, der niedrigere zählt.' : '.';
-  const from = a.target - bonusOf(hero, a.skill);
+  const from = a.target - rollBonus(hero, a);
   const attack = a.skill === 'Angriff';
   const chance =
     from > 20 && !attack
@@ -123,7 +142,7 @@ function Ring(p: {
   rolling: Rolling | null;
   phone: ReturnType<typeof waitingRoll>;
   light: boolean;
-  roll: (n: number, ms: number, damage?: number) => void;
+  roll: (n: number, ms: number) => void;
 }) {
   const { adv, scene, a, rolling, phone } = p;
   const results = NUMBERS.map((n) => resultOf(adv, scene, a, n));
@@ -148,7 +167,7 @@ function Ring(p: {
     return `M${point(from)}A97 97 0 ${to - from > Math.PI ? 1 : 0} 1 ${point(to)}`;
   };
   const die = rolling?.n ?? a.die;
-  const bonus = a.foeTurn ? (scene.foe?.bonus ?? 0) : bonusOf(heroOf(adv, a.who), a.skill);
+  const bonus = a.foeTurn ? (scene.foe?.bonus ?? 0) : rollBonus(heroOf(adv, a.who), a);
   const told = a.die != null && !rolling;
   return (
     <section class="wurf" aria-label="Würfelergebnis">
@@ -197,15 +216,6 @@ function Ring(p: {
           </p>
         ))}
       </div>
-      {phone && !rolling && (
-        <button class="mini hdy" onClick={() => p.roll(phone.n, 520, phone.damage)}>
-          <PhoneIcon />
-          <span>
-            {phone.who} hat {phone.both ? phone.both.join(' und ') : 'eine ' + phone.n} gewürfelt
-          </span>
-          <b>Übernehmen</b>
-        </button>
-      )}
     </section>
   );
 }
@@ -237,7 +247,7 @@ function Select<T extends string | number>(p: { label: string; id: string; value
   );
 }
 
-function AskView(p: { adv: Adventure; scene: Scene; a: Action; adjust: (patch: Partial<Action>) => void; edit: () => void }) {
+function AskView(p: { adv: Adventure; scene: Scene; a: Action; hp: number; adjust: (patch: Partial<Action>) => void; edit: () => void }) {
   const { adv, scene, a, adjust } = p;
   const [open, setOpen] = useState(false);
   const hero = heroOf(adv, a.who);
@@ -250,6 +260,8 @@ function AskView(p: { adv: Adventure; scene: Scene; a: Action; adjust: (patch: P
     ...Object.keys(ABILITY_OF).filter((k) => !(k in hero.skills)),
     ...Object.keys(hero.abilities),
   ];
+  const easier = [20, 15, 12, 10].find((n) => n < a.target);
+  const harder = [10, 12, 15, 20].find((n) => n > a.target);
   const targets = [...new Set([10, 12, 15, 20, a.target])].sort((x, y) => x - y);
   const targetName = (n: number) => TARGETS[n] ?? (a.skill === 'Angriff' && n === scene.foeArmor ? 'Rüstung' : 'angepasst');
   return (
@@ -270,7 +282,7 @@ function AskView(p: { adv: Adventure; scene: Scene; a: Action; adjust: (patch: P
       <div class="an2">
         {!!a.guess && !a.foeTurn && (
           <div class="eher">
-            <p class="hin">{a.guess === 2 ? 'Der Wurf ist nur geraten. Eher:' : 'Passt der Wurf nicht? Eher:'}</p>
+            <p class="hin">{a.guess === 2 ? 'Der Wurf ist nur geraten. Eher:' : 'Oder eher:'}</p>
             {FAST.map(([t, skill]) => (
               <button key={skill} class="mini" onClick={() => adjust({ skill })}>
                 {t}
@@ -291,13 +303,27 @@ function AskView(p: { adv: Adventure; scene: Scene; a: Action; adjust: (patch: P
             {foe && scene.foes.length > 1 ? `${foe.name} greift ${a.who} an. ` : ''}Unten antippen, wer angreift und wen es trifft.
           </p>
         )}
+        {p.hp === 0 && !a.foeTurn && <p class="hin">{a.who} ist mit 0 TP ausgeschaltet. Erst muss jemand helfen.</p>}
         {!a.foeTurn && (
-          <button class="mini anp" aria-expanded={open} onClick={() => setOpen(!open)}>
-            <span>
-              {a.skill} {signed(bonusOf(hero, a.skill))} gegen Ziel {a.target}
-            </span>
-            <DownIcon />
-          </button>
+          <div class="stufe">
+            <button class="mini anp" aria-expanded={open} onClick={() => setOpen(!open)}>
+              <span>
+                {weaponOf(hero, a)?.name ?? a.skill} {signed(rollBonus(hero, a))} gegen Ziel {a.target}
+              </span>
+              <DownIcon />
+            </button>
+            <button class="mini" disabled={!easier} onClick={() => adjust({ target: easier })}>
+              Leichter
+            </button>
+            <button class="mini" disabled={!harder} onClick={() => adjust({ target: harder })}>
+              Schwerer
+            </button>
+            {a.skill !== 'Angriff' && (
+              <button class="mini" onClick={() => adjust({ sure: true })}>
+                Geht ohne Wurf
+              </button>
+            )}
+          </div>
         )}
         {open && !a.foeTurn && (
           <div class="wahl">
@@ -326,6 +352,15 @@ function AskView(p: { adv: Adventure; scene: Scene; a: Action; adjust: (patch: P
               ]}
               pick={(v) => adjust({ mode: +v as Mode })}
             />
+            {a.skill === 'Angriff' && hero.weapons.length > 0 && (
+              <Select
+                id="waffe"
+                label="Waffe"
+                value={a.weapon == null ? '' : String(a.weapon)}
+                options={[...hero.weapons.map((w, i) => [String(i), w.name] as [string, string]), ['', 'etwas anderes']]}
+                pick={(v) => adjust({ weapon: v === '' ? null : +v })}
+              />
+            )}
             <label>
               <span>Womit</span>
               <input
@@ -369,7 +404,7 @@ function TellView(p: {
   const back = a.example == null ? 'kit' : 'prepared';
   return (
     <>
-      <h1 class="res">{a.foeTurn ? (o.result === 's' ? 'Trifft' : 'Daneben') : RESULT[o.result]}</h1>
+      <h1 class="res">{a.sure ? 'Klappt ohne Wurf' : a.foeTurn ? (o.result === 's' ? 'Trifft' : 'Daneben') : RESULT[o.result]}</h1>
       {telling === 'lesen' && <Lines lines={o.lines} read={read} setRead={setRead} />}
       {telling === 'worte' && (
         <dl class="cue">
@@ -401,7 +436,12 @@ function TellView(p: {
             </button>
           ))}
         </div>
-        {!own && (
+        {a.sure && (
+          <button class="mini" onClick={() => adjust({ sure: false })}>
+            Doch würfeln
+          </button>
+        )}
+        {!own && !(a.sure && a.key != null) && (
           <button class="mini" onClick={() => adjust({ variant: a.variant + 1 })}>
             Andere Fassung
           </button>
@@ -440,7 +480,7 @@ function Helper({ a, at }: { a: Action; at: State['ai'] }) {
         </span>
       </p>
     );
-  if (a.ai.status === 'ready' && a.die == null)
+  if (a.ai.status === 'ready' && a.die == null && !a.sure)
     return (
       <p class="astra da">
         <i />
@@ -471,12 +511,16 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
   const clock = useClock(scene);
 
   const heroes = adv.heroes.filter((h) => !s.away.includes(h.name));
-  const who = a?.who ?? (heroes.some((h) => h.name === picked) ? picked : heroes[0]!.name);
-  const phase = a ? (a.die != null && !rolling ? 'tell' : 'ask') : idea ? 'help' : 'open';
+  const upright = heroes.find((h) => (s.hp[h.name] ?? h.hp) > 0) ?? heroes[0]!;
+  const who = a?.who ?? (heroes.some((h) => h.name === picked) ? picked : upright.name);
+  const phase = a ? ((a.die != null || a.sure) && !rolling ? 'tell' : 'ask') : idea ? 'help' : 'open';
   const outcome = phase === 'tell' ? outcomeOf(adv, scene, a!) : null;
-  const phone = useMemo(() => waitingRoll(s), [s]);
+  const phone = useMemo(() => waitingRoll(adv, s), [adv, s]);
+  const ended = useMemo(() => sceneDone(adv, s), [adv, s]);
+  const last = s.undos[0]?.scene === s.scene ? s.undos[0] : undefined;
   const foes = s.foes[s.scene] ?? [];
   const seen = s.seen[s.scene] && !again;
+  const early = s.rolls.find((r) => clock.time - r.at < 60_000 && heroes.some((h) => h.name === r.who));
 
   const mic = useMic((text) => {
     setInput((old) => (old.trim() ? old.trim() + ' ' + text : text));
@@ -504,6 +548,11 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
   }, [a?.id]);
   useEffect(() => () => clearTimeout(rollTimer.current), []);
   useEffect(() => {
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && setPanel('');
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  }, []);
+  useEffect(() => {
     document.querySelector('meta[name=theme-color]')?.setAttribute('content', light ? '#eef2fa' : '#0a0f26');
   }, [light]);
 
@@ -517,12 +566,12 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
     field.current?.blur();
     top();
   };
-  const roll = (n: number, ms: number, damage?: number) => {
+  const roll = (n: number, ms: number, phoneId?: string) => {
     if (!a) return;
     clearTimeout(rollTimer.current);
     const done = () => {
       setRolling(null);
-      store.do({ type: 'roll', id: a.id, n, damage });
+      store.do({ type: 'roll', id: a.id, n, phone: phoneId });
       top();
     };
     if (isStill()) return done();
@@ -556,9 +605,7 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
   const fromHelper = idea && s.idea?.id === idea.id ? s.idea : null;
   const shownIdea = idea && (idea.own && fromHelper?.idea ? fromHelper.idea : scene.ideas[idea.i % scene.ideas.length]!);
   const damageOn =
-    !!a &&
-    !!outcome &&
-    (a.foeTurn ? outcome.result === 's' : kindOf(a.skill) === 'force' && a.skill === 'Angriff' && a.foe != null && outcome.result !== 's');
+    !!a && !!outcome && !a.sure && (a.foeTurn ? outcome.result === 's' : a.skill === 'Angriff' && a.foe != null && outcome.result !== 's');
   const counter = scene.counter;
   const done = s.counters[s.scene] ?? 0;
 
@@ -622,6 +669,14 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
           </button>
         </div>
       </header>
+      {store.problem && (
+        <p class="weg" role="alert">
+          {store.problem}{' '}
+          <button class="link" onClick={() => store.clearProblem()}>
+            Verstanden
+          </button>
+        </p>
+      )}
       {!store.up && <p class="weg">Keine Verbindung zum Server. Du kannst weitermachen, es wird nachgetragen.</p>}
 
       {panel === 'notes' && (
@@ -662,27 +717,40 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
         <section class="text" aria-live="polite">
           {phase === 'open' && (
             <>
-              <p class="lab">{seen ? 'Es geht weiter. Wer macht was?' : 'So fängt die Szene an'}</p>
+              <p class="lab">{ended ? 'Die Szene ist geschafft' : seen ? 'Es geht weiter. Wer macht was?' : 'So fängt die Szene an'}</p>
               <h1>{scene.name}</h1>
-              {s.last && (
+              {last && (
                 <p class="war">
-                  <span>{s.last.text}</span>
+                  <span>{last.text}</span>
                   <button class="mini" onClick={() => store.do({ type: 'undo' })}>
                     <UndoIcon />
                     <span>Rückgängig</span>
                   </button>
                 </p>
               )}
-              {!seen && <Lines lines={scene.open} read={read} setRead={setRead} />}
-              <dl>
-                {scene.facts.map(([k, v]) => (
-                  <div key={k}>
-                    <dt>{k}</dt>
-                    <dd>{v}</dd>
-                  </div>
-                ))}
-              </dl>
-              {seen && (
+              {ended && (
+                <>
+                  <Lines lines={ended.lines} read={read} setRead={setRead} />
+                  <p class="q">{ended.question}</p>
+                  {adv.scenes[s.scene + 1] && (
+                    <button class="solid gap" onClick={() => store.do({ type: 'scene', scene: s.scene + 1 })}>
+                      Weiter zu „{adv.scenes[s.scene + 1]!.name}“
+                    </button>
+                  )}
+                </>
+              )}
+              {!seen && !ended && <Lines lines={scene.open} read={read} setRead={setRead} />}
+              {!ended && (
+                <dl>
+                  {scene.facts.map(([k, v]) => (
+                    <div key={k}>
+                      <dt>{k}</dt>
+                      <dd>{v}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+              {seen && !ended && (
                 <button class="mini gap" onClick={() => setAgain(true)}>
                   Szenenanfang noch einmal zeigen
                 </button>
@@ -719,12 +787,20 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
             </>
           )}
           {phase === 'ask' && (
-            <AskView key={a!.id} adv={adv} scene={scene} a={a!} adjust={adjust} edit={() => (setInput(a!.text), field.current?.focus())} />
+            <AskView
+              key={a!.id}
+              adv={adv}
+              scene={scene}
+              a={a!}
+              hp={s.hp[a!.who] ?? 1}
+              adjust={adjust}
+              edit={() => (setInput(a!.text), field.current?.focus())}
+            />
           )}
           {phase === 'tell' && <TellView adv={adv} scene={scene} a={a!} telling={telling} setTelling={setTelling} adjust={adjust} />}
           {a && <Helper a={a} at={s.ai} />}
         </section>
-        {a && <Ring adv={adv} scene={scene} a={a} rolling={rolling} phone={phone} light={light} roll={roll} />}
+        {a && !a.sure && <Ring adv={adv} scene={scene} a={a} rolling={rolling} phone={phone} light={light} roll={roll} />}
       </main>
 
       <footer>
@@ -747,28 +823,39 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
             <div class="was">
               <p>
                 {outcome.after}
-                {damageOn && a.die === 20 && ' Bei einer 20 zählen alle Schadenswürfel doppelt.'}
+                {damageOn && a.die === 20 && ' Eine 20 verdoppelt die Schadenswürfel.'}
               </p>
               {damageOn && (
                 <label>
                   <span>
-                    {a.foeTurn
-                      ? `Schaden${scene.foe ? ` (${scene.foe.dice})` : ''}`
-                      : outcome.result === 'h'
-                        ? 'Schaden, zählt halb'
-                        : 'Schaden (Krimskrams 1W4)'}
+                    Schaden {diceText(damageDice(adv, scene, a))}
+                    {!a.foeTurn && outcome.result === 'h' && ', zählt halb'}
                   </span>
                   <input
                     id="schaden"
                     inputMode="numeric"
                     autocomplete="off"
-                    placeholder={String(a.foeTurn ? (scene.foe?.damage ?? 3) : 3)}
+                    placeholder={String(damageOf(adv, scene, a))}
                     value={a.damage ?? ''}
                     onInput={(e) => {
                       const n = parseInt(e.currentTarget.value, 10);
                       adjust({ damage: Number.isNaN(n) ? null : Math.max(0, Math.min(999, n)) });
                     }}
                   />
+                  <button
+                    type="button"
+                    class="mini rund"
+                    aria-label="Schaden würfeln"
+                    title="Schaden würfeln"
+                    onClick={() => {
+                      const d = damageDice(adv, scene, a);
+                      let sum = d.plus;
+                      for (let i = 0; i < d.count; i++) sum += dice(d.faces);
+                      adjust({ damage: Math.max(1, sum) });
+                    }}
+                  >
+                    <D20Icon />
+                  </button>
                 </label>
               )}
             </div>
@@ -806,6 +893,24 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
                 ) : (
                   mic.error
                 )}
+              </p>
+            )}
+            {phone && !rolling && (
+              <button class="mini hdy" onClick={() => roll(phone.n, 520, phone.id)}>
+                <PhoneIcon />
+                <span>
+                  {phone.who} hat {phone.both ? phone.both.join(' und ') : 'eine ' + phone.n} gewürfelt
+                </span>
+                <b>Übernehmen</b>
+              </button>
+            )}
+            {!a && early && (
+              <p class="hoer">
+                <PhoneIcon />
+                <span>
+                  {early.who} hat schon gewürfelt: {early.label}, {early.n}. Schreib auf, was {early.who} vorhat, dann kannst du den Wurf
+                  übernehmen.
+                </span>
               </p>
             )}
             <form

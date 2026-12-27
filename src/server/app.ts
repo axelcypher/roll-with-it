@@ -7,7 +7,7 @@ import { extname, join, normalize, sep } from 'node:path';
 import { sceneOf } from '../shared/rules.ts';
 import type { PhoneRoll } from '../shared/types.ts';
 import type { LeadView, PlayerView } from '../shared/views.ts';
-import { Auth, Limiter, same } from './auth.ts';
+import { Auth, Limiter, addressKey, same } from './auth.ts';
 import { Broker } from './broker.ts';
 import type { Db, TokenRow } from './db.ts';
 import { Ears, MAX_SECONDS, SAMPLE_RATE } from './ears.ts';
@@ -50,6 +50,8 @@ const HEADERS = {
     "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
 };
 const COOKIE_DAYS = 120;
+const MAX_STEPS = 40; // of one player in 10 seconds
+const MAX_STREAMS = 10; // of one signed-in device
 const HELPER = new URL('../../helper/helfer.mjs', import.meta.url);
 
 class Refused extends Error {
@@ -69,8 +71,10 @@ export function createApp(db: Db, cfg: Config) {
   broker.pushWays.push(events);
   const mcp = new Mcp(table, broker, events, cfg.version);
   const ears = new Ears(cfg.modelDir, cfg.threads, () => table.touch());
-  const wrong = new Limiter();
-  const streams = new Map<ServerResponse, { role: 'lead' | 'player'; hash: string; send: () => void }>();
+  // counted apart: a player who mistypes the join code must not lock out the game master in the same network
+  const wrong = { lead: new Limiter(), join: new Limiter(8, 60), pair: new Limiter() };
+  const pace = new Map<string, { from: number; count: number }>();
+  const streams = new Map<ServerResponse, { role: 'lead' | 'player'; hash: string; send: () => void; end: () => void }>();
 
   // --- small helpers ---
   const json = (res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) => {
@@ -109,11 +113,21 @@ export function createApp(db: Db, cfg: Config) {
     if (row?.role !== role) throw new Refused(401, role === 'lead' ? 'Bitte mit dem Leitungscode anmelden.' : 'Bitte neu anmelden.');
     return row;
   };
-  const guess = (ctx: Ctx, right: () => boolean, message: string) => {
-    if (wrong.blocked(ctx.ip)) throw new Refused(429, 'Zu viele Fehlversuche. Bitte fünf Minuten warten.');
+  const guess = (ctx: Ctx, what: keyof typeof wrong, right: () => boolean, message: string) => {
+    const address = addressKey(ctx.ip);
+    if (wrong[what].blocked(address)) throw new Refused(429, 'Zu viele Fehlversuche. Bitte fünf Minuten warten.');
     if (right()) return;
-    wrong.fail(ctx.ip);
+    wrong[what].fail(address);
     throw new Refused(403, message);
+  };
+  /** No phone needs more than a few steps per second. */
+  const slowDown = (hash: string) => {
+    const now = Date.now();
+    const p = pace.get(hash);
+    if (!p || now - p.from > 10_000) {
+      if (pace.size > 500) pace.clear();
+      pace.set(hash, { from: now, count: 1 });
+    } else if (++p.count > MAX_STEPS) throw new Refused(429, 'Das war zu schnell hintereinander. Kurz warten.');
   };
 
   // --- what each side may see ---
@@ -157,24 +171,43 @@ export function createApp(db: Db, cfg: Config) {
     };
   };
   const stream = (ctx: Ctx, role: 'lead' | 'player', hash: string, view: () => unknown) => {
-    const { res, req } = ctx;
+    const { res } = ctx;
     res.writeHead(200, { ...HEADERS, 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
     let last = '';
-    const send = () => {
-      if (!db.token(hash)) return void res.end(`event: bye\ndata: {}\n\n`);
-      const text = JSON.stringify(view());
-      if (text === last || res.writableLength > 4_000_000) return;
-      last = text;
-      res.write(`data: ${text}\n\n`);
+    let open = true;
+    const write = (text: string) => {
+      if (open && !res.destroyed && !res.writableEnded) res.write(text);
     };
-    streams.set(res, { role, hash, send });
-    send();
-    const beat = setInterval(() => res.write(': \n\n'), 15_000);
-    req.on('close', () => {
+    const end = () => {
+      if (!open) return;
+      open = false;
       clearInterval(beat);
       streams.delete(res);
       if (role === 'player') table.touch();
-    });
+    };
+    const send = () => {
+      if (!open) return;
+      if (!db.token(hash)) {
+        write('event: bye\ndata: {}\n\n');
+        end();
+        res.end();
+        setTimeout(() => res.destroy(), 1000).unref(); // a page that does not hang up by itself
+        return;
+      }
+      const text = JSON.stringify(view());
+      if (text === last) return;
+      if (res.writableLength > 4_000_000) return res.destroy(); // reads nothing any more, and may come back
+      last = text;
+      write(`data: ${text}\n\n`);
+    };
+    // an event, not a comment, so that the page notices when it stops
+    const beat = setInterval(() => write('event: beat\ndata: {}\n\n'), 15_000);
+    res.on('error', end);
+    res.on('close', end);
+    const own = [...streams].filter(([, x]) => x.hash === hash);
+    for (const [old] of own.slice(0, Math.max(0, own.length - MAX_STREAMS + 1))) old.destroy();
+    streams.set(res, { role, hash, send, end });
+    send();
     if (role === 'player') table.touch();
   };
   table.watch(() => {
@@ -197,7 +230,7 @@ export function createApp(db: Db, cfg: Config) {
     },
     'POST /api/lead/setup': async (c) => {
       const b = await readJson(c.req);
-      guess(c, () => auth.isSetup(b.setup), 'Der Einrichtungscode stimmt nicht.');
+      guess(c, 'lead', () => auth.isSetup(b.setup), 'Der Einrichtungscode stimmt nicht.');
       const secret = String(b.code ?? '');
       if (secret.length < 6 || secret.length > 100) throw new Refused(400, 'Der Leitungscode braucht mindestens 6 Zeichen.');
       auth.setLead(secret);
@@ -206,7 +239,7 @@ export function createApp(db: Db, cfg: Config) {
     },
     'POST /api/lead/login': async (c) => {
       const b = await readJson(c.req);
-      guess(c, () => auth.isLead(String(b.code ?? '').slice(0, 100)), 'Der Leitungscode stimmt nicht.');
+      guess(c, 'lead', () => auth.isLead(String(b.code ?? '').slice(0, 100)), 'Der Leitungscode stimmt nicht.');
       json(c.res, 200, {}, { 'set-cookie': setCookie(c, 'rwi_lead', auth.issue('lead')) });
     },
     'POST /api/lead/logout': async (c) => {
@@ -231,6 +264,7 @@ export function createApp(db: Db, cfg: Config) {
       const b = await readJson(c.req);
       const op = readOp(b.op);
       if (!op || typeof b.key !== 'string' || !/^[\w-]{6,64}$/.test(b.key)) throw new Refused(400, 'Unbekannter Schritt');
+      if ('at' in op) op.at = Date.now(); // rolls from the phones are timed by this clock too
       json(c.res, 200, { rev: table.apply(op, b.key) });
     },
     'POST /api/lead/join-code': async (c) => {
@@ -268,7 +302,7 @@ export function createApp(db: Db, cfg: Config) {
     // players
     'POST /api/play/join': async (c) => {
       const b = await readJson(c.req);
-      guess(c, () => auth.isJoin(b.code), 'Diesen Beitrittscode gibt es nicht.');
+      guess(c, 'join', () => auth.isJoin(b.code), 'Diesen Beitrittscode gibt es nicht.');
       json(c.res, 200, {}, { 'set-cookie': setCookie(c, 'rwi_player', auth.issue('player')) });
     },
     'GET /api/play/live': (c) => {
@@ -279,6 +313,7 @@ export function createApp(db: Db, cfg: Config) {
     'POST /api/play/hero': async (c) => {
       const row = need(c, 'player');
       const b = await readJson(c.req);
+      slowDown(row.hash);
       const name = b.name === null ? '' : String(b.name);
       if (name && !table.adventure.heroes.some((h) => h.name === name)) throw new Refused(400, 'Diese Figur gibt es nicht.');
       db.nameToken(row.hash, name);
@@ -289,15 +324,18 @@ export function createApp(db: Db, cfg: Config) {
       const row = need(c, 'player');
       const hero = table.adventure.heroes.find((h) => h.name === row.name);
       if (!hero) throw new Refused(409, 'Wähl zuerst eine Figur.');
+      slowDown(row.hash);
       const b = await readJson(c.req);
+      if (typeof b.key !== 'string' || !/^[\w-]{6,64}$/.test(b.key)) throw new Refused(400, 'Unbekannter Schritt');
+      const key = row.hash.slice(0, 12) + '.' + b.key;
       const num = (v: unknown, min: number, max: number) =>
         Number.isInteger(v) && (v as number) >= min && (v as number) <= max ? (v as number) : null;
       if (b.type === 'hp') {
         const by = num(b.by, -1, 1);
-        if (by) table.apply({ type: 'hp', who: hero.name, by });
+        if (by) table.apply({ type: 'hp', who: hero.name, by }, key);
       } else if (b.type === 'use') {
         const used = num(b.used, 0, 12);
-        if (used != null) table.apply({ type: 'use', who: hero.name, talent: String(b.talent), used });
+        if (used != null) table.apply({ type: 'use', who: hero.name, talent: String(b.talent), used }, key);
       } else if (b.type === 'roll') {
         const n = num(b.n, 1, 20);
         if (n == null) throw new Refused(400, 'Unbekannter Wurf');
@@ -314,7 +352,7 @@ export function createApp(db: Db, cfg: Config) {
           damage: num(b.damage, 0, 200) ?? undefined,
           at: Date.now(),
         };
-        table.apply({ type: 'phone', roll });
+        table.apply({ type: 'phone', roll }, key);
       } else throw new Refused(400, 'Unbekannter Schritt');
       json(c.res, 200, {});
     },
@@ -322,7 +360,7 @@ export function createApp(db: Db, cfg: Config) {
     // helpers on a computer of the game master
     'POST /api/helper/pair': async (c) => {
       const b = await readJson(c.req);
-      guess(c, () => auth.pair(b.code), 'Der Kopplungscode stimmt nicht oder ist abgelaufen.');
+      guess(c, 'pair', () => auth.pair(b.code), 'Der Kopplungscode stimmt nicht oder ist abgelaufen.');
       json(c.res, 200, { token: auth.issue('helper', String(b.name ?? 'Helfer').slice(0, 30)) });
     },
     'GET /api/helper/guide': (c) => {
@@ -414,7 +452,10 @@ export function createApp(db: Db, cfg: Config) {
     close() {
       broker.stop();
       ears.stop();
-      for (const res of streams.keys()) res.end();
+      for (const [res, x] of [...streams]) {
+        x.end();
+        res.end();
+      }
       server.close();
       server.closeAllConnections();
     },

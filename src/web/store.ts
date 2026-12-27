@@ -15,6 +15,7 @@ export class Store {
   adventure: Adventure | null = null;
   view: LeadView | null = null;
   up = false;
+  problem = ''; // why the server did not take a step
   private adventureRev = 0;
   private pending: Pending[] = [];
   private busy = false;
@@ -43,6 +44,11 @@ export class Store {
   }
   private tell() {
     for (const fn of [...this.listeners]) fn();
+  }
+
+  clearProblem() {
+    this.problem = '';
+    this.tell();
   }
 
   private async take(v: LeadView) {
@@ -85,10 +91,13 @@ export class Store {
           p.rev = (await api<{ rev: number }>('/api/lead/op', { key: p.key, op: p.op })).rev;
           this.pending = this.pending.filter((x) => x.rev == null || x.rev > (this.view?.rev ?? 0));
         } catch (e) {
-          const status = e instanceof ApiError ? e.status : 0;
-          if (status === 401) return this.signedOut();
-          if (status >= 400 && status < 500) this.pending = this.pending.filter((x) => x !== p);
-          else {
+          if (e instanceof ApiError && e.own && e.status === 401) return this.signedOut();
+          if (e instanceof ApiError && e.own && e.status === 400) {
+            this.pending = this.pending.filter((x) => x !== p);
+            this.problem = `Ein Schritt ging nicht durch: ${e.message}`;
+            this.tell();
+          } else {
+            // no answer, or one from a proxy while the app restarts: the step stays until it is through
             setTimeout(() => this.send(), 1500);
             return;
           }

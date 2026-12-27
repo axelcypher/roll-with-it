@@ -7,6 +7,7 @@ RUN npm run build && npm prune --omit=dev --no-audit --no-fund
 
 FROM node:24-slim
 # tar needs bzip2 to unpack the speech model
+# hadolint ignore=DL3008
 RUN apt-get update && apt-get install -y --no-install-recommends bzip2 && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 ENV NODE_ENV=production DATABASE_PATH=/data/table.db

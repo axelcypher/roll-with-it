@@ -236,6 +236,36 @@
             }
           }
         }
+      ],
+      "more": {
+        "k": [
+          {
+            "lines": ["Einer lacht, dann lachen alle."],
+            "question": "Die Stimmung ist gut. Was macht ihr daraus?",
+            "see": "lachende Gesichter",
+            "hear": "Gelächter",
+            "one": "Es klappt, und alle lachen mit.",
+            "after": "Es klappt. Das Dorf mag euch jetzt."
+          }
+        ]
+      },
+      "keys": [
+        {
+          "words": ["spur"],
+          "skill": "Wahrnehmung",
+          "target": 10
+        },
+        {
+          "words": ["frage koch", "koch zuhör"],
+          "win": {
+            "lines": ["Der Koch zeigt auf den Hügel. „Da oben hat es heute Nacht geklappert.“"],
+            "question": "Geht ihr nachsehen?",
+            "see": "der Koch zeigt auf den Hügel",
+            "hear": "„Da oben.“",
+            "one": "Der Koch schickt euch zum Hügel.",
+            "after": "Die Spur führt zum Hügel."
+          }
+        }
       ]
     },
     {
@@ -373,6 +403,65 @@
             "after": "Tilda verliert 2 TP.",
             "effect": {
               "self": -2
+            }
+          }
+        }
+      ],
+      "done": {
+        "foesLeft": 1,
+        "lines": ["Der letzte Goblin stellt seine Schüssel in den Schnee und hebt die Hände."],
+        "question": "Was macht ihr mit ihm und der Suppe?"
+      },
+      "quiet": {
+        "k": {
+          "lines": ["Die Goblins schlürfen weiter. Keiner hat etwas gemerkt."],
+          "question": "Du bist ganz nah. Was machst du?",
+          "see": "drei Rücken",
+          "hear": "Schlürfen",
+          "one": "Es klappt, niemand hat etwas gemerkt.",
+          "after": "Der nächste Wurf hat Vorteil.",
+          "effect": {
+            "next": {
+              "mode": 1,
+              "scene": true,
+              "why": "Vorteil von vorhin."
+            }
+          }
+        },
+        "h": {
+          "lines": ["Fast geschafft. Dann knackt ein Zweig, und alle lauschen."],
+          "question": "Was machst du jetzt?",
+          "see": "gespitzte Ohren",
+          "hear": "ein Zweig knackt",
+          "one": "Es klappt, aber sie lauschen jetzt.",
+          "after": "Die Goblins sind misstrauisch."
+        },
+        "s": {
+          "lines": ["Ein Zweig knackt, dann der ganze Busch. Drei Goblins drehen sich um."],
+          "question": "Sie haben dich gesehen. Was jetzt?",
+          "see": "drei Gesichter",
+          "hear": "ein ganzer Busch",
+          "one": "Es geht schief, die Goblins haben {ihn} gesehen.",
+          "after": "Die Goblins wissen, dass ihr da seid."
+        }
+      },
+      "keys": [
+        {
+          "words": ["schleich"],
+          "skill": "Heimlichkeit",
+          "target": 10
+        },
+        {
+          "words": ["löffel geb", "löffel schenk", "löffel anbiet", "löffel biete"],
+          "win": {
+            "lines": ["Knurps schaut den Löffel an. Dann schaut er euch an, und seine Unterlippe zittert."],
+            "question": "Er rückt ein Stück zur Seite. Setzt ihr euch dazu?",
+            "see": "eine zitternde Unterlippe",
+            "hear": "ein gerührtes Schniefen",
+            "one": "Die Goblins sind gerührt und teilen die Suppe.",
+            "after": "Der Streit ist vorbei.",
+            "effect": {
+              "counter": 1
             }
           }
         }
