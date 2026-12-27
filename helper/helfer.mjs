@@ -368,8 +368,8 @@ const order = ['Claude', 'Codex'].filter((n) => !only || n.toLowerCase() === onl
 const ready = () => order.some((n) => restUntil[n] < Date.now());
 
 /** Asks Claude first and Codex if that fails. */
-async function write(worker, request) {
-  for (const name of order) {
+async function write(worker, request, names = order) {
+  for (const name of names) {
     if (restUntil[name] > Date.now()) continue;
     const from = Date.now();
     try {
@@ -569,7 +569,7 @@ $how = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ 
   }
   const until = Math.max(Date.now() + 15_000, STARTED + 100_000);
   const text = () => readFileSync(logFile, 'utf8').trim();
-  while (over === null && Date.now() < until && !/ist bereit|antwortet kein Programm/.test(text())) await wait(300);
+  while (over === null && Date.now() < until && !/warte jetzt auf Fragen|antwortet kein Programm/.test(text())) await wait(300);
   console.log(text());
   if (over) console.error('Der Helfer hat sich beendet.');
   if (over !== null) quit(over);
@@ -601,14 +601,18 @@ while (!system) {
   }
 }
 
-say(`Verbunden mit ${table.url}. Erst ein Probelauf, dann warte ich auf Fragen. Beenden mit Strg+C.`);
+say(`Verbunden mit ${table.url}. Erst ein Probelauf. Beenden mit Strg+C.`);
 const workers = [1, 2].map(() => ({ system, claude: order.includes('Claude') ? new Claude(system) : null, busy: false }));
-await Promise.all(
-  workers.map(async (w, i) => {
-    const r = await write(w, { ...SAMPLE, anfrage: 'probe' + i });
-    if (r) say(`${r.name} ist bereit, Probelauf in ${(r.ms / 1000).toFixed(1)} s.`);
-  }),
-);
+// each program once, so that both are known to work before the first question; the second worker warms up Claude as well
+await Promise.all([
+  ...order.map((name, i) =>
+    write(workers[0], { ...SAMPLE, anfrage: 'probe' + i }, [name]).then((r) => {
+      if (r) say(`${name} ist bereit, Probelauf in ${(r.ms / 1000).toFixed(1)} s.`);
+    }),
+  ),
+  order.includes('Claude') && write(workers[1], { ...SAMPLE, anfrage: 'probe2' }, ['Claude']),
+]);
+if (ready()) say('Ich warte jetzt auf Fragen.');
 
 // --- practice: the players of the chat room ---
 /** Only these; the slow one is wanted there on purpose and nowhere else. */

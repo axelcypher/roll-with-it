@@ -1,7 +1,7 @@
 /** The helper of the laptop as a program of its own talks to Roll with It; Claude Code is a small stand-in. */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -21,7 +21,13 @@ if (process.argv[2] === 'auth') {
 }
 `;
 
-async function start(t: TestContext) {
+const CODEX = `#!/usr/bin/env node
+const { writeFileSync } = require('node:fs');
+if (process.argv[2] === 'login') console.log('Logged in using ChatGPT');
+else process.stdin.resume().on('end', () => writeFileSync(process.argv[process.argv.indexOf('--output-last-message') + 1], '{"sagt":"Moin."}'));
+`;
+
+async function start(t: TestContext, codex = false) {
   const db = new Db(':memory:');
   const cfg = {
     dist: '/nowhere',
@@ -44,16 +50,22 @@ async function start(t: TestContext) {
   mkdirSync(bin);
   if (WINDOWS) {
     // as npm does it there: a .cmd, and the real program in a folder beside it
-    const folder = join(bin, 'node_modules/@anthropic-ai/claude-code');
-    mkdirSync(folder, { recursive: true });
-    writeFileSync(join(folder, 'package.json'), JSON.stringify({ bin: { claude: 'cli.js' } }));
-    writeFileSync(join(folder, 'cli.js'), CLAUDE);
-    writeFileSync(join(bin, 'claude.cmd'), '@exit /b 1');
+    for (const [name, pack, text] of [
+      ['claude', '@anthropic-ai/claude-code', CLAUDE],
+      ['codex', '@openai/codex', CODEX],
+    ] as const) {
+      if (name === 'codex' && !codex) continue;
+      const folder = join(bin, 'node_modules', pack);
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, 'package.json'), JSON.stringify({ bin: { [name]: 'cli.js' } }));
+      writeFileSync(join(folder, 'cli.js'), text);
+      writeFileSync(join(bin, name + '.cmd'), '@exit /b 1');
+    }
     writeFileSync(join(bin, 'node.cmd'), `@"${process.execPath}" %*`);
   } else {
     symlinkSync(process.execPath, join(bin, 'node')); // and nothing else that is installed beside it
-    writeFileSync(join(bin, 'claude'), CLAUDE);
-    chmodSync(join(bin, 'claude'), 0o755);
+    writeFileSync(join(bin, 'claude'), CLAUDE, { mode: 0o755 });
+    if (codex) writeFileSync(join(bin, 'codex'), CODEX, { mode: 0o755 });
   }
   const system = Object.fromEntries(
     Object.entries(process.env).filter(([k]) => /^(SystemRoot|windir|ComSpec|PATHEXT|TEMP|TMP|SystemDrive|PSModulePath)$/i.test(k)),
@@ -116,7 +128,7 @@ async function start(t: TestContext) {
 }
 
 test('one call gives a command that connects this computer and goes on in the background', async (t) => {
-  const { cfg, url, home, sh, stop, post, connect } = await start(t);
+  const { cfg, url, home, sh, stop, post, connect } = await start(t, true);
   assert.equal((await connect()).status, 'nicht_eingerichtet', 'without a code of the game master the pairing would be lost');
   const { cookie } = await post('/api/lead/setup', { setup: 'setup code', code: 'geheim' });
   assert.equal((await connect()).status, 'nicht_eingerichtet', 'without PUBLIC_URL there is no address');
@@ -127,6 +139,7 @@ test('one call gives a command that connects this computer and goes on in the ba
   const run = await sh(first.befehl!);
   assert.equal(run.code, 0, run.text);
   assert.match(run.text, /Claude ist bereit/);
+  assert.match(run.text, /Codex ist bereit/, 'the second choice is tried as well');
   const pid = readFileSync(join(home, '.config/roll-with-it/helfer.pid'), 'utf8');
   assert.equal((await post('/api/helper/pair', { code })).status, 200, 'the code on the page still works');
 
