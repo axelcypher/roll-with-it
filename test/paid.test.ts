@@ -15,11 +15,12 @@ const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 /** Stands in for the paid API: counts the calls and answers what the test wants. */
 async function start(t: TestContext, cap = 5) {
   const calls: { body: Json; key: string }[] = [];
-  const reply = { status: 200, text: JSON.stringify(good), stop: 'end_turn', out: 1000, cut: false };
+  const reply = { status: 200, text: JSON.stringify(good), stop: 'end_turn', out: 1000, cut: false, wait: 0 };
   const api = createServer(async (req: IncomingMessage, res) => {
     let text = '';
     for await (const part of req) text += part;
     calls.push({ body: JSON.parse(text), key: String(req.headers.authorization) });
+    await wait(reply.wait);
     if (reply.cut) return void res.destroy();
     res.writeHead(reply.status, { 'content-type': 'application/json' });
     res.end(
@@ -60,6 +61,7 @@ async function start(t: TestContext, cap = 5) {
     clientHeader: 'x',
     paid,
   });
+  app.broker.freeOnlyUntil = 0;
   const errors: string[] = [];
   t.mock.method(console, 'error', (...a: unknown[]) => errors.push(a.join(' ')));
   t.after(() => {
@@ -72,6 +74,13 @@ async function start(t: TestContext, cap = 5) {
   const way = app.broker.pushWays.at(-1) as Paid;
   return { app, db, way, calls, reply, errors, act, paid };
 }
+const closedPort = async () => {
+  const s = createServer();
+  await new Promise<void>((done) => s.listen(0, '127.0.0.1', done));
+  const { port } = s.address() as AddressInfo;
+  await new Promise((done) => s.close(done));
+  return `http://127.0.0.1:${port}`;
+};
 const until = async (ok: () => boolean) => {
   for (let i = 0; i < 80 && !ok(); i++) await wait(50);
   assert.ok(ok());
@@ -99,6 +108,25 @@ test('a connected helper comes first, the paid API only after its silence', asyn
   await wait(2500);
   assert.equal(calls.length, 0);
   r.askedAt -= PASS_ON_MS;
+  await until(() => calls.length === 1);
+});
+
+test('a failed event does not skip a laptop that is only busy', async (t) => {
+  const { app, act, calls } = await start(t);
+  app.broker.see('Laptop');
+  app.broker.pushWays.unshift({ name: 'Bote2', ready: () => true, push: () => Promise.reject(new Error('down')) });
+  act('act-1');
+  await wait(6000);
+  assert.equal(calls.length, 0);
+});
+
+test('with many silent helpers the paid API still gets its turn in time', async (t) => {
+  const { app, act, calls } = await start(t);
+  const got = app.broker.next('Laptop 1', 60_000);
+  void app.broker.next('Laptop 2', 60_000);
+  void app.broker.next('Laptop 3', 60_000);
+  act('act-1');
+  (await got)!.at -= 36_000;
   await until(() => calls.length === 1);
 });
 
@@ -154,11 +182,63 @@ test('a call without an answer stays booked, and a useless answer changes nothin
   await wait(100);
   assert.ok(way.state.spent > 0.12);
   const before = way.state.spent;
+  assert.notEqual(app.table.state.action?.ai.status, 'wait');
+  assert.equal(way.state.trouble, true);
+  (way as unknown as { restUntil: number }).restUntil = 0;
   reply.cut = false;
   reply.stop = 'max_tokens';
   act('act-2');
   await until(() => way.state.spent === Number((before + 0.04).toFixed(6)));
   assert.equal(app.table.state.action?.ai.outcomes, undefined);
+});
+
+test('without a network nothing is charged, and it rests', async (t) => {
+  const { app, act, way, paid, db } = await start(t);
+  const alone = new Paid(
+    db,
+    { ...paid, url: await closedPort() },
+    () => ({ status: 'angenommen' }),
+    () => {},
+  );
+  act('act-1');
+  await assert.rejects(alone.push(app.broker.current()!));
+  assert.equal(way.state.spent, 0);
+  assert.equal(alone.state.trouble, true);
+});
+
+test('nothing is paid for a plan that was rolled or left the table', async (t) => {
+  const { app, act, calls } = await start(t);
+  act('act-1');
+  app.table.apply({ type: 'roll', id: 'act-1', n: 12 });
+  assert.equal(app.table.state.action?.die, 12);
+  await wait(2700);
+  act('act-2');
+  assert.equal(app.table.load(structuredClone(app.table.adventure)), null);
+  await wait(2700);
+  assert.equal(calls.length, 0);
+});
+
+test('after a start the free helpers get their time first', async (t) => {
+  const { app, act, calls } = await start(t);
+  app.broker.freeOnlyUntil = Date.now() + 60_000;
+  act('act-1');
+  await wait(2700);
+  assert.equal(calls.length, 0);
+});
+
+test('one call at a time, and then only the newest plan', async (t) => {
+  const { app, act, calls, reply } = await start(t);
+  reply.wait = 4000;
+  act('act-1');
+  await until(() => calls.length === 1);
+  act('act-2');
+  await wait(1800);
+  act('act-3');
+  await wait(1200);
+  assert.equal(calls.length, 1);
+  reply.wait = 0;
+  await until(() => app.table.state.action?.ai.status === 'ready');
+  assert.equal(calls.length, 2);
 });
 
 test('switched off means no call', async (t) => {

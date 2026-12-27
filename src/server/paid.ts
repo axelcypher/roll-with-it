@@ -32,10 +32,16 @@ const PRICES: Record<string, [number, number]> = {
 const MAX_OUT = 6000;
 const TIMEOUT_MS = 45_000;
 const OVERHEAD = 3000; // tokens for the schema and the frame around the texts
+const NEVER_LEFT = ['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT'];
 const HALF_DAY = 12 * 3_600_000;
 
 /** An evening goes from noon to noon (UTC), so midnight does not start a new budget. */
 const eveningOf = (now: number) => new Date(now - HALF_DAY).toISOString().slice(0, 10);
+
+function neverLeft(e: unknown) {
+  for (let x = e; x instanceof Error; x = x.cause) if (NEVER_LEFT.includes((x as NodeJS.ErrnoException).code ?? '')) return true;
+  return false;
+}
 
 export class Paid implements PushWay {
   readonly last = true;
@@ -43,6 +49,7 @@ export class Paid implements PushWay {
   private client: Anthropic;
   private price: [number, number];
   private restUntil = 0;
+  private busy = false;
   private db: Db;
   private cfg: PaidConfig;
   private answer: (id: string, raw: Record<string, unknown>) => Verdict;
@@ -52,6 +59,7 @@ export class Paid implements PushWay {
     const price = PRICES[cfg.model];
     if (!price) throw new Error(`PAID_MODEL must be one of ${Object.keys(PRICES).join(', ')}`);
     if (!Number.isFinite(cfg.cap) || cfg.cap < 0) throw new Error('PAID_LIMIT must be a number of dollars');
+    if (!/^[\x21-\x7e]+$/.test(cfg.key)) throw new Error('PAID_API_KEY has characters that no key has');
     this.db = db;
     this.cfg = cfg;
     this.name = cfg.name;
@@ -102,24 +110,27 @@ export class Paid implements PushWay {
       trouble: Date.now() < this.restUntil,
     };
   }
-  ready() {
-    return this.on && Date.now() >= this.restUntil && this.fits(0);
+  /** One call at a time: whoever changes the plan meanwhile gets an answer to the newest one only. */
+  ready(r?: Request) {
+    return this.on && Date.now() >= this.restUntil && this.fits(r ? this.sizeOf(r) : 0) && !(r && this.busy);
+  }
+  private sizeOf(r: Request) {
+    return Buffer.byteLength(GUIDE + JSON.stringify(r.data));
   }
 
   async push(r: Request) {
-    const content = JSON.stringify(r.data);
-    const bytes = Buffer.byteLength(GUIDE + content);
-    if (!this.fits(bytes)) throw new Error('limit of the evening');
+    if (!this.ready(r)) throw new Error('not now');
+    this.busy = true;
     // booked before the call, so that neither a restart nor a second call at the same moment gets past the limit
     const evening = eveningOf(Date.now());
-    const held = this.worst(bytes);
+    const held = this.worst(this.sizeOf(r));
     this.book(evening, held);
     try {
       const reply = await this.client.messages.create({
         model: this.cfg.model,
         max_tokens: MAX_OUT,
         system: GUIDE,
-        messages: [{ role: 'user', content }],
+        messages: [{ role: 'user', content: JSON.stringify(r.data) }],
         output_config: {
           effort: 'low',
           format: jsonSchemaOutputFormat((r.kind === 'einfall' ? IDEA_SCHEMA : ACTION_SCHEMA) as never),
@@ -135,11 +146,12 @@ export class Paid implements PushWay {
       if (verdict.status === 'ungueltig') throw new Error(`not usable: ${verdict.feld}`);
     } catch (e) {
       const status = e instanceof Anthropic.APIError ? e.status : undefined;
-      if (status) {
-        this.book(evening, -held); // refused calls are not charged; without an answer the amount stays booked
-        // a wrong key or an empty credit does not heal within a minute
-        this.restUntil = Date.now() + (status === 429 || status >= 500 ? 60_000 : 10 * 60_000);
-      }
+      // only what was surely not charged is given back: refused, or never sent
+      const refused = !!status && status < 500;
+      if (refused || neverLeft(e)) this.book(evening, -held);
+      // a wrong key or an empty credit does not heal within a minute
+      if (refused && status !== 429) this.restUntil = Date.now() + 10 * 60_000;
+      else if (e instanceof Anthropic.APIError) this.restUntil = Date.now() + 60_000;
       // neither the key nor what was said at the table belongs in the log
       console.error(
         'paid helper:',
@@ -147,6 +159,7 @@ export class Paid implements PushWay {
       );
       throw e;
     } finally {
+      this.busy = false;
       this.changed();
     }
   }

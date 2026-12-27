@@ -10,7 +10,12 @@ const root = resolve(import.meta.dirname, '../..');
 
 const db = new Db(env.DATABASE_PATH || resolve(root, 'data/table.db'));
 if (secret('API_KEY') && secret('API_KEY').length < 20) throw new Error('API_KEY needs at least 20 characters');
-const paidKey = secret('PAID_API_KEY');
+let paidKey = '';
+try {
+  paidKey = secret('PAID_API_KEY');
+} catch {
+  console.error('The paid helper stays off: PAID_API_KEY_FILE cannot be read'); // the table works without it
+}
 const app = createApp(db, {
   dist: resolve(root, 'dist'),
   version: JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')).version,

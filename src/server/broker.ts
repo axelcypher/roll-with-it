@@ -11,6 +11,7 @@ import type { Table } from './table.ts';
 export const PASS_ON_MS = 20_000; // then the next helper gets the request as well
 export const GIVE_UP_MS = 60_000;
 export const HELPER_SEEN_MS = 45_000;
+const LAST_MS = 35_000; // however many stay silent, the paid way still has time to answer
 const SETTLE_MS = 1500; // a paid way waits until the plan is no longer being changed
 const FRESH_MS = 10 * 60_000;
 
@@ -38,7 +39,7 @@ export interface Request {
 export interface PushWay {
   name: string;
   last?: boolean; // costs money: only when everybody else stayed silent or nobody else is there
-  ready(): boolean;
+  ready(request?: Request): boolean; // with a request: also for exactly this one, right now
   push(request: Request): Promise<void>;
 }
 export type Verdict =
@@ -139,17 +140,22 @@ export class Broker {
   private seen = new Map<string, number>();
   private timer: NodeJS.Timeout;
   pushWays: PushWay[] = [];
+  /** After a start the helpers on a computer need a moment to come back, until then nothing that costs money is asked. */
+  freeOnlyUntil = Date.now() + PASS_ON_MS;
 
   private table: Table;
   private db: Db;
   constructor(table: Table, db: Db) {
     this.table = table;
     this.db = db;
-    table.watch((op) => op && this.onOp(op));
+    table.watch((op) => {
+      this.closeOld();
+      if (op) this.onOp(op);
+    });
     // the server restarted while somebody was writing: that answer is lost, so ask again
     const a = table.state.action;
     if (a?.ai.status === 'wait') {
-      if (table.state.ai && a.die == null && !a.sure) this.open = this.build('aktion', a.id, a);
+      if (table.state.ai && a.die == null && !a.sure && Date.now() - a.at < GIVE_UP_MS) this.open = this.build('aktion', a.id, a);
       else table.apply({ type: 'aiNone', id: a.id });
     }
     this.timer = setInterval(() => quietly(() => this.tick()), 1000);
@@ -178,10 +184,14 @@ export class Broker {
     return this.waiting.length > 0 || [...this.seen.values()].some((at) => now - at < HELPER_SEEN_MS);
   }
 
-  private onOp(op: ServerOp) {
+  /** Also after another adventure was loaded: what is no longer on the table needs no answer. */
+  private closeOld() {
     const s = this.table.state;
     if (this.open && s.action?.id !== this.open.about) this.open.closed = true;
     if (this.ideaOpen && s.idea?.id !== this.ideaOpen.about) this.ideaOpen.closed = true;
+  }
+  private onOp(op: ServerOp) {
+    const s = this.table.state;
     if (op.type === 'ai' && !op.on) for (const r of this.requests) r.closed = true;
     if (!s.ai) return;
     const a = s.action;
@@ -256,18 +266,28 @@ export class Broker {
     }
     // a laptop helper is around but busy: it gets a short head start before the event goes out
     if (!r.asked.length && this.hasPuller() && Date.now() - r.at < 3000) return;
-    const way = this.pushWays.find((w) => w.ready() && !r.asked.includes(w.name) && (!w.last || this.nobodyElse(r)));
+    const way = this.pushWays.find((w) => (!w.last || this.worthMoney(r)) && w.ready(r) && !r.asked.includes(w.name));
     if (!way) return;
     this.mark(r, way.name);
     way.push(r).catch(() => {
       r.askedAt = 0; // could not be delivered: pass it on with the next tick
+      const a = this.table.state.action;
+      if (way.last && a?.id === r.about && a.ai.status === 'wait' && a.ai.by === way.name)
+        quietly(() => this.table.apply({ type: 'aiNone', id: r.about }));
     });
   }
 
-  private nobodyElse(r: Request) {
+  /** Somebody still needs the answer, and nobody else gives it. */
+  private worthMoney(r: Request) {
+    const { action: a, idea } = this.table.state;
+    const needed = r.kind === 'aktion' ? a?.id === r.about && a.die == null && !a.sure : idea?.id === r.about && !idea.idea;
     const age = Date.now() - r.at;
-    if (age < SETTLE_MS) return false;
-    return r.asked.length > 0 || age > PASS_ON_MS || !this.hasPuller();
+    if (!needed || age < SETTLE_MS || Date.now() < this.freeOnlyUntil) return false;
+    const now = Date.now();
+    const others =
+      [...this.seen].some(([name, at]) => now - at < HELPER_SEEN_MS && !r.asked.includes(name)) ||
+      this.pushWays.some((w) => !w.last && w.ready(r) && !r.asked.includes(w.name));
+    return !others || age > LAST_MS;
   }
 
   private tick() {
@@ -277,7 +297,8 @@ export class Broker {
         if (r.kind === 'aktion' && this.table.state.action?.ai.status === 'wait') this.table.apply({ type: 'aiNone', id: r.about });
         continue; // a late answer is still welcome as an extra
       }
-      if (!r.asked.length || now - r.askedAt > PASS_ON_MS) this.offer(r);
+      const lastCall = now - r.at > LAST_MS && this.pushWays.some((w) => w.last && !r.asked.includes(w.name) && w.ready(r));
+      if (!r.asked.length || now - r.askedAt > PASS_ON_MS || lastCall) this.offer(r);
     }
   }
 

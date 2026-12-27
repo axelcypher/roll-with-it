@@ -137,20 +137,22 @@ export function TablePanel(p: { adv: Adventure; s: State; view: LeadView; store:
         </button>
       )}
       {view.paid && (
-        <p>
-          {view.paid.name} kostet Geld und springt nur ein, wenn sonst niemand antwortet. Heute Abend: {dollars(view.paid.spent)} von
-          höchstens {dollars(view.paid.cap)}.{' '}
-          {!view.paid.on
-            ? 'Gerade ausgeschaltet.'
-            : view.paid.full
-              ? 'Die Grenze ist erreicht, es geht ohne sie weiter.'
-              : view.paid.trouble
-                ? 'Sie nimmt gerade nichts an, vielleicht ist das Guthaben leer. Es geht ohne sie weiter.'
-                : ''}{' '}
+        <>
+          <p class="kosten">
+            {view.paid.name} kostet Geld und springt nur ein, wenn sonst niemand antwortet. Heute Abend: {dollars(view.paid.spent)} von
+            höchstens {dollars(view.paid.cap)}.{' '}
+            {!view.paid.on
+              ? 'Gerade ausgeschaltet.'
+              : view.paid.full
+                ? 'Die Grenze ist erreicht, es geht ohne sie weiter.'
+                : view.paid.trouble
+                  ? 'Sie nimmt gerade nichts an, vielleicht ist das Guthaben leer. Es geht ohne sie weiter.'
+                  : ''}
+          </p>
           <button class="mini" onClick={() => attempt(() => api('/api/lead/paid', { on: !view.paid!.on }))}>
             {view.paid.on ? 'Ausschalten' : 'Einschalten'}
           </button>
-        </p>
+        </>
       )}
       {view.ears === 'loading' && <p>Die Spracherkennung wird gerade geladen, das passiert nur einmal.</p>}
       {view.ears === 'broken' && <p>Die Spracherkennung konnte nicht geladen werden. Ich versuche es alle 10 Minuten noch einmal.</p>}

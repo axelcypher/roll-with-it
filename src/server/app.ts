@@ -71,14 +71,18 @@ export function createApp(db: Db, cfg: Config) {
   const broker = new Broker(table, db);
   const events = new Events(db, cfg.eventHelper, cfg.send);
   broker.pushWays.push(events);
-  const paid = cfg.paid
-    ? new Paid(
+  let paid: Paid | null = null;
+  try {
+    if (cfg.paid)
+      paid = new Paid(
         db,
         cfg.paid,
         (id, raw) => broker.answer(cfg.paid!.name, id, raw),
         () => table.touch(),
-      )
-    : null;
+      );
+  } catch (e) {
+    console.error('The paid helper stays off:', e instanceof Error ? e.message : e); // the table works without it
+  }
   if (paid) broker.pushWays.push(paid);
   const mcp = new Mcp(table, broker, events, cfg.version);
   const ears = new Ears(cfg.modelDir, cfg.threads, () => table.touch());
