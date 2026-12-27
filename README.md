@@ -16,7 +16,7 @@ scene aloud. The interface is German.
 ## Run it
 
 ```bash
-docker run -d --restart unless-stopped -p 8080:8080 -v roll-with-it:/data ghcr.io/axelcypher/roll-with-it:v0.5.0
+docker run -d --restart unless-stopped -p 8080:8080 -v roll-with-it:/data ghcr.io/axelcypher/roll-with-it:v0.5.1
 ```
 
 Open `/leitung`, enter the setup code from the log (`docker logs`) and choose your game master code. The same setup code resets it later. Players
@@ -73,7 +73,8 @@ falls back to Codex. It uses the sign-in of these programs, never an API key, an
 
 Where Claude Code or Codex on that computer can reach `/mcp`, one sentence is enough: "Verbinde diesen Rechner mit
 Roll with It." The tool `verbinde_laptop` hands over the command with a fresh code, and the helper goes on in the background
-(`--stopp` ends it). A helper that is already connected is left alone.
+(`--stopp` ends it). A helper that is already connected is left alone. If a session that has just started does not know the
+tool yet, its MCP servers are still connecting: wait a moment and say the sentence again.
 
 **Over MCP:** `/mcp` offers `antworte`, `lies_tisch`, `warte_auf_anfrage` and more, and the event `tisch.anfrage` for
 clients that can receive one. A helper on the computer is asked first; after 20 seconds of silence the event goes out.
