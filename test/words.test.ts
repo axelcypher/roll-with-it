@@ -132,3 +132,12 @@ test('only what heals a hero counts as healing', () => {
 test('what somebody does instead counts, not what they do not do', () => {
   assert.equal(guessSkill('ich greife nicht an sondern rede', true), 'Überzeugen');
 });
+
+test('looking, questions and running away are no attacks', () => {
+  assert.equal(guessSkill('ich untersuche die Tür'), 'Wahrnehmung');
+  assert.equal(guessSkill('was ist hier kaputt'), 'Wahrnehmung');
+  assert.ok(isTrivial('wie spät ist es') && !isTrivial('was wollen die Wölfe'));
+  assert.equal(guessSkill('ich schnapp mir die Kiste und hau ab', true), 'Akrobatik');
+  const hero = { ...she, talents: [{ name: 'Durchschnaufen', text: 'heilt 1W10', uses: 1 }] } as Hero;
+  assert.equal(healDice('ich lauf durchs Feuer', hero), null);
+});

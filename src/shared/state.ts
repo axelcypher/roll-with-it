@@ -162,7 +162,10 @@ function act(adv: Adventure, before: State, op: Extract<ServerOp, { type: 'act' 
   const s = settle(adv, before);
   const scene = sceneOf(adv, s);
   const names = [...foeWords(scene), ...scene.foes.map((f) => f.name), ...adv.heroes.map((h) => h.name)];
-  const text = proper(op.text.trim().slice(0, 500), names);
+  // "once more" means what this hero did last
+  const more = /^((ich|und) )*(das (gleiche|selbe) )?(nochmal|noch ?mal|noch einmal|das gleiche|dasselbe)[.! ]*$/i.test(op.text.trim());
+  const last = more ? s.used.findLast((u) => u.scene === s.scene && u.who === op.who)?.text : undefined;
+  const text = proper((last ?? op.text).trim().slice(0, 500), names);
   if (!text) return before;
   const named = adv.heroes.find((h) => text.startsWith(h.name + ' ') && !text.startsWith(h.name + ' und ich '))?.name;
   const typed = scene.examples.findIndex((e) => plain(e.text) === plain(text) && e.who === (named ?? op.who));

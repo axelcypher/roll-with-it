@@ -19,7 +19,10 @@ export const ABILITY_OF: Record<string, string> = {
   Naturkunde: 'Intelligenz',
   Religion: 'Intelligenz',
 };
+const QUESTION = /^(was|wie|wo|wer|welche[rs]?|wann|warum|woher|wohin)\b/i;
+const SMALL_TALK = /sp[äa]t|wie viel uhr|(machen|macht|mache|tun|tut) (wir|ihr|ich)\b|\bjetzt$|dran/i;
 const GUESS: [RegExp, string][] = [
+  [/\b(block|wehre? .*ab|weiche? .*aus|flieh|flücht|rette mich|hau\w* ab\b|(renn|lauf)\w* weg)/i, 'Akrobatik'],
   [/\bob\b.*\b(lüg|ehrlich|wahrheit|vorhat|vorhaben|meint|traue)|durchschau|\bmerk\w* .*\blüg/i, 'Motiv erkennen'],
   [/\b(biete?|(ver)?schenke?|versprech\w*|bezahl\w*|bestech\w*)\b/i, 'Überzeugen'],
   [/donnerwoge|\bblitz|beschwör|verwandl|verhex|hypnotis|teleport/i, 'Arkane Kunde'],
@@ -51,7 +54,10 @@ const GUESS: [RegExp, string][] = [
     'Athletik',
   ],
   [/trink|sauf|\bess|\biss|fress|schluck|furz|rülps|halte .* aus/i, 'Konstitution'],
-  [/\b(durch)?such|schau|\bg[uc]+k|\bglotz|\blins|\bspäh|\bgaff|horch|lausch|beobacht/i, 'Wahrnehmung'],
+  [
+    /\b(durch|unter)?such|inspizier|begutacht|\bsehe?\b.*\b(an|nach|um)\b|schau|\bg[uc]+k|\bglotz|\blins|\bspäh|\bgaff|horch|lausch|beobacht/i,
+    'Wahrnehmung',
+  ],
   [/\b(ruf|sag)e?\b/i, 'Überzeugen'],
 ];
 const WEAPON = /schwert|bogen|speer|dolch|axt|beil|kolben|pfeil|geschoss|hammer|armbrust|keule|lanze|säbel|degen|peitsche/;
@@ -141,7 +147,7 @@ const IRREGULAR: Record<string, string> = {
 const PREFIX = /^(ver|er|be|zer|ent|miss|über|unter|um)(?=[a-zäöüß]{4})/;
 /** Verbs that people also write without the last e, and that may stand right before a noun. */
 const VERB =
-  /^(mach|geh|nehm|werf|schlag|spring|pinkel|hau|sag|lauf|renn|zieh|stell|leg|schrei|ruf|sing|tanz|hol|steck|zeig|schieß|stech|trink|ess|halt|fang|lass|geb|stopf|pack|greif|schmeiß|kletter|tret|hüpf|red|erzähl|frag|küss|lach|brüll|tu|schau|guck|hör|kipp|gieß|zünd|schütt|bau|bastel|mal|schreib|lock|schubs|drück|dreh|wackel|wink|furz|fress|reiß|heb|trag|brat|setz|hoff|klau|kitzel|wart|versteck|behaupt|verkauf|bewerf|erklär|versuch|benutz|schwing|schleich|duck|stürz|stürm|kriech|roll|klopf|klemm|spuck|streichel|umarm|flüster|biet|schenk|verkleid|verbeug|fessel|bind|beiß|box|leck|schnapp|verbrenn|polier|klatsch|stampf|warn|streu|tausch|bestech|schaukel|krabbel|wickel|sammel|zauber|zerr|knall|tipp|tupf|kratz|pfeif|piks|schmier|sprüh|schmelz|schnitz|gröl|prügel|heil|helf|befrei|rett|segn|besteig|spreng|zerstör|würg|pust|pack|tröst|bezahl|verhandel|verhau|verprügel|untersuch|durchsuch|lad|bet|reit|bohr|bewerb|hetz|nutz|benutz|hang|häng|lach|wein|schnauf|atme|öffn|schließ|repariert?|reparier|adoptier|heirat|lausch|horch|glotz|spiel|koch|rauch|zieh|füll|üb|lüg|bitt|knot|schleif|zerr|schleck|schlürf|stups|stoß|stemm|steig|schwimm|tauch|fluch|jubel|jodel|rülps|kletter|wirf|häng|steh|sitz|lieg|zähl|zahl)e?$/;
+  /^(mach|geh|nehm|werf|schlag|spring|pinkel|hau|sag|lauf|renn|zieh|stell|leg|schrei|ruf|sing|tanz|hol|steck|zeig|schieß|stech|trink|ess|halt|fang|lass|geb|stopf|pack|greif|schmeiß|kletter|tret|hüpf|red|erzähl|frag|küss|lach|brüll|tu|schau|guck|hör|kipp|gieß|zünd|schütt|bau|bastel|mal|schreib|lock|schubs|drück|dreh|wackel|wink|furz|fress|reiß|heb|trag|brat|setz|hoff|klau|kitzel|wart|versteck|behaupt|verkauf|bewerf|erklär|versuch|benutz|schwing|schleich|duck|stürz|stürm|kriech|roll|klopf|klemm|spuck|streichel|umarm|flüster|biet|schenk|verkleid|verbeug|fessel|bind|beiß|box|leck|schnapp|verbrenn|polier|klatsch|stampf|warn|streu|tausch|bestech|schaukel|krabbel|wickel|sammel|zauber|zerr|knall|tipp|tupf|kratz|pfeif|piks|schmier|sprüh|schmelz|schnitz|gröl|prügel|heil|helf|befrei|rett|segn|besteig|spreng|zerstör|würg|pust|pack|tröst|bezahl|verhandel|verhau|verprügel|untersuch|inspizier|block|flieh|durchsuch|lad|bet|reit|bohr|bewerb|hetz|nutz|benutz|hang|häng|lach|wein|schnauf|atme|öffn|schließ|repariert?|reparier|adoptier|heirat|lausch|horch|glotz|spiel|koch|rauch|zieh|füll|üb|lüg|bitt|knot|schleif|zerr|schleck|schlürf|stups|stoß|stemm|steig|schwimm|tauch|fluch|jubel|jodel|rülps|kletter|wirf|häng|steh|sitz|lieg|zähl|zahl)e?$/;
 const NOT_A_VERB =
   /^(sie|wie|nie|eure|jene|gute|neue|rote|nahe|eine|keine|meine|seine|ihre|deine|unsere|die|alle|viele|diese|jede|beide|ohne|ganze|große|kleine|alte|heute|gerne|leise|bitte|danke|solche|welche|andere|schöne|laute)$/;
 const inflect = (w: string): string => {
@@ -184,6 +190,8 @@ export const proper = (text: string, names: string[]) =>
 /** The kind of roll a plan sounds like. With foes around, naming a weapon means using it. */
 export function guessSkill(plan: string, foes = false): string | null {
   const text = solo(plan);
+  // a question about the scene is answered by looking and listening
+  if (QUESTION.test(plan.trim())) return SMALL_TALK.test(plan) ? null : 'Wahrnehmung';
   const found = GUESS.find(([re]) => re.test(text))?.[1] ?? null;
   if (
     foes &&
@@ -322,6 +330,7 @@ export function thirdPerson(plan: string, hero: Hero, names: string[]): string {
       .replace(/([a-zäöüß]+)(?= ich( |$))/g, (v) =>
         VERB.test(v) || /^(bin|habe?|kann|will|muss)$/.test(v) || (/e$/.test(v) && !NOT_A_VERB.test(v)) ? inflect(v) : v,
       )
+      .replace(/(^|\s)ich (bin|habe?|kann|will|muss)(?![a-zäöüß])/g, (_, a, v) => a + he + ' ' + inflect(v))
       .replace(/(^|\s)(mich|mir)(?![a-zäöüß])/g, (_, a, p) => a + (own ? 'sich' : p === 'mich' ? (f ? 'sie' : 'ihn') : f ? 'ihr' : 'ihm'))
       .replace(/(^|\s)ich(?![a-zäöüß])/g, '$1' + he)
       .replace(/(^|\s)mein(e[mnrs]?)?(?![a-zäöüß])/g, (_, a, z) => a + (f ? 'ihr' : 'sein') + (z || ''));
@@ -388,7 +397,7 @@ export const isTrivial = (plan: string, text = solo(plan)) =>
   (/^(ich |wir )?(warten?|mach\w* (gar )?(nix|nichts)|mach\w* ((erst ?mal|kurz|jetzt|eine?) )*pause|(geh\w*|muss) (mal |kurz |schnell )*(aufs|auf das) klo|gucke? (nur )?zu|schaue? (nur )?zu|haue ab|schlage vor|setze mich|stehe auf|bleibe|gehe|laufe|folge|nicke|lächle|mache nichts|tue nichts|sage nichts|passe)\b(?!.*\b(und|auf (ihn|sie|es|den|die|das|einen)|gegen|damit)\b)/i.test(
     text.trim(),
   ) ||
-    /^(was|wie|wo|wer|welche[rs]?|wann|warum)\b/i.test(text.trim()));
+    (QUESTION.test(text.trim()) && SMALL_TALK.test(text)));
 export const meansAll = (text: string) =>
   /\b(allen?|jeden|sämtliche|beiden?) (\w+ )?[A-ZÄÖÜ]|\b(alle|allen) (gleichzeitig|auf einmal)\b|\bsie alle\b/.test(text);
 
@@ -416,7 +425,7 @@ export function healDice(text: string, hero: Hero): Pick<Heal, 'sure' | 'dice' |
       .split(/[ ,]+/)
       .filter((w) => w.length > 3)
       .slice(0, 2)
-      .every((w) => t.includes(w.slice(0, 6)));
+      .every((w) => t.includes(w.slice(0, Math.max(6, Math.ceil(w.length * 0.55)))));
   });
   if (named) return { sure: true, dice: named.dice, talent: named.name };
   if (!/\bheil(|e|en|t|ung|zauber|end)|wunden? (heil|versorg|verbind)|verarzt|verband|verbinde.*wunde|erste hilfe|wiederbeleb/.test(t))
@@ -457,7 +466,9 @@ export function readHeal(text: string, hero: Hero, heroes: Hero[], hp: (h: Hero)
   // a potion that is sold, poured out or thrown heals nobody
   if (/\b(ver)?(kauf|schütt|gieß|gies|kipp|werf|wirf|schmeiß|tausch|schenk|klau|stehl|biet|zerbrech|zeig)/i.test(text)) return null;
   const whom = text.replace(/\bvon \S+/gi, '');
-  const named = heroes.find((h) => h !== hero && whom.includes(h.name));
+  const named = heroes.find(
+    (h) => h !== hero && new RegExp('(?<![a-zäöüß])' + h.name.replace(/[^a-zäöüß0-9 -]/gi, '\\$&'), 'i').test(whom),
+  );
   const self = /\b(mich|mir|meine wunden?|trinke|durchschnauf)/i.test(text);
   const down = heroes.find((h) => h !== hero && hp(h) === 0);
   // somebody who is no hero: that takes a roll like any other plan
