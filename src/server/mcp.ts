@@ -142,6 +142,7 @@ export class Mcp {
   private readTable() {
     const { adventure: adv, state: t } = this.table;
     const scene = sceneOf(adv, t);
+    const open = this.broker.current()?.data;
     return {
       spiel: adv.title,
       abend: this.table.evening,
@@ -157,8 +158,8 @@ export class Mcp {
       zaehler: scene.counter ? { name: scene.counter.name, stand: t.counters[t.scene], ziel: scene.counter.max } : null,
       geheim: { fakten: scene.facts.map(([a, b]) => `${a}: ${b}`), merkzettel: t.notes.map((n) => n.text) },
       zuletzt: t.used.slice(-10).map((u) => u.text),
-      verlauf: this.table.memory(MEMORY),
-      offene_anfrage: this.broker.current()?.data ?? null,
+      verlauf: this.broker.memory(MEMORY),
+      offene_anfrage: open ? { ...open, verlauf: undefined } : null, // the same as above
     };
   }
 

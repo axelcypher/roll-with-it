@@ -38,6 +38,7 @@ const CHAPTER = 40; // messages
 const RECENT = 10; // never summed up
 const BOOK = 12_000; // characters of all chapters; then the older half becomes one
 const CHAPTER_MAX = 3000;
+const TALK = { chapters: 5000, message: 120 }; // characters for the helper at the table
 const NOTES_REST_MS = 60_000;
 
 const PACE: Record<Pace, { extra: [number, number]; chain: number; react: number; gap: [number, number]; alone: number; cut: number }> = {
@@ -63,13 +64,19 @@ interface Saved {
   rest: boolean; // the game master pressed the button for a break
   asked: [string, Asked][]; // what the app wants from whom; nobody rolls twice because of a restart
   messages: Said[];
-  chapters: Chapter[]; // what was said before the messages that players get word for word
+  book: Book; // what was said before the messages that players get word for word
   last: Said[]; // the rehearsal before, in case nobody says anything in this one
   faces: Record<string, string>;
   next: number;
   day: number;
   used: Record<Provider, number>;
   hour: number[]; // when the last answers were asked for
+}
+/** `from`: the last message before this run began. */
+interface Book {
+  run: string;
+  from: number;
+  chapters: Chapter[];
 }
 interface Chapter {
   to: number; // the last message in it
@@ -161,7 +168,7 @@ export class Practice {
       rest: false,
       asked: [],
       messages: [],
-      chapters: [],
+      book: { run: '', from: 0, chapters: [] },
       last: [],
       faces: {},
       next: 1,
@@ -171,6 +178,10 @@ export class Practice {
     };
     this.s = { ...fresh, ...JSON.parse(db.get('practice') || '{}') };
     this.s.messages = this.s.messages.map(({ live: _, ...m }) => m);
+    // a version without chapters may have begun another rehearsal in between
+    if (this.s.book.run !== this.s.run) this.s.book = { run: this.s.run, from: 0, chapters: [] };
+    // stopped between a start from the beginning and what follows from it; runs of older versions have shorter names
+    if (this.active && this.s.run.length === table.evening.length && this.s.run !== table.evening) this.forget();
     this.asked = new Map(this.s.asked);
     this.paused = this.active && this.s.rest ? 'hand' : '';
     this.lock();
@@ -240,7 +251,7 @@ export class Practice {
       last: talked(this.s.messages) ? this.s.messages : this.s.last,
       faces: { ...this.s.faces, ...Object.fromEntries(adventure.heroes.map((h) => [h.name, h.portrait])) },
       messages: [],
-      chapters: [],
+      book: { run: table.nextEvening, from: 0, chapters: [] },
       next: 1,
     };
     // all in one step on the disk, so that a power cut can not lose the evening
@@ -383,7 +394,7 @@ export class Practice {
     for (const hero of this.missed) if (!this.jobs.has(hero)) this.plan(hero, { kind: 'named' }, [0, 500]);
     this.missed.clear();
     if (busy) return;
-    const said = this.s.messages.filter((m) => m.kind !== 'info');
+    const said = this.spoken;
     // everything since a player spoke last
     const open = said.slice(said.findLastIndex((m) => m.who) + 1);
     if (open.length) this.invite(open.map((m) => m.text).join(' '));
@@ -480,12 +491,7 @@ export class Practice {
       const { gap, alone } = PACE[this.pace];
       const busy = this.floor || this.queue.length || this.jobs.size || this.plans.size;
       if (busy) this.quietUntil = now + this.between(gap);
-      else if (
-        this.can().length &&
-        now > this.quietUntil &&
-        this.alone < alone &&
-        this.s.messages.some((m) => !m.who && m.kind === 'say')
-      ) {
+      else if (this.can().length && now > this.quietUntil && this.alone < alone && this.spoken.some((m) => !m.who)) {
         this.alone++;
         this.plan(this.pick(), { kind: 'still', urge: URGES[Math.floor(this.chance() * URGES.length)]! }, [0, 0]);
       }
@@ -508,7 +514,10 @@ export class Practice {
   // --- talking ---
   private add(m: Omit<Said, 'id' | 'at'>) {
     const id = this.s.next;
-    this.s = { ...this.s, next: id + 1, messages: [...this.s.messages, { id, at: this.now(), ...m }].slice(-KEEP) };
+    const messages = [...this.s.messages, { id, at: this.now(), ...m }];
+    // nothing goes that is not in a chapter yet, unless nobody writes chapters any more
+    const kept = messages.filter((x, i) => i >= messages.length - KEEP || (x.id > this.past && i >= messages.length - 5 * KEEP));
+    this.s = { ...this.s, next: id + 1, messages: kept };
     this.save([chat({ id, at: 0, ...m })]);
     return id;
   }
@@ -625,15 +634,12 @@ export class Practice {
     if (why.kind === 'cut' && this.floor?.speech.hero !== why.who) return false;
     const m = this.modelOf(hero);
     if (this.spent(m.provider)) return this.halt('limit');
-    const past = this.s.chapters.at(-1)?.to ?? 0;
+    const { past } = this;
     const heard = this.heard.get(hero) ?? 0;
     const from = heard < past ? -1 : heard; // some of what this one missed is in a chapter: then the talk starts anew
-    const spoken = this.s.messages.filter((x) => x.kind !== 'info' && x.id !== this.floor?.id);
+    const spoken = this.spoken.filter((x) => x.id !== this.floor?.id);
     const tell = (list: Said[]) => (list.length ? list.map(line).join('\n') : '(noch nichts)');
-    const book = this.s.chapters
-      .map((c) => c.text)
-      .filter(Boolean)
-      .join('\n');
+    const book = this.s.book.chapters.map((c) => c.text).join('\n');
     const recent = tell(spoken.filter((x) => x.id > past));
     // the app already asks, but nobody at the table has said so yet
     const task = taskOf(why.kind === 'roll' || this.asked.get(hero)?.told ? me : { ...me, ask: null }, why);
@@ -665,17 +671,35 @@ export class Practice {
   // --- what players remember ---
   /** The game master starts from the beginning: nothing of what was said before has happened. */
   private forget() {
+    this.floor = null; // without the roll that would have come with it
     this.clear();
     this.heard.clear();
-    this.s = { ...this.s, run: this.table.evening, chapters: [{ to: this.s.next - 1, text: '' }] };
+    this.asked.clear();
+    const run = this.table.evening;
+    this.s = { ...this.s, run, asked: [], book: { run, from: this.s.next - 1, chapters: [] } };
     this.add({ who: '', kind: 'info', text: 'Von vorn: Die Spieler wissen nichts mehr von vorher.' });
+  }
+  /** The last message that is not told word for word any more. */
+  private get past() {
+    return this.s.book.chapters.at(-1)?.to ?? this.s.book.from;
+  }
+  /** What was said since this rehearsal began, or began anew. */
+  private get spoken() {
+    return this.s.messages.filter((m) => m.kind !== 'info' && m.id > this.s.book.from);
+  }
+  /** The same for the helper that writes for the game master. */
+  talk(): string[] | null {
+    if (!this.active) return null;
+    const { chapters } = this.s.book;
+    const each = Math.floor(TALK.chapters / Math.max(1, chapters.length));
+    const recent = this.spoken.filter((m) => m.id > this.past).slice(-VERBATIM.messages);
+    return [...chapters.map((c) => brief(c.text, each)), ...recent.map((m) => brief(line(m), TALK.message))];
   }
   /** Turns the oldest messages into a chapter as soon as there are too many to repeat them word for word. */
   private takeNotes() {
     if (this.notes || this.now() < this.notesFrom || !this.can().length) return;
-    const { chapters } = this.s;
-    const past = chapters.at(-1)?.to ?? 0;
-    const open = this.s.messages.filter((m) => m.kind !== 'info' && m.id > past);
+    const { chapters } = this.s.book;
+    const open = this.spoken.filter((m) => m.id > this.past);
     const size = open.reduce((n, m) => n + m.text.length, 0);
     let merge = 0;
     let text: string;
@@ -703,9 +727,9 @@ export class Practice {
     this.offer();
   }
   private closeChapter(job: NotesJob, text: string) {
-    const { chapters } = this.s;
-    const chapter = { to: job.to, text };
-    this.s = { ...this.s, chapters: job.merge ? [chapter, ...chapters.slice(job.merge)] : [...chapters, chapter] };
+    const { book } = this.s;
+    const chapters = [...(job.merge ? [] : book.chapters), { to: job.to, text }, ...(job.merge ? book.chapters.slice(job.merge) : [])];
+    this.s = { ...this.s, book: { ...book, chapters } };
     this.notesFailed = 0;
     this.save();
   }
@@ -713,9 +737,12 @@ export class Practice {
   private noNotes(asked: boolean) {
     const job = this.notes!;
     this.notes = null;
-    if (asked && ++this.notesFailed > 1 && !job.merge) {
-      const past = this.s.chapters.at(-1)?.to ?? 0;
-      const part = this.s.messages.filter((m) => m.kind !== 'info' && m.id > past && m.id <= job.to);
+    if (asked && ++this.notesFailed > 1) {
+      if (job.merge) {
+        const old = this.s.book.chapters.slice(0, job.merge);
+        return this.closeChapter(job, old.map((c) => brief(c.text, Math.floor(CHAPTER_MAX / job.merge))).join('\n'));
+      }
+      const part = this.spoken.filter((m) => m.id > this.past && m.id <= job.to);
       this.closeChapter(job, part.map((m) => line({ ...m, text: brief(m.text, m.who ? 60 : 140) })).join('\n'));
     } else this.notesFrom = this.now() + NOTES_REST_MS;
   }
@@ -813,7 +840,8 @@ export class Practice {
   answer(id: unknown, raw: { text?: unknown; error?: unknown }): boolean {
     if (this.notes?.sent && this.notes.id === id) {
       const text = typeof raw.text === 'string' ? raw.text.trim() : '';
-      if (text.length < 20) this.noNotes(true);
+      // an excuse is no summary
+      if (!/^- \S/m.test(text)) this.noNotes(true);
       else {
         this.closeChapter(this.notes, brief(text, CHAPTER_MAX));
         this.notes = null;

@@ -2,7 +2,7 @@
  * What happened on an evening, from the first scene on. Every entry belongs to one run: an evening or a rehearsal.
  * It is kept in the database of its game, so nothing gets from one game or from a rehearsal into another evening.
  */
-import { fill, outcomeOf, sceneOf } from '../shared/rules.ts';
+import { fill, outcomeOf, sceneDone, sceneOf } from '../shared/rules.ts';
 import type { Action, Adventure, Result, ServerOp, State } from '../shared/types.ts';
 
 /** `ref` names an entry that can be taken back later. */
@@ -23,9 +23,11 @@ export type Entry =
       read: string[];
       one: string;
       after: string; // only for the game master
+      fell: string[]; // who has no hit points left after this, heroes and foes
       solved: boolean;
     }
-  | { kind: 'idea'; ref: string; read: string[] }
+  | { kind: 'fall'; ref: string; who: string; up: boolean } // by hand
+  | { kind: 'twist'; ref: string; read: string[] }
   | { kind: 'note'; ref: string; text: string }
   | { kind: 'roll'; ref: string; who: string; label: string; n: number; damage?: number }
   | { kind: 'change'; ref: string; op: ServerOp } // set by hand
@@ -40,10 +42,17 @@ const sceneEntry = (adv: Adventure, s: State): Entry => {
   const scene = sceneOf(adv, s);
   return { kind: 'scene', ref: String(s.scene), name: scene.name, read: s.seen[s.scene] ? [] : scene.open };
 };
-function actionEntry(adv: Adventure, s: State, a: Action, ref: string, applied = true): Entry | null {
+/** Everybody who is down, by name. */
+const downOf = (adv: Adventure, s: State, scene: number) => [
+  ...adv.heroes.filter((h) => (s.hp[h.name] ?? h.hp) <= 0).map((h) => h.name),
+  ...adv.scenes[scene]!.foes.filter((_, i) => s.foes[scene]?.[i] === 0).map((f) => f.name),
+];
+/** `after`: the table as this outcome has left it. */
+function actionEntry(adv: Adventure, s: State, a: Action, ref: string, after?: State, applied = true): Entry | null {
   const scene = sceneOf(adv, s);
   const o = outcomeOf(adv, scene, a);
   if (!o) return null;
+  const before = downOf(adv, s, s.scene);
   return {
     kind: 'action',
     ref,
@@ -59,7 +68,8 @@ function actionEntry(adv: Adventure, s: State, a: Action, ref: string, applied =
     read: [...o.lines, o.question],
     one: o.one,
     after: o.after,
-    solved: applied && !!o.effect?.done,
+    fell: after ? downOf(adv, after, s.scene).filter((x) => !before.includes(x)) : [],
+    solved: !!after && !sceneDone(adv, s) && !!sceneDone(adv, { ...after, scene: s.scene }),
   };
 }
 
@@ -68,9 +78,9 @@ export function logOf(adv: Adventure, s: State, next: State, op: ServerOp, first
   const add: Entry[] = [];
   const a = s.action;
   // whatever comes next, the outcome that was on the screen has been told
-  if (a && next.action?.id !== a.id && op.type !== 'reset') {
+  if (a && next.action?.id !== a.id) {
     const byHand = op.type === 'finish';
-    const entry = actionEntry(adv, s, a, byHand ? op.note : 'z-' + a.id, !byHand || op.apply);
+    const entry = actionEntry(adv, s, a, byHand ? op.note : 'z-' + a.id, op.type === 'reset' ? undefined : next, !byHand || op.apply);
     if (entry) add.push(entry);
   }
   let gone: Log['gone'];
@@ -87,8 +97,8 @@ export function logOf(adv: Adventure, s: State, next: State, op: ServerOp, first
     case 'undo':
       if (next.undos.length < s.undos.length) gone = { kind: 'action', ref: s.undos[0]!.id };
       break;
-    case 'ideaAnswer':
-      if (next !== s) add.push({ kind: 'idea', ref: op.id, read: [...op.idea.lines, op.idea.question] });
+    case 'twist':
+      add.push({ kind: 'twist', ref: '', read: op.read });
       break;
     case 'phone':
       add.push({ kind: 'roll', ref: op.roll.id, who: op.roll.who, label: op.roll.label, n: op.roll.n, damage: op.roll.damage });
@@ -99,6 +109,12 @@ export function logOf(adv: Adventure, s: State, next: State, op: ServerOp, first
     case 'use':
     case 'away':
       if (next !== s) add.push({ kind: 'change', ref: '', op });
+      if (op.type === 'hp' || op.type === 'foeHp') {
+        const scene = op.type === 'foeHp' ? op.scene : s.scene;
+        const [was, is] = [downOf(adv, s, scene), downOf(adv, next, scene)];
+        for (const who of is.filter((x) => !was.includes(x))) add.push({ kind: 'fall', ref: '', who, up: false });
+        for (const who of was.filter((x) => !is.includes(x))) add.push({ kind: 'fall', ref: '', who, up: true });
+      }
       break;
   }
   if (first && add.length) add.unshift(sceneEntry(adv, s));
@@ -106,6 +122,7 @@ export function logOf(adv: Adventure, s: State, next: State, op: ServerOp, first
 }
 
 const WORD: Record<Result, string> = { k: 'klappt', h: 'klappt mit Haken', s: 'scheitert' };
+const FOE_WORD: Record<Result, string> = { k: 'daneben', h: 'daneben', s: 'trifft' }; // its luck is the bad luck of the hero
 const cut = (t: string, max: number) => (t.length > max ? t.slice(0, max).replace(/\s\S*$/, '') + ' …' : t);
 const LATEST = 4; // so many of the newest entries come with every word that was read aloud
 
@@ -118,12 +135,16 @@ function tell(e: Entry, detail: 0 | 1 | 2 | 3): string | null {
     }
     case 'action': {
       const what = e.foeTurn ? `${e.text} gegen ${e.who}` : `${e.who}: ${cut(e.text, detail ? 200 : 70)}`;
-      const how = `${e.die == null ? 'ohne Wurf' : e.foeTurn ? 'Angriff' : e.skill}, ${WORD[e.result]}${e.applied ? '' : ', zählt nicht'}`;
+      const how =
+        (e.foeTurn ? `Angriff ${FOE_WORD[e.result]}` : `${e.die == null ? 'ohne Wurf' : e.skill}, ${WORD[e.result]}`) +
+        (e.applied ? '' : ', erzählt, aber ohne Folgen');
       const read = detail === 3 ? e.read.join(' ') : detail === 2 ? cut(e.one, 200) : '';
-      return `${what} (${how}).${read ? ' ' + read : ''}${e.solved ? ' Damit ist die Szene geschafft.' : ''}`;
+      return `${what} (${how}).${read ? ' ' + read : ''}${e.fell.length ? ` Danach liegt ${e.fell.join(' und ')} am Boden.` : ''}${e.solved ? ' Damit ist die Szene geschafft.' : ''}`;
     }
-    case 'idea':
-      return detail ? `Vorgeschlagene Wendung, vielleicht vorgelesen: ${cut(e.read.join(' '), detail === 3 ? 1000 : 160)}` : null;
+    case 'fall':
+      return e.up ? `${e.who} ist wieder auf den Beinen.` : `${e.who} geht zu Boden.`;
+    case 'twist':
+      return detail ? `Kleine Wendung der Leitung: ${cut(e.read.join(' '), detail === 3 ? 1000 : 160)}` : null;
     case 'note':
       return `Geheime Notiz der Leitung: ${cut(e.text, detail ? 300 : 120)}`;
     default:
@@ -134,10 +155,24 @@ function tell(e: Entry, detail: 0 | 1 | 2 | 3): string | null {
 export interface Memory {
   hinweis: string;
   ereignisse: string[];
+  gespraech?: string[]; // what was said in a rehearsal
 }
+/** Leaves out where the game master only looked: scenes without anything in them, and twists that made room for another one. */
+const happened = (entries: Entry[]) => {
+  const told: Entry[] = [];
+  for (const e of entries) {
+    if (tell(e, 1) == null) continue;
+    if ((e.kind === 'scene' || e.kind === 'twist') && told.at(-1)?.kind === e.kind) told.pop();
+    // back in the scene from before
+    if (e.kind === 'scene' && told.findLast((x) => x.kind === 'scene')?.ref === e.ref) continue;
+    told.push(e);
+  }
+  return told;
+};
+const weighty = (e: Entry) => e.kind === 'action' && (e.solved || e.fell.length > 0);
 /** The whole evening in at most `max` characters: the newest word for word, older things shorter and shorter. */
 export function remember(entries: Entry[], max: number): Memory | null {
-  const told = entries.filter((e) => tell(e, 1) != null);
+  const told = happened(entries);
   if (!told.length) return null;
   const lines = told.map((e, i) => tell(e, i >= told.length - LATEST ? 3 : 2));
   let size = lines.reduce((n, t) => n + t!.length + 3, 0);
@@ -150,24 +185,29 @@ export function remember(entries: Entry[], max: number): Memory | null {
     }
   };
   const old = told.length - LATEST;
-  shorten((e) => tell(e, 1), old);
+  const minor = (detail: 0 | 1) => (e: Entry) => tell(e, weighty(e) ? 2 : detail);
+  shorten(minor(1), old);
+  shorten(minor(0), old);
   shorten((e) => tell(e, 0), old);
   shorten((e) => (e.kind === 'scene' ? tell(e, 0) : null), old); // then only the way through the scenes is left
   shorten((e) => tell(e, 2), told.length - 1);
+  shorten(() => null, old);
   return {
     hinweis:
-      'Alles, was bisher passiert ist, das Älteste zuerst. Es gilt weiter. Greif Früheres auf, wenn es zum Vorhaben passt oder die Figur sich darauf bezieht. Geheime Notizen nie vorlesen lassen.',
+      'Was bisher passiert ist, das Älteste zuerst und kürzer. Es gilt weiter. Greif Früheres auf, wenn es zum Vorhaben passt oder die Figur sich darauf bezieht. Geheime Notizen nie vorlesen lassen.',
     ereignisse: lines.filter((t): t is string => t != null),
   };
 }
 
 /** Only the end of it, for a way that should not carry so much. */
 export function latest(m: Memory, max: number): Memory {
-  let from = m.ereignisse.length - 1;
+  if (m.gespraech) m = { ...m, gespraech: m.gespraech.slice(-10) };
+  let from = Math.max(0, m.ereignisse.length - 1);
+  if (!from) return m;
   for (let size = m.ereignisse[from]!.length; from > 0 && size + m.ereignisse[from - 1]!.length <= max;)
     size += m.ereignisse[--from]!.length;
   if (!from) return m;
-  return { hinweis: m.hinweis + ' Hier nur das Letzte, lies_tisch zeigt den ganzen Abend.', ereignisse: m.ereignisse.slice(from) };
+  return { ...m, hinweis: m.hinweis + ' Hier nur das Letzte, lies_tisch zeigt den ganzen Abend.', ereignisse: m.ereignisse.slice(from) };
 }
 
 /** The outcome that is on the screen right now belongs to it as well. */

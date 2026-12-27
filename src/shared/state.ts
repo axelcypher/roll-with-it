@@ -526,6 +526,8 @@ export function reduce(adv: Adventure, s: State, op: ServerOp): State {
     }
     case 'idea':
       return { ...s, idea: { id: op.id, at: op.at } };
+    case 'twist':
+      return s;
     case 'reset':
       return { ...freshState(adv), ai: s.ai, away: s.away };
     case 'aiWait':

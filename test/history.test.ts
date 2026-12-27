@@ -113,7 +113,7 @@ test('two games in quick turns never share a word', async (t) => {
 test('a very long evening stays within its size, the newest in full', () => {
   const action = (i: number): Entry => ({
     ...{ kind: 'action', ref: 'r' + i, who: 'Tilda', foeTurn: false, text: `Ich tue Ding ${i} ` + 'und noch etwas '.repeat(10) },
-    ...{ skill: 'Athletik', target: 12, mode: 0, die: 12, result: 'k', applied: true, solved: false, after: '' },
+    ...{ skill: 'Athletik', target: 12, mode: 0, die: 12, result: 'k', applied: true, solved: false, fell: [], after: '' },
     ...{ read: ['Ein langer Satz. '.repeat(20)], one: 'Es klappt mit einem Knall. '.repeat(5) },
   });
   const scene: Entry = { kind: 'scene', ref: '0', name: 'Anfang', read: ['Es war einmal. '.repeat(40)] };
@@ -126,5 +126,44 @@ test('a very long evening stays within its size, the newest in full', () => {
     if (count <= 90) assert.equal(m.ereignisse.length, count + 1, 'nothing is left out');
     const end = latest(m, 4000).ereignisse;
     assert.ok(end.join('').length <= 4000 && end.at(-1) === m.ereignisse.at(-1));
+  }
+});
+
+test('a foe that misses is told as a miss, and who goes down is told as well', (t) => {
+  const { table, memory } = evening(t);
+  table.apply({ type: 'scene', scene: 1 });
+  const foe = (die: number, n: number) => {
+    table.apply({ type: 'foeTurn', id: 'foe-' + n, at: Date.now() });
+    table.apply({ type: 'roll', id: 'foe-' + n, n: die });
+    table.apply({ type: 'finish', id: 'foe-' + n, apply: true, note: 'note-foe-' + n });
+  };
+  foe(2, 1);
+  assert.match(memory().at(-1)!, /Angriff daneben/);
+  for (let n = 2; n < 40 && Object.values(table.state.hp).every((hp) => hp > 0); n++) foe(20, n);
+  assert.match(memory().at(-1)!, /Angriff trifft.*Danach liegt \S+ am Boden/);
+  table.apply({ type: 'foeHp', scene: 1, foe: 0, by: -99 });
+  assert.match(memory().at(-1)!, /geht zu Boden/);
+});
+
+test('only looking at a scene or at a twist does not make it happen', (t) => {
+  const { table, play, memory } = evening(t);
+  play('Ich hüpfe', 15);
+  table.apply({ type: 'scene', scene: 1 });
+  table.apply({ type: 'scene', scene: 0 });
+  assert.equal(memory().filter((x) => x.startsWith('Szene')).length, 1);
+  table.apply({ type: 'twist', read: ['Ein Huhn läuft vorbei.'] });
+  table.apply({ type: 'twist', read: ['Es schneit Suppe.'] });
+  play('Ich staune', 15);
+  assert.ok(memory().some((x) => x.includes('Es schneit Suppe')) && !memory().some((x) => x.includes('Huhn')));
+});
+
+test('an outcome on the screen is kept when the evening ends with it', (t) => {
+  const { db, table, plan } = evening(t);
+  for (const end of [() => table.apply({ type: 'reset' }), () => table.load(table.adventure)]) {
+    const old = table.evening;
+    table.apply({ type: 'roll', id: plan('Ich verbeuge mich vor dem Ofen'), n: 18 });
+    end();
+    assert.match(JSON.stringify(db.history(old)), /Ofen/);
+    assert.equal(table.memory(1000), null);
   }
 });

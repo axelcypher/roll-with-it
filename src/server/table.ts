@@ -124,6 +124,7 @@ export class Table {
     if ('error' in checked) return checked.error;
     this.db.backupAdventure(JSON.stringify(this.adventure));
     const state = { ...freshState(checked.adventure), ai: this.state.ai };
+    this.db.setAll({}, { run: this.evening, add: withOpen([], this.adventure, this.state) });
     this.replace(checked.adventure, state, { state_before: JSON.stringify(this.state) });
     this.touch();
     return null;

@@ -236,6 +236,7 @@ export type Op =
   | { type: 'away'; who: string; away: boolean }
   | { type: 'ai'; on: boolean }
   | { type: 'idea'; id: string; at: number }
+  | { type: 'twist'; read: string[] } // the idea that is on the screen; only for the history
   | { type: 'reset' };
 
 /** Only the server makes these: answers of a helper and rolls of a player's phone. */

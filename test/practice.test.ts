@@ -550,3 +550,78 @@ test('nothing from one rehearsal gets into the next one, nor over a start from t
   await r.run(5000, () => says('Gut.'));
   for (const j of r.jobs) assert.doesNotMatch(j.full + j.news, /Banane|es geht los/);
 });
+
+test('a start from the beginning in the middle of a sentence takes nothing along', async (t) => {
+  const r = room(t);
+  r.p.start(true, 'normal', []);
+  r.p.say('Tilda?');
+  await r.run(1500, (j) => says('Ich reiße jetzt das Tor aus den Angeln, und zwar mit beiden Händen und viel Schwung.', 'Athletik'));
+  assert.ok(r.p.view('off', 'x').players.some((x) => x.doing === 'talks'));
+  r.table.apply({ type: 'reset' });
+  assert.equal(r.table.state.rolls.length, 0);
+  r.jobs.length = 0;
+  await r.run(120_000, () => says('Hm.'));
+  assert.equal(r.jobs.length, 0, 'nobody begins before the game master');
+  // stopped before the players could forget
+  r.p.say('Tilda, der Mond ist aus Käse.');
+  const before = r.db.get('practice')!;
+  r.table.apply({ type: 'reset' });
+  r.p.stop();
+  r.db.set('practice', before);
+  const later = r.make();
+  t.after(() => later.stop());
+  assert.deepEqual(later.talk(), []);
+});
+
+test('chapters of another rehearsal do not count, whatever version began this one', (t) => {
+  const r = room(t);
+  r.p.start(true, 'normal', []);
+  r.p.stop();
+  const s = JSON.parse(r.db.get('practice')!);
+  const book = { run: 'another', from: 0, chapters: [{ to: 90, text: '- Banane.' }] };
+  r.db.set('practice', JSON.stringify({ ...s, run: 'old-run1', book, messages: [{ id: 1, at: 0, who: '', kind: 'say', text: 'Hallo.' }] }));
+  const later = r.make();
+  t.after(() => later.stop());
+  assert.deepEqual(later.talk(), ['Leitung: Hallo.']);
+});
+
+test('a long break loses nothing, an excuse is no summary, and chapters never grow without end', async (t) => {
+  const r = room(t);
+  r.p.start(true, 'normal', []);
+  r.p.pause(true);
+  for (let i = 0; i < 230; i++) r.p.say(`Satz Nummer ${i} der Leitung.`);
+  r.p.pause(false);
+  let n = 0;
+  await r.run(400_000, (j) => (j.hero ? says('Aha.') : ++n === 1 ? 'Dabei kann ich leider nicht helfen, das tut mir leid.' : NOTE));
+  const heard =
+    r.jobs
+      .filter((j) => !j.hero)
+      .map((j) => j.full)
+      .join('\n') + r.p.talk()!.join('\n');
+  for (let i = 0; i < 230; i++) assert.ok(heard.includes(`Satz Nummer ${i} der`), `message ${i}`);
+  assert.doesNotMatch(r.p.talk()!.join(), /leider/);
+
+  const s = JSON.parse(r.db.get('practice')!);
+  r.p.stop();
+  s.book.chapters = Array.from({ length: 10 }, (_, i) => ({ to: i + 1, text: `- Kapitel ${i} ` + 'x '.repeat(1000) }));
+  r.db.set('practice', JSON.stringify(s));
+  const later = r.make();
+  t.after(() => later.stop());
+  later.watch();
+  later.say('Weiter.');
+  let merges = 0;
+  for (let i = 0; i < 2000; i++) {
+    r.clock.now += 250;
+    if (i % 400 === 0) later.leadDid();
+    later.tick();
+    const gone = new AbortController();
+    const wait = later.next('pc', [...BOTH], 1000, gone.signal);
+    gone.abort();
+    const j = await wait;
+    if (j && !j.hero && j.full.startsWith('Fasse')) merges++;
+    if (j) later.answer(j.id, { text: j.hero ? says('') : '' });
+  }
+  assert.ok(merges >= 2 && merges <= 6, `${merges} tries`);
+  const { chapters } = JSON.parse(r.db.get('practice')!).book;
+  assert.ok(chapters.reduce((x: number, c: { text: string }) => x + c.text.length, 0) <= 12_000);
+});

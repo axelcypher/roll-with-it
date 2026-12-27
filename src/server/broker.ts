@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { heroOf, isSoft, sceneOf } from '../shared/rules.ts';
 import type { Action, Effect, Idea, Outcome, Outcomes, Result, Scene, ServerOp } from '../shared/types.ts';
 import type { Db } from './db.ts';
+import type { Memory } from './history.ts';
 import type { Table } from './table.ts';
 
 export const PASS_ON_MS = 20_000; // then the next helper gets the request as well
@@ -143,6 +144,8 @@ export class Broker {
   pushWays: PushWay[] = [];
   /** After a start the helpers on a computer need a moment to come back, until then nothing that costs money is asked. */
   freeOnlyUntil = Date.now() + PASS_ON_MS;
+  /** What was said in a rehearsal; null outside of one. */
+  talk: () => string[] | null = () => null;
   /** While this says yes, nothing that costs money is asked at all. */
   freeOnly = () => false;
 
@@ -220,6 +223,15 @@ export class Broker {
     }
   }
 
+  /** What happened so far on this evening or in this rehearsal. */
+  memory(max: number): Memory | null {
+    const memory = this.table.memory(max);
+    const talk = this.talk();
+    if (!talk?.length) return memory;
+    const hinweis = 'Was in dieser Übung bisher war. "gespraech" ist, was am Tisch gesagt wurde, Früheres zusammengefasst.';
+    return { ereignisse: [], ...memory, hinweis: memory ? `${memory.hinweis} ${hinweis}` : hinweis, gespraech: talk };
+  }
+
   private build(kind: Request['kind'], about: string, a: Action | null): Request {
     const id = 'a-' + randomUUID().slice(0, 13);
     const { adventure: adv, state: s } = this.table;
@@ -227,7 +239,7 @@ export class Broker {
     const options = a ? effectOptions(scene, a) : { k: [], h: [], s: [] };
     const hero = a ? heroOf(adv, a.who) : null;
     const now = Date.now();
-    const memory = this.table.memory(MEMORY);
+    const memory = this.memory(MEMORY);
     const foes = scene.foes.map((f, i) => ({ id: `g${i}`, name: f.name, tp: s.foes[s.scene]?.[i] ?? f.hp, tp_voll: f.hp }));
     const data: Record<string, unknown> = {
       anfrage: id,

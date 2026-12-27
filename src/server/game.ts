@@ -62,6 +62,7 @@ export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = 
   }
   if (paid?.state) broker.pushWays.push(paid);
   const practice = new Practice(table, db, (hero) => playerViewOf(hero));
+  broker.talk = () => practice.talk();
   broker.freeOnly = () => practice.active; // a rehearsal never costs money
   const mcp = new Mcp(
     table,

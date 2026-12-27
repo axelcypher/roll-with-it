@@ -104,7 +104,7 @@ error the table simply goes on without it.
 
 Everything that happens is written down in the database of its game: plans, numbers, outcomes with every word that was
 read aloud, scenes, notes, and the talk of a rehearsal. A helper gets the whole evening with every question, the newest in
-full and older things shorter, in at most 12,000 characters; the event carries only the end of it, `lies_tisch` shows all.
+full and older things shorter, in at most 12,000 characters, and in a rehearsal also what was said in the chat; the event carries only the end of it, `lies_tisch` shows all.
 A paid API gets it only with `PAID_MEMORY=1`. "Von vorn", another adventure, another game and a rehearsal each have a
 history of their own, and what is taken back with "Rückgängig" is no longer told.
 
