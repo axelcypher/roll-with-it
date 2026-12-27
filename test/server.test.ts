@@ -23,6 +23,7 @@ async function start(t: TestContext) {
     publicUrl: '',
     trustProxy: false,
     modelDir: '',
+    gamesDir: '/nowhere',
     threads: 1,
     eventHelper: 'Bote',
     clientHeader: 'x-mcp-agent',

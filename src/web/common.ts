@@ -13,14 +13,22 @@ export class ApiError extends Error {
     this.own = own;
   }
 }
+let game: string | undefined;
+/** The page says which game it shows, so that a step from an old tab does not land in the one opened since. */
+export const inGame = (id: string) => void (game = id);
 /** Throws ApiError; status 0 means that the server could not be reached. */
 export async function api<T = object>(path: string, body?: unknown, more: RequestInit = {}): Promise<T> {
   let res: Response;
   try {
     res = await fetch(path, {
-      ...(body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+      ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
       signal: AbortSignal.timeout(15_000),
       ...more,
+      headers: {
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        ...(game === undefined ? {} : { 'x-rwi-game': game }),
+        ...(more.headers as Record<string, string>),
+      },
     });
   } catch {
     throw new ApiError(0, 'Keine Verbindung zum Server.');

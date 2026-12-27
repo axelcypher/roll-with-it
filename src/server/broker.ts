@@ -324,8 +324,11 @@ export class Broker {
       return Promise.resolve(free);
     }
     return new Promise((done) => {
+      let over = false;
       const give = (r: Request | null) => {
         clearTimeout(timer);
+        if (over) return; // answered already; the game may be gone since
+        over = true;
         this.waiting = this.waiting.filter((w) => w !== entry);
         this.see(name);
         done(r);

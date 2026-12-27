@@ -22,6 +22,7 @@ import {
 import { waitingRoll } from '../shared/state.ts';
 import type { Action, Adventure, Mode, Result, Scene, State } from '../shared/types.ts';
 import { ABILITY_OF, isTrivial } from '../shared/words.ts';
+import type { Entry } from '../shared/views.ts';
 import { ApiError, api, sayError, uid, useStored } from './common.ts';
 import {
   D20Icon,
@@ -1162,27 +1163,23 @@ function Live({ out }: { out: () => void }) {
   return <Table key={String(store.view?.practice)} store={store} adv={store.adventure} s={s} out={out} />;
 }
 
-interface Entry {
-  setUp: boolean;
-  in: boolean;
-  account: { label: string; url: string } | null;
-}
 const REASONS = new Map(
   Object.entries({
     abgelaufen: 'Die Anmeldung hat zu lange gedauert. Bitte noch einmal versuchen.',
     nicht_erlaubt: 'Dieses Konto darf hier nicht leiten.',
-    erst_code: 'Für diesen Tisch gibt es schon einen Leitungscode. Gib ihn einmal ein, danach reicht dein Konto.',
     fehler: 'Die Anmeldung mit dem Konto hat nicht geklappt. Mit dem Code kommst du trotzdem hinein.',
   }),
 );
 /** Why the way over the account did not work; said once, a reload does not repeat it. */
-const reason = new URLSearchParams(location.search).get('anmeldung');
+const query = new URLSearchParams(location.search);
+const reason = query.get('anmeldung');
 const refused = REASONS.get(reason ?? '') ?? '';
-if (reason) history.replaceState(null, '', location.pathname);
+if (reason || query.has('spiele')) history.replaceState(null, '', location.pathname);
 
-function Gate({ setUp, account, done }: Omit<Entry, 'in'> & { done: () => void }) {
+/** `back`: somebody with the code asks for more games, and for those an account is needed. */
+function Gate({ setUp, account, done, back }: Pick<Entry, 'setUp' | 'account'> & { done: () => void; back?: boolean }) {
   const [first, setFirst] = useState(!setUp);
-  const [byCode, setByCode] = useState(!account || reason === 'erst_code');
+  const [byCode, setByCode] = useState(!account);
   const [error, setError] = useState(refused);
   const [busy, setBusy] = useState(false);
   const send = async (e: Event) => {
@@ -1212,7 +1209,9 @@ function Gate({ setUp, account, done }: Omit<Entry, 'in'> & { done: () => void }
         <h1>{first && byCode ? 'Dein Leitungscode' : 'Für die Spielleitung'}</h1>
         <p>
           {!byCode
-            ? 'Hier stehen alle Geheimnisse des Abends.'
+            ? back
+              ? 'Mehrere Spiele gibt es nur mit einem Konto.'
+              : 'Hier stehen alle Geheimnisse des Abends.'
             : first
               ? 'Leg fest, womit du dich hier anmeldest. Den Einrichtungscode findest du dort, wo die App eingerichtet wurde.'
               : 'Hier stehen alle Geheimnisse des Abends. Melde dich mit deinem Leitungscode an.'}
@@ -1264,10 +1263,113 @@ function Gate({ setUp, account, done }: Omit<Entry, 'in'> & { done: () => void }
             {first ? 'Zurück zur Anmeldung' : 'Code vergessen?'}
           </button>
         )}
-        <a class="link" href="/">
-          Ich spiele mit
-        </a>
+        {back ? (
+          <button key="back" type="button" class="link" onClick={done}>
+            Zurück zum offenen Spiel
+          </button>
+        ) : (
+          <a class="link" href="/">
+            Ich spiele mit
+          </a>
+        )}
       </form>
+    </div>
+  );
+}
+
+/** Every account has its own games; this is the way from one to another. */
+function Games({ entry, done, again }: { entry: Entry; done: () => void; again: () => void }) {
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [sure, setSure] = useState('');
+  const list = entry.games ?? [];
+  const send = async (path: string, body: object, then: () => void) => {
+    setBusy(true);
+    setError('');
+    try {
+      await api(path, body);
+      then();
+    } catch (x) {
+      setError(sayError(x));
+      setBusy(false);
+    }
+  };
+  return (
+    <div class="rw tor">
+      <Stage art="village" light={false} far={false} />
+      <div class="dim" aria-hidden="true" />
+      <div class="spiele">
+        <div class="logo">
+          <Logo />
+          <b>Roll with It</b>
+        </div>
+        <h1>Deine Spiele</h1>
+        {!list.length && <p>Noch leitest du hier kein Spiel. Ein neues beginnt mit dem kleinen Abenteuer zum Üben.</p>}
+        <ul>
+          {list.map((g) => (
+            <li key={g.id}>
+              <button class="auf" disabled={busy || g.title === null} onClick={() => send('/api/account/open', { id: g.id }, done)}>
+                <b>{g.title ?? 'Nicht lesbar'}</b>
+                <span>
+                  {g.open
+                    ? 'Gerade offen'
+                    : g.created
+                      ? 'Angelegt am ' + new Date(g.created).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })
+                      : 'Das erste Spiel'}
+                </span>
+              </button>
+              {g.created &&
+                (sure === g.id ? (
+                  <span class="sicher">
+                    Für immer löschen?
+                    <button class="mini" disabled={busy} onClick={() => send('/api/account/delete', { id: g.id }, again)}>
+                      Ja, löschen
+                    </button>
+                    <button class="mini" onClick={() => setSure('')}>
+                      Nein
+                    </button>
+                  </span>
+                ) : (
+                  <button class="link" aria-label={`${g.title ?? 'Nicht lesbares Spiel'} löschen`} onClick={() => setSure(g.id)}>
+                    Löschen
+                  </button>
+                ))}
+            </li>
+          ))}
+        </ul>
+        {error && (
+          <p class="fehler" role="alert">
+            {error}
+          </p>
+        )}
+        <button class="solid" disabled={busy} onClick={() => send('/api/account/new', {}, done)}>
+          Neues Spiel
+        </button>
+        {entry.free && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void send('/api/account/claim', { code: new FormData(e.currentTarget).get('code') }, done);
+            }}
+          >
+            <label>
+              <span>Hier läuft schon ein Spiel mit Leitungscode. Gib ihn ein, dann gehört es zu deinem Konto.</span>
+              <input name="code" type="password" autocomplete="current-password" required />
+            </label>
+            <button class="mini" disabled={busy}>
+              Spiel übernehmen
+            </button>
+          </form>
+        )}
+        {entry.in && (
+          <button class="link" onClick={done}>
+            Zurück zum offenen Spiel
+          </button>
+        )}
+        <button class="link" onClick={() => send('/api/lead/logout', {}, done)}>
+          Abmelden
+        </button>
+      </div>
     </div>
   );
 }
@@ -1275,6 +1377,7 @@ function Gate({ setUp, account, done }: Omit<Entry, 'in'> & { done: () => void }
 function App() {
   const [status, setStatus] = useState<Entry | null>(null);
   const [failed, setFailed] = useState(false);
+  const [list, setList] = useState(query.has('spiele'));
   const check = () => {
     setStatus(null);
     api<Entry>('/api/lead/status').then(
@@ -1287,7 +1390,20 @@ function App() {
   };
   useEffect(check, []);
   if (!status) return <p class="lade">{failed ? 'Der Server antwortet nicht. Ich versuche es weiter.' : 'Einen Moment …'}</p>;
-  return status.in ? <Live out={check} /> : <Gate key={String(status.setUp)} setUp={status.setUp} account={status.account} done={check} />;
+  if (status.games && (list || !status.in)) {
+    // a game was opened: from now on the page shows it, until somebody asks for the list again
+    return <Games entry={status} again={check} done={() => (setList(false), check())} />;
+  }
+  if (status.in && !(list && status.account)) return <Live out={check} />;
+  return (
+    <Gate
+      key={String(status.setUp)}
+      setUp={status.setUp}
+      account={status.account}
+      back={status.in}
+      done={() => (setList(false), check())}
+    />
+  );
 }
 
 render(<App />, document.getElementById('app')!);

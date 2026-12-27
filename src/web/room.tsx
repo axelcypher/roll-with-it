@@ -2,7 +2,7 @@
 import { render } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { MAX_SAY, type Pace, type RoomView, type Said } from '../shared/views.ts';
-import { api, live, sayError, uid, useStored } from './common.ts';
+import { api, inGame, live, sayError, uid, useStored } from './common.ts';
 import { D20Icon, DownIcon, Logo, MicIcon, SendIcon, StopIcon, ThemeIcon } from './icons.tsx';
 import './lead.css';
 import { useMic } from './mic.ts';
@@ -420,7 +420,7 @@ function Room({ out }: { out: () => void }) {
   const [look, setLook] = useState(false);
   const [back, setBack] = useState(false);
   const [light, setLight] = useStored('hell', false);
-  useEffect(() => live<RoomView>('/api/room/live', { data: setView, up: setUp, bye: out }), []);
+  useEffect(() => live<RoomView>('/api/room/live', { data: (v) => (inGame(v.game), setView(v)), up: setUp, bye: out }), []);
   useEffect(() => {
     if (!note) return;
     const timer = setTimeout(() => setNote(''), 6000);

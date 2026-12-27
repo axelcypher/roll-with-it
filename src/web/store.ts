@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import { reduce } from '../shared/state.ts';
 import type { Adventure, Op, State } from '../shared/types.ts';
 import type { LeadView } from '../shared/views.ts';
-import { ApiError, api, live, uid } from './common.ts';
+import { ApiError, api, inGame, live, uid } from './common.ts';
 
 interface Pending {
   key: string;
@@ -71,6 +71,16 @@ export class Store {
   }
 
   private async take(v: LeadView) {
+    inGame(v.game);
+    // another tab opened another game: its revisions say nothing about those of this one
+    if (this.view && this.view.game !== v.game) {
+      this.view = null;
+      this.adventure = null;
+      this.adventureRev = 0;
+      this.pending = [];
+
+      this.tell();
+    }
     if (v.adventureRev !== this.adventureRev) {
       if (this.adventureRev) this.pending = []; // steps for another adventure
       try {
@@ -78,7 +88,7 @@ export class Store {
         this.adventure = a.adventure;
         this.adventureRev = a.rev;
       } catch {
-        setTimeout(() => this.take(this.view && this.view.rev > v.rev ? this.view : v), 1000);
+        setTimeout(() => this.take(this.view && this.view.game === v.game && this.view.rev > v.rev ? this.view : v), 1000);
         return;
       }
     }

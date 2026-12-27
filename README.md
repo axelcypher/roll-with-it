@@ -16,40 +16,54 @@ scene aloud. The interface is German.
 ## Run it
 
 ```bash
-docker run -d -p 8080:8080 -v roll-with-it:/data ghcr.io/axelcypher/roll-with-it:v0.4.0
+docker run -d --restart unless-stopped -p 8080:8080 -v roll-with-it:/data ghcr.io/axelcypher/roll-with-it:v0.5.0
 ```
 
 Open `/leitung`, enter the setup code from the log (`docker logs`) and choose your game master code. The same setup code resets it later. Players
 open `/`. Browsers allow the microphone only over https (or on localhost), so put a proxy with a certificate in front.
 
-| Variable               | Meaning                                                                                                                                                     |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SETUP_CODE`           | at least 8 letters or digits, allows to set the game master code; without it one is generated once and written to the log until the game master code is set |
-| `API_KEY`              | key of the MCP endpoint `/mcp`, at least 20 characters; empty switches it off                                                                               |
-| `PUBLIC_URL`           | address for the QR code and the link to join                                                                                                                |
-| `TRUST_PROXY`          | `1` behind a reverse proxy, so that wrong codes are counted per visitor. The port must then be reachable through the proxy only                             |
-| `DATABASE_PATH`        | SQLite file, default `/data/table.db` in the image                                                                                                          |
-| `SPEECH_MODEL_DIR`     | directory for the speech model (490 MB, fetched once); empty hides the microphone                                                                           |
-| `SPEECH_THREADS`       | processor threads for the speech recognition, default 4                                                                                                     |
-| `EVENT_HELPER_NAME`    | how the helper behind the MCP event is called at the table                                                                                                  |
-| `PAID_ANTHROPIC_KEY`   | key of the Claude API, which can then be chosen as the last way out                                                                                         |
-| `PAID_OPENAI_KEY`      | key of the OpenAI API, which can then be chosen as the last way out                                                                                         |
-| `PAID_LIMIT`           | the most both may cost together per evening (noon to noon UTC) in dollars, default 5                                                                        |
-| `PAID_ANTHROPIC_MODEL` | `claude-opus-5-6` (default) or `claude-sonnet-5-6`                                                                                                          |
-| `PAID_OPENAI_MODEL`    | `gpt-6.3-astra` (default, no other one is accepted)                                                                                                         |
-| `OIDC_ISSUER`          | issuer of an OpenID Connect provider; switches on the sign-in with an account                                                                               |
-| `OIDC_CLIENT_ID`       | client at this provider, callback `PUBLIC_URL/api/lead/oidc/callback`                                                                                       |
-| `OIDC_CLIENT_SECRET`   | its secret; empty for a public client                                                                                                                       |
-| `OIDC_ALLOWED`         | accounts that may sign in, separated by commas: user name, confirmed email or, best because it never changes, `sub:…`; `*` for all. Must be set             |
-| `OIDC_LABEL`           | how the button names the provider: "Mit … anmelden"                                                                                                         |
-| `CLIENT_HEADER`        | header in which a gateway names the calling client, default `x-mcp-agent`                                                                                   |
+| Variable               | Meaning                                                                                                                                                                          |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SETUP_CODE`           | at least 8 letters or digits, allows to set the game master code; without it one is generated once and written to the log until the game master code is set                      |
+| `API_KEY`              | key of the MCP endpoint `/mcp`, at least 20 characters; empty switches it off                                                                                                    |
+| `PUBLIC_URL`           | address for the QR code and the link to join                                                                                                                                     |
+| `TRUST_PROXY`          | `1` behind a reverse proxy, so that wrong codes are counted per visitor. The port must then be reachable through the proxy only                                                  |
+| `DATABASE_PATH`        | SQLite file, default `/data/table.db` in the image                                                                                                                               |
+| `SPEECH_MODEL_DIR`     | directory for the speech model (490 MB, fetched once); empty hides the microphone                                                                                                |
+| `SPEECH_THREADS`       | processor threads for the speech recognition, default 4                                                                                                                          |
+| `EVENT_HELPER_NAME`    | how the helper behind the MCP event is called at the table                                                                                                                       |
+| `PAID_ANTHROPIC_KEY`   | key of the Claude API, which can then be chosen as the last way out                                                                                                              |
+| `PAID_OPENAI_KEY`      | key of the OpenAI API, which can then be chosen as the last way out                                                                                                              |
+| `PAID_LIMIT`           | the most both may cost together per evening (noon to noon UTC) in dollars, default 5                                                                                             |
+| `PAID_ANTHROPIC_MODEL` | `claude-opus-5-6` (default) or `claude-sonnet-5-6`                                                                                                                               |
+| `PAID_OPENAI_MODEL`    | `gpt-6.3-astra` (default, no other one is accepted)                                                                                                                              |
+| `OIDC_ISSUER`          | issuer of an OpenID Connect provider, for example `https://auth.example.org/application/o/roll-with-it/`; switches on the sign-in with an account. Needs `PUBLIC_URL` with https |
+| `OIDC_CLIENT_ID`       | client at this provider, callback `PUBLIC_URL/api/lead/oidc/callback`                                                                                                            |
+| `OIDC_CLIENT_SECRET`   | its secret; empty for a public client                                                                                                                                            |
+| `OIDC_ALLOWED`         | accounts that may sign in, separated by commas: user name, confirmed email or, best because it never changes, `sub:…`; `*` for all. Must be set                                  |
+| `OIDC_LABEL`           | how the button names the provider: "Mit … anmelden"                                                                                                                              |
+| `CLIENT_HEADER`        | header in which a gateway names the calling client, default `x-mcp-agent`                                                                                                        |
 
 `SETUP_CODE`, `API_KEY`, the `PAID_…_KEY`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `OIDC_ALLOWED` can also come from a file:
 `SETUP_CODE_FILE` and so on.
 
-With an account no setup code is needed, not even on a new installation. The table then belongs to the first account that
-signs in; others are turned away. A table that already has a game master code asks for it once. The codes go on working beside it, also when the provider is down. Setting the game
-master code anew with the setup code signs everybody out and lets go of the account. A sign-in with an account lasts seven days and ends at the next start when the `OIDC_…` settings have changed.
+With an account no setup code is needed, not even on a new installation. The codes go on working beside it, also when the
+provider is down. A sign-in with an account lasts seven days and ends at the next start when the `OIDC_…` settings have
+changed.
+
+## Several games
+
+Everybody who may sign in with an account can have up to ten games and sees only these (a server holds 100). Each one has its own adventure,
+notes, join code and helpers and lies in a database file of its own, below `games/` beside `DATABASE_PATH`. Keep that
+folder in the backup too. Players need no account, their join code leads into the right game. "Tisch einrichten",
+"Andere Spiele" goes from one to another, and one browser leads one game at a time.
+
+The first game is the one of the installation. It belongs to the first account that signs in, so with `OIDC_ALLOWED=*` sign in
+yourself before you share the address; if it already has a game
+master code, to the first one that also enters this code. The game master code, the MCP endpoint with `API_KEY`, its
+event and the paid APIs belong to the first game alone. Other games run with the prepared texts, or with the helper
+that their game master connects on an own computer. Setting the game master code anew with the setup code signs
+everybody out of the first game and lets go of its account.
 
 ## Helpers
 

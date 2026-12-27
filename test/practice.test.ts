@@ -214,7 +214,16 @@ test('a broken answer is dropped, and too many of them stop the rehearsal', asyn
 test('only the game master gets in, and only a paired computer plays', async (t) => {
   const db = new Db(':memory:');
   const app = createApp(db, {
-    ...{ dist: '/nowhere', version: 'test', apiKey: '', setupCode: 'SETUP-CODE', publicUrl: '', trustProxy: false, modelDir: '' },
+    ...{
+      dist: '/nowhere',
+      version: 'test',
+      apiKey: '',
+      setupCode: 'SETUP-CODE',
+      publicUrl: '',
+      trustProxy: false,
+      modelDir: '',
+      gamesDir: '/nowhere',
+    },
     ...{ threads: 1, eventHelper: 'Bote', clientHeader: 'x' },
   });
   await new Promise<void>((done) => app.server.listen(0, '127.0.0.1', done));
@@ -258,7 +267,16 @@ test('only the game master gets in, and only a paired computer plays', async (t)
 test('a rehearsal never asks the paid way', async (t) => {
   const db = new Db(':memory:');
   const app = createApp(db, {
-    ...{ dist: '/nowhere', version: 'test', apiKey: '', setupCode: 'SETUP-CODE', publicUrl: '', trustProxy: false, modelDir: '' },
+    ...{
+      dist: '/nowhere',
+      version: 'test',
+      apiKey: '',
+      setupCode: 'SETUP-CODE',
+      publicUrl: '',
+      trustProxy: false,
+      modelDir: '',
+      gamesDir: '/nowhere',
+    },
     ...{ threads: 1, eventHelper: 'Bote', clientHeader: 'x' },
   });
   t.after(() => (app.close(), db.close()));

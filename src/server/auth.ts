@@ -19,13 +19,18 @@ export const PAIR_MS = 10 * 60_000;
 /** How long a sign-in with an account lasts: who loses the account at the provider is outside after that. */
 export const ACCOUNT_MS = 7 * 86_400_000;
 
+/** Came in with an account; for a player or a helper the name is only a name. */
+const accountToken = (row: TokenRow) => row.role === 'account' || (row.role === 'lead' && row.name !== '');
+
 export class Auth {
   private pairings: { by: string; code: string; until: number }[] = [];
   private db: Db;
   /** Whoever knows this code may set the code of the game master: once at the start, or again when it is forgotten. */
   readonly setupCode: string;
-  constructor(db: Db, setupCode = '') {
+  private id: string;
+  constructor(db: Db, setupCode = '', id = '') {
     this.db = db;
+    this.id = id;
     this.setupCode = clean(setupCode) || db.get('setup') || code(12);
     if (!setupCode) db.set('setup', this.setupCode);
     if (setupCode && this.setupCode.length < 8) throw new Error('SETUP_CODE needs at least 8 letters (A to Z) or digits');
@@ -93,7 +98,7 @@ export class Auth {
   }
 
   issue(role: TokenRow['role'], name = '') {
-    const token = randomBytes(32).toString('base64url');
+    const token = (this.id && this.id + '.') + randomBytes(32).toString('base64url');
     this.db.addToken(sha(token), role, name);
     return token;
   }
@@ -102,7 +107,7 @@ export class Auth {
   }
   who(token: string | undefined): TokenRow | null {
     const row = token ? this.db.token(sha(token)) : null;
-    return row?.role === 'lead' && row.name && row.created < Date.now() - ACCOUNT_MS ? null : row;
+    return row && accountToken(row) && row.created < Date.now() - ACCOUNT_MS ? null : row;
   }
 }
 

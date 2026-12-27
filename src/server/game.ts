@@ -1,0 +1,388 @@
+/** One game: its table, its codes, everybody who sits at it, and the routes that belong to it. Shares no data with another one. */
+import { randomUUID } from 'node:crypto';
+import type { ServerResponse } from 'node:http';
+import { sceneOf, weaponOf } from '../shared/rules.ts';
+import type { PhoneRoll } from '../shared/types.ts';
+import { type LeadView, MAX_SAY, type Pace, type PlayerView } from '../shared/views.ts';
+import type { Config } from './app.ts';
+import { Auth, same } from './auth.ts';
+import { Broker } from './broker.ts';
+import type { Db, TokenRow } from './db.ts';
+import { type Ears, MAX_SECONDS, SAMPLE_RATE } from './ears.ts';
+import { Events } from './events.ts';
+import { ACTION_SCHEMA, GUIDE, IDEA_SCHEMA } from './guide.ts';
+import { Mcp } from './mcp.ts';
+import { readOp } from './ops.ts';
+import { Paid } from './paid.ts';
+import { PACES, Practice } from './practice.ts';
+import { Table } from './table.ts';
+import { type Ctx, HEADERS, type Handler, Refused, body, cookies, json, readJson } from './web.ts';
+
+const MAX_STEPS = 40; // of one player in 10 seconds
+const MAX_STREAMS = 10; // of one signed-in device
+
+export type Game = ReturnType<typeof createGame>;
+
+/** `id` is empty for the first game, the one that every installation has. */
+export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = false) {
+  const table = new Table(db);
+  const auth = new Auth(db, cfg.setupCode, id);
+  const broker = new Broker(table, db);
+  const events = new Events(db, cfg.eventHelper, cfg.send);
+  broker.pushWays.push(events);
+  let paid: Paid | null = null;
+  try {
+    if (cfg.paid)
+      paid = new Paid(
+        db,
+        cfg.paid,
+        (name, id, raw) => broker.answer(name, id, raw),
+        () => table.touch(),
+      );
+  } catch (e) {
+    console.error('The paid helper stays off:', e instanceof Error ? e.message : e); // the table works without it
+  }
+  if (paid?.state) broker.pushWays.push(paid);
+  const practice = new Practice(table, db, (hero) => playerViewOf(hero));
+  broker.freeOnly = () => practice.active; // a rehearsal never costs money
+  const mcp = new Mcp(table, broker, events, cfg.version, () =>
+    auth.isSetUp || auth.owner ? { url: cfg.publicUrl, code: auth.startPairing('program') } : null,
+  );
+  const pace = new Map<string, { from: number; count: number }>();
+  const streams = new Map<ServerResponse, { role: 'lead' | 'player'; hash: string; send: () => void; end: () => void }>();
+
+  const need = (ctx: Ctx, role: TokenRow['role']): TokenRow => {
+    const token = role === 'helper' ? ctx.req.headers.authorization?.replace(/^Bearer /, '') : cookies(ctx.req)['rwi_' + role];
+    const row = auth.who(token);
+    if (row?.role !== role) throw new Refused(401, role === 'lead' ? 'Bitte mit dem Leitungscode anmelden.' : 'Bitte neu anmelden.');
+    return row;
+  };
+  /** No phone needs more than a few steps per second. */
+  const slowDown = (hash: string) => {
+    const now = Date.now();
+    const p = pace.get(hash);
+    if (!p || now - p.from > 10_000) {
+      if (pace.size > 500) pace.clear();
+      pace.set(hash, { from: now, count: 1 });
+    } else if (++p.count > MAX_STEPS) throw new Refused(429, 'Das war zu schnell hintereinander. Kurz warten.');
+  };
+
+  // --- what each side may see ---
+  const leadView = (): LeadView => ({
+    rev: table.rev,
+    adventureRev: table.adventureRev,
+    state: table.state,
+    steps: table.lastSteps(),
+    helpers: broker.helpers(),
+    times: db.times(),
+    players: [
+      ...new Set(
+        [...streams.values()]
+          .filter((s) => s.role === 'player')
+          .map((s) => auth.nameOf(s.hash))
+          .filter(Boolean),
+      ),
+      ...practice.heroes,
+    ],
+    join: { code: auth.joinCode, url: cfg.publicUrl },
+    ears: ears.state,
+    paid: paid?.state ?? null,
+    version: cfg.version,
+    game: id,
+    accounts,
+    practice: practice.active,
+  });
+  const playerView = (hash: string): PlayerView =>
+    playerViewOf(practice.heroes.includes(auth.nameOf(hash)) ? '' : auth.nameOf(hash), [
+      ...practice.heroes,
+      ...[...streams.values()].filter((x) => x.role === 'player' && x.hash !== hash).map((x) => auth.nameOf(x.hash)),
+    ]);
+  const playerViewOf = (name: string, taken: string[] = []): PlayerView => {
+    const { adventure: adv, state: s } = table;
+    const hero = adv.heroes.find((h) => h.name === name);
+    const a = s.action;
+    const asked = hero && a && !a.foeTurn && !a.sure && a.die == null && a.who === hero.name && sceneOf(adv, s);
+    return {
+      rev: table.rev,
+      art: adv.playerArt ?? 'village',
+      heroes: adv.heroes.map((h) => ({ name: h.name, sub: h.sub, portrait: h.portrait, taken: taken.includes(h.name) })),
+      me: hero
+        ? {
+            hero,
+            hp: s.hp[hero.name] ?? hero.hp,
+            uses: Object.fromEntries(hero.talents.map((t) => [t.name, s.uses[hero.name + '|' + t.name] ?? 0])),
+            ask: asked ? { id: a.id, skill: a.skill, mode: a.mode, weapon: weaponOf(hero, a)?.name ?? null } : null,
+          }
+        : null,
+    };
+  };
+  const stream = (ctx: Ctx, role: 'lead' | 'player', hash: string, view: () => unknown, over = () => {}) => {
+    const { res } = ctx;
+    res.writeHead(200, { ...HEADERS, 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
+    let last = '';
+    let open = true;
+    const write = (text: string) => {
+      if (open && !res.destroyed && !res.writableEnded) res.write(text);
+    };
+    const end = () => {
+      if (!open) return;
+      open = false;
+      clearInterval(beat);
+      streams.delete(res);
+      over();
+      if (role === 'player') table.touch();
+    };
+    const send = () => {
+      if (!open) return;
+      if (!db.token(hash)) {
+        write('event: bye\ndata: {}\n\n');
+        end();
+        res.end();
+        setTimeout(() => res.destroy(), 1000).unref(); // a page that does not hang up by itself
+        return;
+      }
+      const text = JSON.stringify(view());
+      if (text === last) return;
+      if (res.writableLength > 4_000_000) return res.destroy(); // reads nothing any more, and may come back
+      last = text;
+      write(`data: ${text}\n\n`);
+    };
+    // an event, not a comment, so that the page notices when it stops
+    const beat = setInterval(() => write('event: beat\ndata: {}\n\n'), 15_000);
+    res.on('error', end);
+    res.on('close', end);
+    const own = [...streams].filter(([, x]) => x.hash === hash);
+    for (const [old] of own.slice(0, Math.max(0, own.length - MAX_STREAMS + 1))) old.destroy();
+    streams.set(res, { role, hash, send, end });
+    send();
+    if (role === 'player') table.touch();
+  };
+  table.watch(() => {
+    for (const s of [...streams.values()]) s.send();
+  });
+
+  // --- routes ---
+  const routes: Record<string, Handler> = {
+    'GET /api/lead/live': (c) => stream(c, 'lead', need(c, 'lead').hash, leadView),
+    'GET /api/lead/adventure': (c) => {
+      need(c, 'lead');
+      json(c.res, 200, { rev: table.adventureRev, adventure: table.adventure });
+    },
+    'POST /api/lead/adventure': async (c) => {
+      need(c, 'lead');
+      const error = table.load(await readJson(c.req, 1024 * 1024));
+      if (error) throw new Refused(400, error);
+      json(c.res, 200, { rev: table.adventureRev });
+    },
+    'POST /api/lead/op': async (c) => {
+      need(c, 'lead');
+      const b = await readJson(c.req);
+      const op = readOp(b.op);
+      if (!op || typeof b.key !== 'string' || !/^[\w-]{6,64}$/.test(b.key)) throw new Refused(400, 'Unbekannter Schritt');
+      if (b.for !== undefined && b.for !== table.adventureRev) throw new Refused(400, 'Inzwischen ist ein anderes Abenteuer geladen.');
+      if ('at' in op) op.at = Date.now(); // rolls from the phones are timed by this clock too
+      json(c.res, 200, { rev: table.apply(op, b.key) });
+      practice.leadDid();
+    },
+    // a rehearsal with models as players
+    'GET /api/room/live': (c) => {
+      const { hash } = need(c, 'lead');
+      stream(c, 'lead', hash, () => ({ ...practice.view(ears.state, cfg.version), game: id }), practice.watch());
+    },
+    'GET /api/room/status': (c) => json(c.res, 200, { in: auth.who(cookies(c.req).rwi_lead)?.role === 'lead' }),
+    'POST /api/room/start': async (c) => {
+      need(c, 'lead');
+      const b = await readJson(c.req);
+      if (typeof b.own !== 'boolean' || !PACES.includes(b.pace as Pace)) throw new Refused(400, 'Unbekannter Schritt');
+      const phones = [...streams.values()].filter((x) => x.role === 'player').map((x) => auth.nameOf(x.hash));
+      const error = practice.start(b.own, b.pace as Pace, phones);
+      if (error) throw new Refused(409, error);
+      json(c.res, 200, {});
+    },
+    'POST /api/room/end': async (c) => {
+      need(c, 'lead');
+      await readJson(c.req);
+      const error = practice.end();
+      if (error) throw new Refused(409, error);
+      json(c.res, 200, {});
+    },
+    'POST /api/room/set': async (c) => {
+      need(c, 'lead');
+      const b = await readJson(c.req);
+      if (PACES.includes(b.pace as Pace)) practice.setPace(b.pace as Pace);
+      if (typeof b.paused === 'boolean') practice.pause(b.paused);
+      json(c.res, 200, {});
+    },
+    'POST /api/room/say': async (c) => {
+      need(c, 'lead');
+      const { text } = await readJson(c.req);
+      if (typeof text !== 'string' || !text.trim() || text.length > MAX_SAY) throw new Refused(400, 'Der Text ist leer oder zu lang.');
+      if (!practice.active) throw new Refused(409, 'Gerade läuft keine Übung.');
+      practice.say(text.trim());
+      json(c.res, 200, {});
+    },
+    'POST /api/lead/join-code': async (c) => {
+      need(c, 'lead');
+      await readJson(c.req);
+      auth.newJoinCode();
+      table.touch();
+      json(c.res, 200, {});
+    },
+    'POST /api/lead/paid': async (c) => {
+      need(c, 'lead');
+      const { name } = await readJson(c.req);
+      if (!paid || (name !== null && typeof name !== 'string') || !paid.choose(name)) throw new Refused(400, 'Unbekannter Schritt');
+      json(c.res, 200, {});
+    },
+    'POST /api/lead/pairing': async (c) => {
+      need(c, 'lead');
+      await readJson(c.req);
+      json(c.res, 200, { code: auth.startPairing() });
+    },
+    'POST /api/lead/hear-soon': async (c) => {
+      need(c, 'lead');
+      await readJson(c.req);
+      ears.warm().catch(() => {});
+      json(c.res, 202, {});
+    },
+    'POST /api/lead/hear': async (c) => {
+      need(c, 'lead');
+      if (c.req.headers['content-type'] !== 'application/octet-stream') throw new Refused(415, 'Ton erwartet');
+      const pcm = await body(c.req, (MAX_SECONDS + 2) * SAMPLE_RATE * 2);
+      if (pcm.length < SAMPLE_RATE / 2) return json(c.res, 200, { text: '' });
+      const from = Date.now();
+      try {
+        const text = await ears.hear(pcm);
+        json(c.res, 200, { text, ms: Date.now() - from });
+      } catch (e) {
+        throw new Refused(503, e instanceof Error ? e.message : 'Die Spracherkennung ist ausgefallen.');
+      }
+    },
+
+    // players
+    'GET /api/play/live': (c) => {
+      const row = need(c, 'player');
+      stream(c, 'player', row.hash, () => playerView(row.hash));
+    },
+    'GET /api/play/status': (c) => json(c.res, 200, { in: auth.who(cookies(c.req).rwi_player)?.role === 'player' }),
+    'POST /api/play/hero': async (c) => {
+      const row = need(c, 'player');
+      const b = await readJson(c.req);
+      slowDown(row.hash);
+      const name = b.name === null ? '' : String(b.name);
+      if (name && !table.adventure.heroes.some((h) => h.name === name)) throw new Refused(400, 'Diese Figur gibt es nicht.');
+      if (practice.heroes.includes(name)) throw new Refused(409, 'Diese Figur spielt gerade eine KI.');
+      db.nameToken(row.hash, name);
+      table.touch();
+      json(c.res, 200, {});
+    },
+    'POST /api/play/do': async (c) => {
+      const row = need(c, 'player');
+      const hero = table.adventure.heroes.find((h) => h.name === row.name);
+      if (!hero || practice.heroes.includes(hero.name)) throw new Refused(409, 'Wähl zuerst eine Figur.');
+      slowDown(row.hash);
+      const b = await readJson(c.req);
+      if (typeof b.key !== 'string' || !/^[\w-]{6,64}$/.test(b.key)) throw new Refused(400, 'Unbekannter Schritt');
+      const key = row.hash.slice(0, 12) + '.' + b.key;
+      const num = (v: unknown, min: number, max: number) =>
+        Number.isInteger(v) && (v as number) >= min && (v as number) <= max ? (v as number) : null;
+      if (b.type === 'hp') {
+        const by = num(b.by, -1, 1);
+        if (by) table.apply({ type: 'hp', who: hero.name, by }, key);
+      } else if (b.type === 'use') {
+        const used = num(b.used, 0, 12);
+        if (used != null) table.apply({ type: 'use', who: hero.name, talent: String(b.talent), used }, key);
+      } else if (b.type === 'roll') {
+        const n = num(b.n, 1, 20);
+        if (n == null) throw new Refused(400, 'Unbekannter Wurf');
+        const both =
+          Array.isArray(b.both) && b.both.length === 2 && b.both.every((x) => num(x, 1, 20) != null)
+            ? (b.both as [number, number])
+            : undefined;
+        const roll: PhoneRoll = {
+          id: randomUUID(),
+          who: hero.name,
+          label: String(b.label ?? '').slice(0, 60),
+          n,
+          both,
+          damage: num(b.damage, 0, 200) ?? undefined,
+          at: Date.now(),
+        };
+        table.apply({ type: 'phone', roll }, key);
+      } else throw new Refused(400, 'Unbekannter Schritt');
+      json(c.res, 200, {});
+    },
+
+    // helpers on a computer of the game master
+    'GET /api/helper/guide': (c) => {
+      need(c, 'helper');
+      json(c.res, 200, { guide: GUIDE, action: ACTION_SCHEMA, idea: IDEA_SCHEMA });
+    },
+    'POST /api/helper/next': async (c) => {
+      need(c, 'helper');
+      const b = await readJson(c.req);
+      const gone = new AbortController();
+      c.res.on('close', () => gone.abort());
+      const r = await broker.next(String(b.name ?? 'Helfer').slice(0, 30), 25_000, gone.signal);
+      json(c.res, 200, { request: r?.data ?? null });
+    },
+    'POST /api/helper/answer': async (c) => {
+      need(c, 'helper');
+      const b = await readJson(c.req, 128 * 1024);
+      json(c.res, 200, broker.answer(String(b.name ?? 'Helfer').slice(0, 30), b.anfrage, b));
+    },
+
+    'POST /api/helper/play/next': async (c) => {
+      const row = need(c, 'helper');
+      const { can } = await readJson(c.req);
+      const list = (['claude', 'codex'] as const).filter((p) => Array.isArray(can) && can.includes(p));
+      const gone = new AbortController();
+      c.res.on('close', () => gone.abort());
+      json(c.res, 200, { job: await practice.next(row.hash, list, 25_000, gone.signal) });
+    },
+    'POST /api/helper/play/answer': async (c) => {
+      need(c, 'helper');
+      const b = await readJson(c.req);
+      json(c.res, 200, { taken: practice.answer(b.id, b) });
+    },
+
+    'POST /mcp': async (c) => {
+      if (!cfg.apiKey || !same(c.req.headers.authorization ?? '', 'Bearer ' + cfg.apiKey)) {
+        return json(c.res, 401, { error: 'unauthorized' }, { 'www-authenticate': 'Bearer' });
+      }
+      const gone = new AbortController();
+      c.res.on('close', () => gone.abort());
+      let raw: unknown;
+      try {
+        raw = JSON.parse((await body(c.req, 1024 * 1024)).toString('utf8'));
+      } catch (e) {
+        if (e instanceof Refused) throw e;
+        return json(c.res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } });
+      }
+      const client = String(c.req.headers[cfg.clientHeader] ?? '').slice(0, 40);
+      const name = client === 'chatgpt' ? cfg.eventHelper : client || 'KI';
+      const list = Array.isArray(raw) ? raw.slice(0, 20) : [raw];
+      const answers = (await Promise.all(list.map((m) => mcp.message(name, m, gone.signal)))).filter((x) => x);
+      if (!answers.length) return void c.res.writeHead(202, HEADERS).end();
+      json(c.res, 200, Array.isArray(raw) ? answers : answers[0]);
+    },
+  };
+
+  return {
+    id,
+    db,
+    table,
+    auth,
+    broker,
+    practice,
+    routes,
+    close() {
+      broker.stop();
+      practice.stop();
+      for (const [res, x] of [...streams]) {
+        x.end();
+        res.end();
+      }
+    },
+  };
+}
