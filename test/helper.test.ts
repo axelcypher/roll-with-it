@@ -17,7 +17,7 @@ if (process.argv[2] === 'auth') {
 } else {
   const inside = Object.keys(process.env).filter((k) => k.startsWith('CLAUDE') || k.startsWith('CODEX'));
   if (inside.length) { console.error('inside another session: ' + inside); process.exit(1); }
-  process.stdin.on('data', () => console.log(JSON.stringify({ type: 'result', result: '{"ausgaenge":{}}' })));
+  process.stdin.on('data', () => console.log(JSON.stringify({ type: 'result', result: '{"ausgaenge":{},"sagt":"Moin."}' })));
 }
 `;
 
@@ -172,4 +172,21 @@ test('what goes wrong is said at once and in plain words', async (t) => {
   const away = await sh((await connect()).befehl!);
   assert.equal(away.code, 1);
   assert.match(away.text, /nicht erreichbar/);
+});
+
+test('the same helper plays the heroes of a rehearsal', async (t) => {
+  const { cfg, url, sh, post, connect } = await start(t);
+  const { cookie } = await post('/api/lead/setup', { setup: 'setup code', code: 'geheim' });
+  cfg.publicUrl = url;
+  assert.equal((await sh((await connect()).befehl!)).code, 0);
+  const live = await fetch(url + '/api/room/live', { headers: { cookie } });
+  await post('/api/room/start', { own: true, pace: 'wild' }, { cookie });
+  await post('/api/room/say', { text: 'Wer ist da?' }, { cookie });
+  let text = '';
+  for await (const part of live.body!) {
+    text += Buffer.from(part);
+    if (text.includes('"text":"Moin."')) break;
+  }
+  assert.match(text, /"can":\["claude"\]/, 'Codex is not on this computer');
+  await post('/api/room/end', {}, { cookie });
 });

@@ -6,7 +6,7 @@ import { type IncomingMessage, type ServerResponse, createServer } from 'node:ht
 import { extname, join, normalize, sep } from 'node:path';
 import { sceneOf, weaponOf } from '../shared/rules.ts';
 import type { PhoneRoll } from '../shared/types.ts';
-import type { LeadView, PlayerView } from '../shared/views.ts';
+import { type LeadView, MAX_SAY, type Pace, type PlayerView } from '../shared/views.ts';
 import { Auth, Limiter, addressKeys, code, same, sha } from './auth.ts';
 import { Broker } from './broker.ts';
 import type { Db, TokenRow } from './db.ts';
@@ -17,6 +17,7 @@ import { Mcp } from './mcp.ts';
 import { Oidc, type OidcConfig, OidcError, SIGN_IN_MS } from './oidc.ts';
 import { Paid, type PaidConfig } from './paid.ts';
 import { readOp } from './ops.ts';
+import { PACES, Practice } from './practice.ts';
 import { Table } from './table.ts';
 
 export interface Config {
@@ -86,6 +87,8 @@ export function createApp(db: Db, cfg: Config) {
     console.error('The paid helper stays off:', e instanceof Error ? e.message : e); // the table works without it
   }
   if (paid?.state) broker.pushWays.push(paid);
+  const practice = new Practice(table, db, (hero) => playerViewOf(hero));
+  broker.freeOnly = () => practice.active; // a rehearsal never costs money
   let oidc: Oidc | null = null;
   try {
     if (cfg.oidc) oidc = new Oidc(cfg.oidc);
@@ -189,23 +192,28 @@ export function createApp(db: Db, cfg: Config) {
           .map((s) => auth.nameOf(s.hash))
           .filter(Boolean),
       ),
+      ...practice.heroes,
     ],
     join: { code: auth.joinCode, url: cfg.publicUrl },
     ears: ears.state,
     paid: paid?.state ?? null,
     version: cfg.version,
+    practice: practice.active,
   });
-  const playerView = (hash: string): PlayerView => {
+  const playerView = (hash: string): PlayerView =>
+    playerViewOf(practice.heroes.includes(auth.nameOf(hash)) ? '' : auth.nameOf(hash), [
+      ...practice.heroes,
+      ...[...streams.values()].filter((x) => x.role === 'player' && x.hash !== hash).map((x) => auth.nameOf(x.hash)),
+    ]);
+  const playerViewOf = (name: string, taken: string[] = []): PlayerView => {
     const { adventure: adv, state: s } = table;
-    const name = auth.nameOf(hash);
     const hero = adv.heroes.find((h) => h.name === name);
     const a = s.action;
     const asked = hero && a && !a.foeTurn && !a.sure && a.die == null && a.who === hero.name && sceneOf(adv, s);
-    const taken = new Set([...streams.values()].filter((x) => x.role === 'player' && x.hash !== hash).map((x) => auth.nameOf(x.hash)));
     return {
       rev: table.rev,
       art: adv.playerArt ?? 'village',
-      heroes: adv.heroes.map((h) => ({ name: h.name, sub: h.sub, portrait: h.portrait, taken: taken.has(h.name) })),
+      heroes: adv.heroes.map((h) => ({ name: h.name, sub: h.sub, portrait: h.portrait, taken: taken.includes(h.name) })),
       me: hero
         ? {
             hero,
@@ -216,7 +224,7 @@ export function createApp(db: Db, cfg: Config) {
         : null,
     };
   };
-  const stream = (ctx: Ctx, role: 'lead' | 'player', hash: string, view: () => unknown) => {
+  const stream = (ctx: Ctx, role: 'lead' | 'player', hash: string, view: () => unknown, over = () => {}) => {
     const { res } = ctx;
     res.writeHead(200, { ...HEADERS, 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
     let last = '';
@@ -229,6 +237,7 @@ export function createApp(db: Db, cfg: Config) {
       open = false;
       clearInterval(beat);
       streams.delete(res);
+      over();
       if (role === 'player') table.touch();
     };
     const send = () => {
@@ -351,6 +360,44 @@ export function createApp(db: Db, cfg: Config) {
       if (b.for !== undefined && b.for !== table.adventureRev) throw new Refused(400, 'Inzwischen ist ein anderes Abenteuer geladen.');
       if ('at' in op) op.at = Date.now(); // rolls from the phones are timed by this clock too
       json(c.res, 200, { rev: table.apply(op, b.key) });
+      practice.leadDid();
+    },
+    // a rehearsal with models as players
+    'GET /api/room/live': (c) => {
+      const { hash } = need(c, 'lead');
+      stream(c, 'lead', hash, () => practice.view(ears.state, cfg.version), practice.watch());
+    },
+    'GET /api/room/status': (c) => json(c.res, 200, { in: auth.who(cookies(c.req).rwi_lead)?.role === 'lead' }),
+    'POST /api/room/start': async (c) => {
+      need(c, 'lead');
+      const b = await readJson(c.req);
+      if (typeof b.own !== 'boolean' || !PACES.includes(b.pace as Pace)) throw new Refused(400, 'Unbekannter Schritt');
+      const phones = [...streams.values()].filter((x) => x.role === 'player').map((x) => auth.nameOf(x.hash));
+      const error = practice.start(b.own, b.pace as Pace, phones);
+      if (error) throw new Refused(409, error);
+      json(c.res, 200, {});
+    },
+    'POST /api/room/end': async (c) => {
+      need(c, 'lead');
+      await readJson(c.req);
+      const error = practice.end();
+      if (error) throw new Refused(409, error);
+      json(c.res, 200, {});
+    },
+    'POST /api/room/set': async (c) => {
+      need(c, 'lead');
+      const b = await readJson(c.req);
+      if (PACES.includes(b.pace as Pace)) practice.setPace(b.pace as Pace);
+      if (typeof b.paused === 'boolean') practice.pause(b.paused);
+      json(c.res, 200, {});
+    },
+    'POST /api/room/say': async (c) => {
+      need(c, 'lead');
+      const { text } = await readJson(c.req);
+      if (typeof text !== 'string' || !text.trim() || text.length > MAX_SAY) throw new Refused(400, 'Der Text ist leer oder zu lang.');
+      if (!practice.active) throw new Refused(409, 'Gerade läuft keine Übung.');
+      practice.say(text.trim());
+      json(c.res, 200, {});
     },
     'POST /api/lead/join-code': async (c) => {
       need(c, 'lead');
@@ -407,6 +454,7 @@ export function createApp(db: Db, cfg: Config) {
       slowDown(row.hash);
       const name = b.name === null ? '' : String(b.name);
       if (name && !table.adventure.heroes.some((h) => h.name === name)) throw new Refused(400, 'Diese Figur gibt es nicht.');
+      if (practice.heroes.includes(name)) throw new Refused(409, 'Diese Figur spielt gerade eine KI.');
       db.nameToken(row.hash, name);
       table.touch();
       json(c.res, 200, {});
@@ -414,7 +462,7 @@ export function createApp(db: Db, cfg: Config) {
     'POST /api/play/do': async (c) => {
       const row = need(c, 'player');
       const hero = table.adventure.heroes.find((h) => h.name === row.name);
-      if (!hero) throw new Refused(409, 'Wähl zuerst eine Figur.');
+      if (!hero || practice.heroes.includes(hero.name)) throw new Refused(409, 'Wähl zuerst eine Figur.');
       slowDown(row.hash);
       const b = await readJson(c.req);
       if (typeof b.key !== 'string' || !/^[\w-]{6,64}$/.test(b.key)) throw new Refused(400, 'Unbekannter Schritt');
@@ -472,6 +520,20 @@ export function createApp(db: Db, cfg: Config) {
       json(c.res, 200, broker.answer(String(b.name ?? 'Helfer').slice(0, 30), b.anfrage, b));
     },
 
+    'POST /api/helper/play/next': async (c) => {
+      const row = need(c, 'helper');
+      const { can } = await readJson(c.req);
+      const list = (['claude', 'codex'] as const).filter((p) => Array.isArray(can) && can.includes(p));
+      const gone = new AbortController();
+      c.res.on('close', () => gone.abort());
+      json(c.res, 200, { job: await practice.next(row.hash, list, 25_000, gone.signal) });
+    },
+    'POST /api/helper/play/answer': async (c) => {
+      need(c, 'helper');
+      const b = await readJson(c.req);
+      json(c.res, 200, { taken: practice.answer(b.id, b) });
+    },
+
     'POST /mcp': async (c) => {
       if (!cfg.apiKey || !same(c.req.headers.authorization ?? '', 'Bearer ' + cfg.apiKey)) {
         return json(c.res, 401, { error: 'unauthorized' }, { 'www-authenticate': 'Bearer' });
@@ -495,7 +557,12 @@ export function createApp(db: Db, cfg: Config) {
   };
 
   const file = async (c: Ctx) => {
-    const path = c.url.pathname === '/' ? '/index.html' : /^\/leitung\/?$/.test(c.url.pathname) ? '/leitung.html' : c.url.pathname;
+    const path =
+      c.url.pathname === '/'
+        ? '/index.html'
+        : /^\/(leitung|uebung)\/?$/.test(c.url.pathname)
+          ? c.url.pathname.replace(/\/?$/, '.html')
+          : c.url.pathname;
     let name: string;
     try {
       name = decodeURIComponent(path);
@@ -546,9 +613,11 @@ export function createApp(db: Db, cfg: Config) {
     table,
     auth,
     broker,
+    practice,
     ears,
     close() {
       broker.stop();
+      practice.stop();
       ears.stop();
       for (const [res, x] of [...streams]) {
         x.end();

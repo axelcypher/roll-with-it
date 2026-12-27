@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Lets Claude Code and Codex on this computer write for the table.
+ * Lets Claude Code and Codex on this computer write for the table, and play the heroes when the game master practises.
  *
  *   node helfer.mjs https://table.example CODE     connects this computer (code from "Tisch einrichten")
  *   node helfer.mjs                                goes on with the last table
@@ -191,18 +191,21 @@ function run(command, params) {
 
 /** Not installed, or it would bill an API key instead of using the subscription: trying again does not help. */
 class Unusable extends Error {}
+/** Nobody needs this answer any more. */
+class Stopped extends Error {}
 
 /** One warm conversation with Claude Code; only one question at a time. */
 class Claude {
-  constructor(system) {
+  constructor(system, name = model) {
     this.system = system;
+    this.model = name;
   }
   start() {
     this.answers = 0;
     this.trouble = '';
     const child = run('claude', [
       ...['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'],
-      ...['--model', model, '--effort', 'low', '--tools', '', '--strict-mcp-config', '--setting-sources', ''],
+      ...['--model', this.model, '--effort', 'low', '--tools', '', '--strict-mcp-config', '--setting-sources', ''],
       ...['--disable-slash-commands', '--no-session-persistence', '--system-prompt', this.system],
     ]);
     this.child = child;
@@ -239,10 +242,14 @@ class Claude {
   stop() {
     const child = this.child;
     this.child = null;
+    this.pending?.fail(new Stopped());
     if (child?.pid && children.has(child)) kill(child.pid);
   }
   async ask(question) {
-    await (claudeChecked ??= checkClaude());
+    await (claudeChecked ??= checkClaude().catch((e) => {
+      claudeChecked = null; // the next question looks again
+      throw e;
+    }));
     if (!this.child) this.start();
     return new Promise((done, fail) => {
       const end = (fn) => (v) => {
@@ -259,7 +266,7 @@ class Claude {
         JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: question }] } }) + '\n',
       );
     }).then((text) => {
-      if (++this.answers >= RENEW_AFTER) {
+      if (++this.answers >= RENEW_AFTER && !this.long) {
         this.stop();
         this.start();
       }
@@ -312,14 +319,14 @@ const NO_TOOLS = ['shell_tool', 'unified_exec', 'apply_patch_freeform', 'view_im
 ]);
 
 /** Codex starts anew for every question, so it is only the second choice. */
-async function codex(system, question) {
+async function codex(system, question, name = codexModel) {
   await checkCodex();
   const out = join(dir, `antwort-${++files}.txt`);
   const child = run('codex', [
     ...['exec', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '--sandbox', 'read-only'],
     ...NO_TOOLS,
     ...['-c', 'web_search="disabled"', '-c', 'model_reasoning_effort="low"', '--output-last-message', out],
-    ...['--model', codexModel],
+    ...['--model', name],
     '-',
   ]);
   child.stdout.resume();
@@ -598,6 +605,107 @@ await Promise.all(
     if (r) say(`${r.name} ist bereit, Probelauf in ${(r.ms / 1000).toFixed(1)} s.`);
   }),
 );
+
+// --- practice: the players of the chat room ---
+/** Only these; the slow one is wanted there on purpose and nowhere else. */
+const PLAYERS = {
+  claude: ['claude-sonnet-5-6', 'claude-opus-5-6', 'claude-haiku-5-5'],
+  codex: ['gpt-6.3-astra', 'gpt-6.2-sol'],
+};
+const TALK_LASTS = 15; // answers, then the conversation starts anew with what was said last
+const LEFT_MS = 10 * 60_000;
+const talks = new Map(); // conversation -> { claude, at: the last message it knows, busy, used }
+
+const playerRest = { claude: 0, codex: 0 };
+/** Programs that are installed, signed in and not resting. A missing one is looked for again now and then. */
+async function playersReady() {
+  const list = [];
+  for (const [p, name, check] of [
+    ['claude', 'Claude', checkClaude],
+    ['codex', 'Codex', checkCodex],
+  ]) {
+    if (!order.includes(name) || playerRest[p] > Date.now()) continue;
+    try {
+      if (!playerChecked.has(p)) await check();
+      playerChecked.add(p);
+      list.push(p);
+    } catch {
+      playerRest[p] = Date.now() + REST_MS;
+    }
+  }
+  return list;
+}
+const playerChecked = new Set();
+
+async function play(job) {
+  if (!PLAYERS[job.provider]?.includes(job.model)) throw new Error('Dieses Modell spielt nicht mit');
+  if (job.provider === 'codex') return codex(job.system, job.full, job.model);
+  let t = talks.get(job.talk);
+  if (t && (t.at !== job.from || t.claude.model !== job.model || t.claude.system !== job.system || t.claude.answers >= TALK_LASTS)) {
+    t.claude.stop();
+    t = null;
+  }
+  const known = !!t?.claude.child;
+  if (!t) {
+    t = { claude: new Claude(job.system, job.model) };
+    t.claude.long = true;
+    talks.set(job.talk, t);
+  }
+  t.used = Date.now();
+  try {
+    const text = await t.claude.ask(known ? job.news : job.full);
+    t.at = job.to;
+    return text;
+  } catch (e) {
+    t.claude.stop();
+    if (talks.get(job.talk) === t) talks.delete(job.talk);
+    throw e;
+  }
+}
+setInterval(() => {
+  for (const [key, t] of talks) {
+    if (Date.now() - t.used < LEFT_MS) continue;
+    t.claude.stop();
+    talks.delete(key);
+  }
+}, 60_000).unref();
+
+async function players() {
+  let run = '';
+  for (;;) {
+    const can = await playersReady();
+    if (!can.length) {
+      await wait(5000);
+      continue;
+    }
+    let job;
+    try {
+      ({ job } = await call('/api/helper/play/next', { can }));
+    } catch (e) {
+      if (e instanceof Gone) return; // the other loop says it
+      await wait(5000); // also an app that does not know this yet
+      continue;
+    }
+    if (!job) continue;
+    const [now] = job.talk.split('.');
+    if (run !== now) say('Eine Übung läuft, ich spiele mit.');
+    run = now;
+    play(job)
+      .then(
+        (text) => ({ text }),
+        (e) => {
+          if (e instanceof Stopped) return { error: 'beendet' };
+          say(`${job.model} spielt gerade nicht mit: ${e.message}`);
+          if (e instanceof Unusable) playerChecked.delete(job.provider);
+          playerRest[job.provider] = Date.now() + 10_000;
+          return { error: e.message };
+        },
+      )
+      .then((result) => call('/api/helper/play/answer', { id: job.id, ...result }))
+      .catch((e) => say(`Eine Wortmeldung ging verloren: ${e.message}`));
+  }
+}
+players();
 
 let quiet = false;
 for (;;) {

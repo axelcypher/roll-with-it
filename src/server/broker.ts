@@ -142,6 +142,8 @@ export class Broker {
   pushWays: PushWay[] = [];
   /** After a start the helpers on a computer need a moment to come back, until then nothing that costs money is asked. */
   freeOnlyUntil = Date.now() + PASS_ON_MS;
+  /** While this says yes, nothing that costs money is asked at all. */
+  freeOnly = () => false;
 
   private table: Table;
   private db: Db;
@@ -288,6 +290,7 @@ export class Broker {
   }
   /** Needed, and nobody else gives it. */
   private worthMoney(r: Request) {
+    if (this.freeOnly()) return false;
     const age = Date.now() - r.at;
     if (!this.needed(r) || age < SETTLE_MS || Date.now() < this.freeOnlyUntil) return false;
     const now = Date.now();

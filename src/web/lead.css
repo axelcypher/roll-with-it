@@ -1764,6 +1764,15 @@ body {
   color: var(--auf);
   font-weight: 600;
 }
+:is(.rw .uebt, .raum .weg) .link {
+  min-height: 0;
+  line-height: inherit;
+  color: inherit;
+}
+.rw .weg.uebt {
+  background: none;
+  color: var(--gold);
+}
 .memo {
   max-height: calc(100vh - 100px);
   overflow: auto;
@@ -2267,4 +2276,9 @@ body {
 
 .tisch p.kosten {
   margin-top: 14px;
+}
+
+.rw a.mini {
+  color: inherit;
+  text-decoration: none;
 }

@@ -170,6 +170,12 @@ export function TablePanel(p: { adv: Adventure; s: State; view: LeadView; store:
       {view.ears === 'loading' && <p>Die Spracherkennung wird gerade geladen, das passiert nur einmal.</p>}
       {view.ears === 'broken' && <p>Die Spracherkennung konnte nicht geladen werden. Ich versuche es alle 10 Minuten noch einmal.</p>}
 
+      <h3>Üben</h3>
+      <p>Modelle aus deinen Abos spielen die Figuren, du leitest. Am besten auf einem zweiten Bildschirm.</p>
+      <a class="mini" href="/uebung" target="uebung">
+        Chatroom öffnen
+      </a>
+
       <h3>{adv.title}</h3>
       <input ref={file} type="file" accept=".json,application/json" hidden onChange={(e) => read(e.currentTarget.files?.[0])} />
       {sure === 'load' ? (

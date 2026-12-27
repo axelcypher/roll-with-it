@@ -181,6 +181,7 @@ export class Mcp {
       case 'notiere': {
         const text = String(a.text ?? '').trim();
         if (!text) throw new RpcError(-32602, 'text fehlt');
+        if (this.table.locked) return { status: 'uebung', grund: 'Gerade läuft eine Übung, die Notiz ginge danach verloren.' };
         if (this.table.state.notes.some((n) => n.text === text)) return { status: 'notiert' }; // sent twice
         this.table.apply({ type: 'note', id: 'n' + Date.now().toString(36), text });
         return { status: 'notiert' };

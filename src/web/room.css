@@ -1,0 +1,471 @@
+/* The chat room. Colours, buttons and the input come from the page of the game master. */
+.raum {
+  height: 100dvh;
+  min-height: 0;
+}
+.raum > .dim {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--bg) 92%, transparent), color-mix(in srgb, var(--bg) 78%, transparent));
+}
+.raum > header {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  min-height: 78px;
+  padding: 0 40px;
+}
+.raum > header > .logo {
+  margin-right: auto;
+}
+.regler {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.tafel {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 48px;
+  padding: 10px 40px 26px;
+}
+.tafel.nach {
+  grid-template-columns: minmax(0, 1fr);
+}
+.tafel > section {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  width: 100%;
+  max-width: 860px;
+  gap: 10px;
+}
+.nach > section {
+  margin: auto;
+  height: 100%;
+  align-items: start;
+}
+
+.runde {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  overflow: auto;
+  padding: 8px 0;
+}
+.platz {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.platz .kopf {
+  position: relative;
+  width: 74px;
+  height: 74px;
+  flex: none;
+  border-radius: 50%;
+}
+.platz .kopf img {
+  position: absolute;
+  inset: 5px;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+}
+.platz.liegt img {
+  filter: grayscale(1) brightness(0.6);
+}
+.platz .kopf svg {
+  position: absolute;
+  inset: 0;
+  transform: rotate(-90deg);
+}
+.platz circle {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 5;
+}
+.platz circle.hp {
+  stroke: var(--k);
+  stroke-linecap: round;
+}
+.platz.talks circle.hp {
+  stroke: var(--gold);
+}
+.platz h2 {
+  font-size: 21px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.platz p {
+  color: var(--mut);
+  font-size: 14.5px;
+  line-height: 1.35;
+}
+.platz .tut {
+  color: var(--ink);
+  font-weight: 600;
+}
+.platz.talks .tut {
+  color: var(--gold);
+}
+.zaehler {
+  margin-top: auto !important;
+  color: var(--mut);
+  font-size: 14px;
+}
+
+.verlauf {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+}
+.rolle {
+  height: 100%;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  outline-offset: -2px;
+  mask-image: linear-gradient(transparent, #000 26px);
+}
+.zeilen {
+  display: flex;
+  flex-direction: column;
+  justify-content: end;
+  min-height: 100%;
+  padding: 6px 14px 10px 0;
+}
+.raum .sp {
+  position: relative;
+  display: flex;
+  gap: 14px;
+  margin-top: 18px;
+  font-size: 18px;
+}
+.raum .sp.gleich {
+  margin-top: 4px;
+  padding-left: 56px;
+}
+.raum .sp > img {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+}
+.raum .sp > div {
+  max-width: 660px;
+}
+.raum :is(.sp, .du) b {
+  display: block;
+  color: var(--mut);
+  font-weight: 600;
+  font-size: 14.5px;
+}
+.raum .wurf {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--gold);
+  font-weight: 600;
+  font-size: 16.5px;
+}
+.raum .du {
+  align-self: end;
+  max-width: 660px;
+  margin-top: 22px;
+  padding-right: 18px;
+  border-right: 2px solid var(--gold);
+  text-wrap: pretty;
+}
+.raum .du + .du {
+  margin-top: 6px;
+}
+.raum .du p {
+  font:
+    500 20px/1.42 Fraunces,
+    Georgia,
+    serif;
+  white-space: pre-line;
+}
+.nebenbei {
+  align-self: center;
+  color: var(--mut);
+  font-size: 15px;
+}
+.stift {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--gold);
+  animation: puls 0.6s infinite alternate;
+}
+/* beside the text where there is room, never over it */
+.rw .nimm {
+  flex: none;
+  align-self: center;
+  margin-left: auto;
+  min-height: 34px;
+  padding: 0 14px;
+  font-size: 14.5px;
+  opacity: 0;
+}
+.sp:hover .nimm,
+.nimm:focus-visible,
+.rw .nimm.letzte {
+  opacity: 1;
+}
+.rw .unten {
+  position: absolute;
+  bottom: 12px;
+  right: 18px;
+  background: var(--gold);
+  color: var(--auf);
+}
+.stand {
+  min-height: 24px;
+  color: var(--gold);
+  font-weight: 600;
+}
+
+.stand .leise {
+  color: var(--mut);
+  font-weight: 500;
+}
+
+.eingabe {
+  display: grid;
+  gap: 12px;
+}
+.eingabe > .inp {
+  height: auto;
+  min-height: 62px;
+  align-items: end;
+  padding-bottom: 7px;
+}
+.inp textarea {
+  flex: 1;
+  align-self: center;
+  margin: 0;
+  padding: 7px 0 0;
+  scrollbar-width: thin;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: none;
+  color: inherit;
+  font:
+    500 18.5px/1.4 Figtree,
+    system-ui,
+    sans-serif;
+}
+.inp textarea::placeholder {
+  color: var(--mut);
+}
+.vorlage {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.vorlage p {
+  flex: 1;
+  max-height: 8.6em;
+  overflow: auto;
+  scrollbar-width: thin;
+  color: var(--mut);
+  font:
+    500 16.5px/1.4 Fraunces,
+    Georgia,
+    serif;
+}
+
+.los {
+  flex: 1;
+  overflow: auto;
+  width: min(760px, 100%);
+  padding: 4vh 40px 40px;
+  display: grid;
+  gap: 30px;
+  align-content: start;
+}
+.los h1 {
+  font-size: 46px;
+  line-height: 1.1;
+  font-weight: 600;
+}
+.los .worum {
+  font-size: 19px;
+  margin-top: -14px;
+}
+.wahl {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+.wahl h2 {
+  font-size: 21px;
+  font-weight: 600;
+}
+.anschluss {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+.raum pre {
+  margin: 0;
+  max-width: 100%;
+  overflow: auto;
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: var(--glas);
+  font-size: 14.5px;
+  line-height: 1.6;
+}
+@container (min-width: 1640px) {
+  .raum > :is(.tafel, .los) {
+    zoom: 1.2;
+  }
+}
+.fuss {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+.rw .solid:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+@container (max-width: 980px) {
+  .raum > header {
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    padding: 8px 18px;
+  }
+  .regler {
+    order: 9;
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .raum .regler :is(.op, .mini) {
+    padding: 0 11px;
+    font-size: 14.5px;
+  }
+  .tafel {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 6px;
+    padding: 4px 18px 14px;
+  }
+  .tafel.nach {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .runde {
+    flex-direction: row;
+    gap: 18px;
+  }
+  .platz {
+    flex-direction: column;
+    gap: 4px;
+    text-align: center;
+    flex: 1 0 72px;
+  }
+  .platz .kopf {
+    width: 44px;
+    height: 44px;
+  }
+  .platz .kopf img {
+    inset: 3px;
+    width: 38px;
+    height: 38px;
+  }
+  .platz h2 {
+    font-size: 16px;
+  }
+  .platz p:not(.tut),
+  .zaehler {
+    display: none;
+  }
+  .platz .tut {
+    font-size: 13px;
+  }
+  .los {
+    padding: 14px 18px 30px;
+  }
+  .los h1 {
+    font-size: 36px;
+  }
+  .los .seg {
+    flex-wrap: wrap;
+  }
+  .raum .sp {
+    flex-wrap: wrap;
+    font-size: 17px;
+  }
+  .raum .sp > div {
+    flex: 1 1 calc(100% - 56px);
+  }
+  /* under the text; older ones only when tapped, so that the talk stays readable */
+  .rw .nimm {
+    min-height: 32px;
+    margin: 4px 0 0 56px;
+  }
+  .raum .gleich .nimm {
+    margin-left: 0;
+  }
+  .raum .sp:not(:hover) .nimm:not(.letzte, :focus-visible) {
+    display: none;
+  }
+  .fuss {
+    flex-wrap: wrap;
+    gap: 14px 24px;
+  }
+  .fuss .link {
+    white-space: nowrap;
+  }
+  .vorlage {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+  .vorlage p {
+    flex: 1 1 100%;
+  }
+  .raum pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
+/* the keyboard of a phone is open: only the talk counts */
+@media (max-height: 560px) and (max-width: 600px) {
+  .raum .runde,
+  .raum .regler {
+    display: none;
+  }
+}
+@media (hover: hover) {
+  .raum .sp:not(:hover) .nimm:not(:focus-visible, .letzte) {
+    position: absolute;
+    right: 0;
+  }
+}
+
+.stand code {
+  font: inherit;
+  white-space: nowrap;
+}
+
+.raum :is(.sp, .du) p {
+  overflow-wrap: anywhere;
+}
+.raum .du {
+  min-width: 0;
+}
+.zurueck {
+  color: var(--gold);
+  font-weight: 600;
+}

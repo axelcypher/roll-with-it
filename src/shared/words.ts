@@ -75,6 +75,7 @@ const GUESS: [RegExp, string][] = [
   [/\b(ruf|sag)e?\b/i, 'Überzeugen'],
 ];
 const WEAPON = /schwert|bogen|speer|dolch|axt|beil|kolben|pfeil|geschoss|hammer|armbrust|keule|lanze|säbel|degen|peitsche/;
+export const FOE_CALL = '{Z} stürzt sich auf {N}.';
 export const ASK = [
   'Wie genau stellst du das an?',
   'Beschreib uns, wie das aussieht.',
