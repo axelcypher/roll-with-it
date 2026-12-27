@@ -4,6 +4,9 @@ import type { Adventure } from './types.ts';
 export const ARTS = ['village', 'campfire', 'door', 'clockwork', 'belfry'];
 export const PORTRAIT_KEYS = ['dwarf', 'halfling', 'cleric', 'elf', 'orc', 'goblin', 'ice'];
 
+/** What a text may have in curly brackets; filled in by fill() in rules.ts. */
+export const PLACEHOLDERS = ['N', 'W', 'Z', 'L', 'H', 'G', 'er', 'Er', 'ihm', 'ihn', 'ihr', 'ihre', 'ihrem', 'ihren', 'ihrer', 'ihres'];
+
 type Check = (v: unknown, path: string) => void;
 class Wrong extends Error {}
 const fail = (path: string, what: string): never => {
@@ -15,6 +18,8 @@ const text =
   (max = 600, min = 1): Check =>
   (v, p) => {
     if (typeof v !== 'string' || v.trim().length < min || v.length > max) fail(p, `Text mit ${min} bis ${max} Zeichen erwartet`);
+    for (const m of (v as string).matchAll(/\{(.*?)\}/g))
+      if (!PLACEHOLDERS.includes(m[1]!)) fail(p, `${m[0].slice(0, 30)} ist kein Platzhalter`);
   };
 const int =
   (min: number, max: number): Check =>
@@ -163,17 +168,20 @@ const adventure = shape({
       'keys?': list(
         shape({
           words: list(text(60, 2), 1, 40),
+          'not?': list(text(60, 2), 1, 20),
           'bare?': bool,
           'skill?': text(40),
           'target?': int(1, 40),
           'win?': outcome,
           'no?': outcome,
+          'others?': list(outcome, 1, 9),
           'outcomes?': shape(three),
+          'once?': outcome,
         }),
         0,
         20,
       ),
-      'done?': shape({ 'foesLeft?': int(0, 11), lines: list(text(), 1, 10), question: text(200) }),
+      'done?': shape({ 'foesLeft?': int(0, 11), lines: list(text(), 1, 10), question: text(200), 'art?': oneOf(ARTS) }),
       'hits?': shape({ k: list(text(300), 1, 9), h: list(text(300), 1, 9) }),
       'foeTurns?': shape({ k: list(list(text(300), 1, 6), 1, 9), s: list(list(text(300), 1, 6), 1, 9) }),
       examples: list(shape({ who: heroName, text: text(300), skill: text(40), target: int(1, 40), ...three }), 0, 12),

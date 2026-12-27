@@ -65,13 +65,16 @@ export interface Outcome {
 export type Outcomes = Record<Result, Outcome>;
 /** Something the scene already knows: which roll it takes, or that it simply works. */
 export interface Key {
-  words: string[]; // one of them has to be in the plan; "glocke zieh" means both parts, "^hau" the start of a word
+  words: string[]; // one of them has to be in the plan; "glocke zieh" means both parts, "^hau" the start of a word, "^hau$" a whole one, "mit_einem_goblin" words in a row
+  not?: string[]; // but none of these
   bare?: boolean; // also for a few words without "I", which sound like a guess
   skill?: string;
   target?: number;
   win?: Outcome; // then there is nothing to roll
   no?: Outcome; // nothing to roll either, because it can not work: a wrong answer to a riddle
+  others?: Outcome[]; // take turns with win or no
   outcomes?: Outcomes; // what this roll brings to light
+  once?: Outcome; // it can only be solved once; what to say when somebody tries again
 }
 export interface Example extends Outcomes {
   who: string;
@@ -108,7 +111,7 @@ export interface Scene {
   look?: Outcomes; // when somebody searches, listens or knows something
   keys?: Key[];
   // when an effect says so, the counter is full or only so many foes stand
-  done?: { foesLeft?: number; lines: string[]; question: string };
+  done?: { foesLeft?: number; lines: string[]; question: string; art?: Art }; // another picture for the end
   hits?: { k: string[]; h: string[] };
   foeTurns?: { k: string[][]; s: string[][] };
   examples: Example[];
@@ -152,6 +155,8 @@ export interface Action {
   sure: boolean; // works without a roll
   key: number | null;
   took: Next[]; // the waiting rules that this roll uses up
+  stale: boolean; // that was solved before
+  calm: boolean; // the foes of this scene are beaten
   all: boolean; // an attack on every foe at once
   heal: string | null; // the hero who gets hit points back
   spends: string | null; // the talent of the hero that this uses up
@@ -183,6 +188,7 @@ export interface Undo {
   note: string | null;
   waiting: Next[];
   solved: boolean;
+  did: string[];
   text: string;
   plan: string | null;
 }
@@ -194,6 +200,7 @@ export interface State {
   notes: Note[];
   waiting: Next[];
   solved: boolean[]; // scenes that are won
+  did: string[]; // "scene:key", the keys that are solved
   used: { scene: number; who: string; text: string }[];
   seen: boolean[];
   away: string[]; // heroes that nobody plays tonight

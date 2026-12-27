@@ -4,10 +4,10 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { type IncomingMessage, type ServerResponse, createServer } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
-import { sceneOf } from '../shared/rules.ts';
+import { sceneOf, weaponOf } from '../shared/rules.ts';
 import type { PhoneRoll } from '../shared/types.ts';
 import type { LeadView, PlayerView } from '../shared/views.ts';
-import { Auth, Limiter, addressKey, same } from './auth.ts';
+import { Auth, Limiter, addressKeys, same } from './auth.ts';
 import { Broker } from './broker.ts';
 import type { Db, TokenRow } from './db.ts';
 import { Ears, MAX_SECONDS, SAMPLE_RATE } from './ears.ts';
@@ -72,7 +72,7 @@ export function createApp(db: Db, cfg: Config) {
   const mcp = new Mcp(table, broker, events, cfg.version);
   const ears = new Ears(cfg.modelDir, cfg.threads, () => table.touch());
   // counted apart: a player who mistypes the join code must not lock out the game master in the same network
-  const wrong = { lead: new Limiter(), setup: new Limiter(), join: new Limiter(8, 60), pair: new Limiter() };
+  const wrong = { lead: new Limiter(), setup: new Limiter(), join: new Limiter(8, 600), pair: new Limiter() };
   const pace = new Map<string, { from: number; count: number }>();
   const streams = new Map<ServerResponse, { role: 'lead' | 'player'; hash: string; send: () => void; end: () => void }>();
 
@@ -116,7 +116,7 @@ export function createApp(db: Db, cfg: Config) {
   const guess = async (ctx: Ctx, what: keyof typeof wrong, right: () => boolean | Promise<boolean>, message: string) => {
     // a device that signed in before counts for itself, so nobody else at home can use up its tries
     const known = what === 'lead' ? auth.who(cookies(ctx.req).rwi_known) : null;
-    const address = known?.role === 'known' ? known.hash : addressKey(ctx.ip);
+    const address: [string, string] = known?.role === 'known' ? [known.hash, known.hash] : addressKeys(ctx.ip);
     if (wrong[what].blocked(address)) throw new Refused(429, 'Zu viele Fehlversuche. Bitte fünf Minuten warten.');
     // counted before the answer is known, so that many tries at the same moment do not slip through
     const undo = wrong[what].fail(address);
@@ -164,7 +164,7 @@ export function createApp(db: Db, cfg: Config) {
     const name = auth.nameOf(hash);
     const hero = adv.heroes.find((h) => h.name === name);
     const a = s.action;
-    const asked = hero && a && !a.foeTurn && a.die == null && a.who === hero.name && sceneOf(adv, s);
+    const asked = hero && a && !a.foeTurn && !a.sure && a.die == null && a.who === hero.name && sceneOf(adv, s);
     const taken = new Set([...streams.values()].filter((x) => x.role === 'player' && x.hash !== hash).map((x) => auth.nameOf(x.hash)));
     return {
       rev: table.rev,
@@ -175,7 +175,7 @@ export function createApp(db: Db, cfg: Config) {
             hero,
             hp: s.hp[hero.name] ?? hero.hp,
             uses: Object.fromEntries(hero.talents.map((t) => [t.name, s.uses[hero.name + '|' + t.name] ?? 0])),
-            ask: asked ? { id: a.id, skill: a.skill, mode: a.mode } : null,
+            ask: asked ? { id: a.id, skill: a.skill, mode: a.mode, weapon: weaponOf(hero, a)?.name ?? null } : null,
           }
         : null,
     };
@@ -274,6 +274,7 @@ export function createApp(db: Db, cfg: Config) {
       const b = await readJson(c.req);
       const op = readOp(b.op);
       if (!op || typeof b.key !== 'string' || !/^[\w-]{6,64}$/.test(b.key)) throw new Refused(400, 'Unbekannter Schritt');
+      if (b.for !== undefined && b.for !== table.adventureRev) throw new Refused(400, 'Inzwischen ist ein anderes Abenteuer geladen.');
       if ('at' in op) op.at = Date.now(); // rolls from the phones are timed by this clock too
       json(c.res, 200, { rev: table.apply(op, b.key) });
     },

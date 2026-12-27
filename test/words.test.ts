@@ -30,7 +30,7 @@ test('plans become the third person', () => {
 });
 
 test('anything unclear is quoted instead of bent', () => {
-  assert.equal(tell('Hose runter'), '', 'without a verb the neutral text is better');
+  assert.equal(tell('Hose runter'), '{N} hat einen Plan: „Hose runter“.');
   assert.equal(tell('ich erzähle, wie wir am See waren'), '{N} hat einen Plan: „Ich erzähle, wie wir am See waren“.');
   assert.equal(tell('Ich gehe hin. Dann haue ich ihn.'), '{N} hat einen Plan: „Ich gehe hin. Dann haue ich ihn“.');
 });
@@ -64,4 +64,20 @@ test('fast typing: names, "X and I", guesses without a verb', () => {
   assert.equal(findKey('Ich hau drauf', scene), 0);
   assert.equal(findKey('die zeit?', scene), 1);
   assert.ok(isTrivial('ich mach nix') && isTrivial('Wir warten einfach'));
+});
+
+test('spoken short forms are understood like the written ones', () => {
+  assert.equal(guessSkill('Ich red mit ihm'), 'Überzeugen');
+  assert.equal(guessSkill('Ich gehe nach Hause'), null);
+  assert.equal(tell('Ich red mit ihm'), '{N} redet mit ihm.');
+  assert.equal(tell('Feuerpfeil auf Goblin 2'), '{N} hat einen Plan: „Feuerpfeil auf Goblin 2“.');
+});
+
+test('key words can be a part, a start, a whole word or words in a row', () => {
+  const scene = (words: string[], not?: string[]) => ({ keys: [{ words, not }] }) as unknown as Scene;
+  assert.equal(findKey('Ich gehe nach Hause', scene(['^hau$', '^haue$'])), -1);
+  assert.equal(findKey('Ich hau ihn', scene(['^hau$'])), 0);
+  assert.equal(findKey('Mit dem Hut in der Hand', scene(['mit_dem_hut'])), 0);
+  assert.equal(findKey('Der Hut liegt mit im Schnee', scene(['mit_dem_hut'])), -1);
+  assert.equal(findKey('Um Mitternacht gehe ich schlafen', scene(['mitternacht'], ['um_mitternacht'])), -1);
 });

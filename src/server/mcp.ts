@@ -98,6 +98,9 @@ class RpcError extends Error {
   }
 }
 
+/** With the switch at the table off, a helper neither reads nor changes anything. */
+const READS = ['lies_tisch', 'notiere', 'lies_abenteuer', 'lade_abenteuer'];
+
 export class Mcp {
   private table: Table;
   private broker: Broker;
@@ -135,6 +138,8 @@ export class Mcp {
       String(a.name ?? '')
         .trim()
         .slice(0, 30) || client;
+    if (!this.table.state.ai && READS.includes(name))
+      return { status: 'abgeschaltet', grund: 'Die Spielleitung hat die Hilfe von der KI gerade ausgeschaltet.' };
     switch (name) {
       case 'lies_tisch':
         return this.readTable();

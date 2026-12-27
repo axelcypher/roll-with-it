@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { type TestContext, test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
-import { addressKey } from '../src/server/auth.ts';
+import { Limiter, addressKeys } from '../src/server/auth.ts';
 import { Broker, PASS_ON_MS } from '../src/server/broker.ts';
 import { Db } from '../src/server/db.ts';
 import { isPublic, sign, signingKey } from '../src/server/events.ts';
@@ -272,9 +272,17 @@ test('a mistyped join code does not lock out the game master in the same network
   for (let i = 0; i < 9; i++) await post('/api/play/join', { code: 'FALSCH' });
   assert.equal((await post('/api/play/join', { code: app.auth.joinCode })).status, 429);
   assert.equal((await post('/api/lead/login', { code: 'geheim' })).status, 200);
-  assert.equal(addressKey('::ffff:10.0.0.1'), addressKey('10.0.0.1'));
-  assert.equal(addressKey('2001:db8:0:1::5'), addressKey('2001:db8::1:aaaa:bbbb:cccc:dddd'));
-  assert.notEqual(addressKey('2001:db8:0:1::5'), addressKey('2001:db8:0:2::5'));
+  assert.deepEqual(addressKeys('::ffff:10.0.0.1'), addressKeys('10.0.0.1'));
+  assert.deepEqual(addressKeys('2001:db8:0:1::5'), ['2001:db8:0:1:0:0:0:5', '2001:db8:0:1/64']);
+  assert.equal(addressKeys('2001:db8:0:1::5')[1], addressKeys('2001:db8::1:aaaa:bbbb:cccc:dddd')[1]);
+  assert.notEqual(addressKeys('2001:db8:0:1::5')[1], addressKeys('2001:db8:0:2::5')[1]);
+  // one device in an IPv6 network is stopped, the others are not, and changing the address does not help forever
+  const few = new Limiter(8);
+  for (let n = 0; n < 8; n++) few.fail(addressKeys('2001:db8::1'));
+  assert.ok(few.blocked(addressKeys('2001:db8::1')));
+  assert.ok(!few.blocked(addressKeys('2001:db8::2')));
+  for (let n = 0; n < 88; n++) few.fail(addressKeys('2001:db8::' + (n + 16)));
+  assert.ok(few.blocked(addressKeys('2001:db8::2')));
 });
 
 test('signing the players out while they watch leaves the server running', async (t) => {

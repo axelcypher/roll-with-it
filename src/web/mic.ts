@@ -67,7 +67,14 @@ export function useMic(onText: (text: string) => void) {
       return stream.getTracks().forEach((t) => t.stop());
     }
     const parts: Blob[] = [];
-    const r = new MediaRecorder(stream);
+    let r: MediaRecorder;
+    try {
+      r = new MediaRecorder(stream);
+    } catch {
+      stream.getTracks().forEach((t) => t.stop());
+      setState('off');
+      return setError('Dieser Browser kann nicht aufnehmen. Tipp es bitte ein.');
+    }
     recorder.current = r;
     r.ondataavailable = (e) => parts.push(e.data);
     r.onstop = async () => {

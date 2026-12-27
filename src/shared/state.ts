@@ -1,5 +1,5 @@
 /** The table as a reducer: the server applies every step, the page applies its own steps at once. No clock, no chance. */
-import { DEFAULT_TARGET, HEAL_TARGET, LOOKS, REPEAT, damageOf, heroOf, outcomeOf, sceneOf } from './rules.ts';
+import { DEFAULT_TARGET, HEAL_TARGET, LOOKS, REPEAT, damageOf, heroOf, outcomeOf, sceneDone, sceneOf } from './rules.ts';
 import {
   ADJUST_KEYS,
   type Action,
@@ -42,6 +42,7 @@ export function freshState(adv: Adventure): State {
     notes: adv.notes.map((text, i) => ({ id: 'start-' + i, text })),
     waiting: [],
     solved: adv.scenes.map(() => false),
+    did: [],
     used: [],
     seen: adv.scenes.map(() => false),
     away: adv.heroes.filter((h) => h.bench).map((h) => h.name),
@@ -74,6 +75,8 @@ const newAction = (s: State, id: string, at: number, who: string): Action => ({
   sure: false,
   key: null,
   took: [],
+  stale: false,
+  calm: false,
   all: false,
   heal: null,
   spends: null,
@@ -123,6 +126,10 @@ function close(s: State): State {
   return { ...s, action: null, used: a.foeTurn ? s.used : [...s.used, { scene: s.scene, who: a.who, text: a.text }].slice(-80) };
 }
 
+/** Before something new begins: what was told already also counts, even if nobody tapped "take over". */
+const settle = (adv: Adventure, s: State): State =>
+  s.action && (s.action.die != null || s.action.sure) ? finish(adv, s, s.action, true, 'z-' + s.action.id) : close(s);
+
 /** The foe with this number, or the next one that still stands. */
 const standing = (row: number[], foe: number | null) => {
   if (foe == null || row[foe]! > 0) return foe;
@@ -148,7 +155,7 @@ const foeWords = (scene: Scene) => {
 };
 
 function act(adv: Adventure, before: State, op: Extract<ServerOp, { type: 'act' }>): State {
-  const s = close(before);
+  const s = settle(adv, before);
   const scene = sceneOf(adv, s);
   const names = [...foeWords(scene), ...scene.foes.map((f) => f.name), ...adv.heroes.map((h) => h.name)];
   const text = proper(op.text.trim().slice(0, 500), names);
@@ -169,7 +176,10 @@ function act(adv: Adventure, before: State, op: Extract<ServerOp, { type: 'act' 
   const attack = skill === 'Angriff';
   const foe = attack && plan.foe == null && scene.foes.length ? (scene.foeIndex ?? 0) : plan.foe;
   const weapon = attack ? findWeapon(text, hero, plan.tool) : null;
+  const stale = !!key?.once && s.did.includes(`${s.scene}:${found}`);
+  const alive = (s.foes[s.scene] ?? []).filter((hp) => hp > 0).length;
   const sure =
+    stale ||
     !!(key?.win ?? key?.no) ||
     !!heal?.sure ||
     (!example && isTrivial(text)) ||
@@ -196,7 +206,9 @@ function act(adv: Adventure, before: State, op: Extract<ServerOp, { type: 'act' 
     sure,
     key: key ? found : null,
     took: rules.took,
-    all: attack && (meansAll(text) || (weapon != null && !!hero.weapons[weapon]!.all)),
+    stale,
+    calm: scene.foes.length > 0 && !!sceneDone(adv, s),
+    all: attack && alive > 1 && (meansAll(text) || (weapon != null && !!hero.weapons[weapon]!.all)),
     spends: example ? null : spendOf(s, hero, text, weapon),
     heal: heal?.who ?? null,
     tired,
@@ -230,6 +242,7 @@ function finish(adv: Adventure, s: State, a: Action, apply: boolean, noteId: str
     note: null,
     waiting: done.waiting.length || a.took.length ? [...a.took, ...s.waiting] : [],
     solved: s.solved[s.scene] ?? false,
+    did: s.did,
     text: o.after,
     plan: a.foeTurn ? null : a.text,
   };
@@ -272,6 +285,9 @@ function finish(adv: Adventure, s: State, a: Action, apply: boolean, noteId: str
     const same = (n: Next) => n.who === next.who && n.mode === next.mode && n.dc === next.dc && n.talkOnly === next.talkOnly;
     done.waiting = [...done.waiting.filter((n) => !same(n)), next].slice(-12);
   }
+  const solves = a.foeTurn ? -1 : (a.key ?? findKey(a.text, scene));
+  const solved = `${s.scene}:${solves}`;
+  if ((e.done || (e.counter ?? 0) > 0) && scene.keys?.[solves]?.once && !s.did.includes(solved)) done.did = [...s.did, solved];
   if (e.done) done.solved = s.solved.map((v, i) => v || i === s.scene);
   // the slip keeps what the table found out; what waits for a roll stands at the portraits
   const found = o.result !== 's' && !a.foeTurn && LOOKS.test(a.skill) && !!(scene.look || a.key != null);
@@ -301,6 +317,7 @@ function undo(adv: Adventure, s: State, id?: string): State {
     notes: s.notes.filter((n) => n.id !== u.note),
     used: s.used.filter((x, i) => i !== used),
     waiting: u.waiting,
+    did: u.did,
     solved: s.solved.map((v, i) => (i === u.scene ? u.solved : v)),
     uses: u.spent ? { ...s.uses, [u.spent]: Math.max(0, (s.uses[u.spent] ?? 0) - 1) } : s.uses,
     undos,
@@ -324,11 +341,12 @@ export function reduce(adv: Adventure, s: State, op: ServerOp): State {
       return act(adv, s, op);
     case 'foeTurn': {
       if (!scene.foes.length) return s;
-      const alive = scene.foes.map((_, i) => i).filter((i) => s.foes[s.scene]![i]! > 0);
-      const here = adv.heroes.filter((h) => !s.away.includes(h.name) && (s.hp[h.name] ?? h.hp) > 0);
+      const ready = settle(adv, s);
+      const alive = scene.foes.map((_, i) => i).filter((i) => ready.foes[s.scene]![i]! > 0);
+      const here = adv.heroes.filter((h) => !s.away.includes(h.name) && (ready.hp[h.name] ?? h.hp) > 0);
       const who = a?.who ?? (here[s.turn % here.length] ?? adv.heroes[0]!).name;
       const next = { ...newAction(s, op.id, op.at, who), foeTurn: true, foe: alive[s.turn % alive.length] ?? 0 };
-      return { ...close(s), turn: s.turn + 1, action: { ...next, ai: { status: 'off', since: op.at } }, idea: null };
+      return { ...ready, turn: s.turn + 1, action: { ...next, ai: { status: 'off', since: op.at } }, idea: null };
     }
     case 'adjust': {
       if (!mine) return s;
@@ -396,7 +414,7 @@ export function reduce(adv: Adventure, s: State, op: ServerOp): State {
     case 'scene': {
       if (!adv.scenes[op.scene]) return s;
       if (op.scene === s.scene) return s;
-      const left = close(s);
+      const left = settle(adv, s);
       return { ...left, scene: op.scene, idea: null, rolls: [], waiting: left.waiting.filter((n) => !n.scene) };
     }
     case 'hp': {

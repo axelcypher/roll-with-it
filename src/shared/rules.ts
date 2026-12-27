@@ -1,5 +1,5 @@
 /** The rules at the table: bonus, target, result, and what follows. Pure functions, used by server and page. */
-import { ALL_HIT, DONE, DOWN, EASY, FOE_TURNS, HEAL, HITS, LEAD, LOOK, RESULT_LINE, WITH } from './kit.ts';
+import { ALL_HIT, CALM, DONE, DOWN, EASY, FOE_TURNS, HEAL, HITS, LEAD, LOOK, RESULT_LINE, WITH } from './kit.ts';
 import type { Action, Adventure, Hero, Outcome, Result, Scene, State } from './types.ts';
 import { ABILITY_OF, healDice, isTrivial, kindOf, thirdPerson } from './words.ts';
 
@@ -40,7 +40,7 @@ export function heroDown(adv: Adventure, s: State) {
 }
 
 /** The scene is won: an effect said so, the counter is full, or not enough foes are left. */
-export function sceneDone(adv: Adventure, s: State): { lines: string[]; question: string } | null {
+export function sceneDone(adv: Adventure, s: State): NonNullable<Scene['done']> | null {
   const scene = sceneOf(adv, s);
   const full = !!scene.counter && (s.counters[s.scene] ?? 0) >= scene.counter.max;
   const left = (s.foes[s.scene] ?? []).filter((hp) => hp > 0).length;
@@ -50,7 +50,7 @@ export function sceneDone(adv: Adventure, s: State): { lines: string[]; question
 
 export function resultOf(adv: Adventure, scene: Scene, a: Action, die: number): Result {
   const hero = heroOf(adv, a.who);
-  if (a.sure) return a.key != null && scene.keys?.[a.key]?.no ? 's' : 'k';
+  if (a.sure) return a.stale || (a.key != null && scene.keys?.[a.key]?.no) ? 's' : 'k';
   if (a.foeTurn) return die === 20 || (die > 1 && die + (scene.foe?.bonus ?? 0) >= hero.armor) ? 's' : 'k';
   if (die === 20) return 'k'; // nobody wants to roll a 20 and fail
   if (a.skill === 'Angriff' && die === 1) return 's';
@@ -86,6 +86,9 @@ export function fill(text: string, adv: Adventure, scene: Scene, a: Action): str
     ihre: f ? 'ihre' : 'seine',
     ihr: f ? 'ihr' : 'sein',
     ihrem: f ? 'ihrem' : 'seinem',
+    ihren: f ? 'ihren' : 'seinen',
+    ihrer: f ? 'ihrer' : 'seiner',
+    ihres: f ? 'ihres' : 'seines',
   };
   const done = text.replace(/\{(\w+)\}/g, (all, key: string) => words[key] ?? all);
   return done.charAt(0).toUpperCase() + done.slice(1);
@@ -130,6 +133,7 @@ export const LOOKS = /^(Wahrnehmung|Nachforschungen|Geschichte|Naturkunde|Motiv 
 function baseOutcome(scene: Scene, a: Action, r: Result): Outcome {
   const known = a.key == null ? undefined : scene.keys?.[a.key]?.outcomes;
   if (known) return known[r];
+  if (a.calm) return CALM[r];
   if (LOOKS.test(a.skill)) return (scene.look ?? LOOK)[r];
   if (r === 's' && scene.softFail && isSoft(scene, a)) {
     const soft = [scene.softFail, ...(scene.softMore ?? [])];
@@ -185,7 +189,9 @@ export function outcomeOf(adv: Adventure, scene: Scene, a: Action): (Outcome & {
   const kit = kitOutcome(adv, scene, a, r);
   const example = a.example == null ? undefined : scene.examples[a.example];
   const key = a.key == null ? undefined : scene.keys?.[a.key];
-  let o = (a.sure && (key?.win ?? key?.no)) || kit;
+  const known = key?.win ?? key?.no;
+  const turns = known ? [known, ...(key?.others ?? [])] : [];
+  let o = (a.sure && (a.stale ? key?.once : turns[a.variant % turns.length])) || kit;
   if (a.source === 'ai' && a.ai.outcomes) o = a.ai.outcomes[r];
   else if (a.source === 'prepared' && example) o = example[r];
   if (o !== kit && attacksFoe(scene, a) && r !== 's') o = { ...o, ...hitEffect(adv, scene, a, r, baseOutcome(scene, a, r)) };

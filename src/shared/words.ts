@@ -21,7 +21,7 @@ export const ABILITY_OF: Record<string, string> = {
 };
 const GUESS: [RegExp, string][] = [
   [/\bob\b.*\b(lüg|ehrlich|wahrheit|vorhat|vorhaben|meint|traue)|durchschau|\bmerk\w* .*\blüg/i, 'Motiv erkennen'],
-  [/\b(biete|schenke|verspreche|bezahle|besteche)\b/i, 'Überzeugen'],
+  [/\b(biete?|schenke?|versprech\w*|bezahl\w*|bestech\w*)\b/i, 'Überzeugen'],
   [/donnerwoge|\bblitz|beschwör|verwandl|verhex|hypnotis|teleport/i, 'Arkane Kunde'],
   [/\bSchlaf\b/, 'Arkane Kunde'],
   [/\b(gebe?|stell\w*|leg\w*|werfe?) mich\b.*\b(als|tot)\b|\btot ?stell|tue? so|verkleid|lüg|täusch|behaupt|verkauf|bluff/i, 'Täuschen'],
@@ -41,7 +41,8 @@ const GUESS: [RegExp, string][] = [
     'Überzeugen',
   ],
   [/droh|brüll|einschüchter|schrei|erschreck|beleidig/i, 'Einschüchtern'],
-  [/\b(er)?(hau|schlag|stech|stich|prügel|beiß|box|ohrfeig|kopfnuss|spalt)|erschlag|verhau|verprügel|köpfe\b/i, 'Angriff'],
+  [/\b(er)?(hau(?!s)|schlag|stech|stich|prügel|beiß|box|ohrfeig|kopfnuss|spalt)|erschlag|verhau|verprügel|köpfe\b/i, 'Angriff'],
+  [/befrei|\bh[ei]lfe?\b.*\baus\b|\brette?\b/i, 'Athletik'],
   [/klau|stehl|klemm|knack|bastel|steck|stopf|dreh|binde|knote/i, 'Fingerfertigkeit'],
   [/balancier|salto|rutsch|tanz|ausweich/i, 'Akrobatik'],
   [
@@ -135,7 +136,7 @@ const IRREGULAR: Record<string, string> = {
 const PREFIX = /^(ver|er|be|zer|ent|miss|über|unter|um)(?=[a-zäöüß]{4})/;
 /** Verbs that people also write without the last e, and that may stand right before a noun. */
 const VERB =
-  /^(mach|geh|nehm|werf|schlag|spring|pinkel|hau|sag|lauf|renn|zieh|stell|leg|schrei|ruf|sing|tanz|hol|steck|zeig|schieß|stech|trink|ess|halt|fang|lass|geb|stopf|pack|greif|schmeiß|kletter|tret|hüpf|red|erzähl|frag|küss|lach|brüll|tu|schau|guck|hör|kipp|gieß|zünd|schütt|bau|bastel|mal|schreib|lock|schubs|drück|dreh|wackel|wink|furz|fress|reiß|heb|trag|brat|setz|hoff|klau|kitzel|wart|versteck|behaupt|verkauf|bewerf|erklär|versuch|benutz|schwing|schleich|duck|stürz|stürm|kriech|roll|klopf|klemm|spuck|streichel|umarm|flüster|biet|schenk|verkleid|verbeug|fessel|bind|beiß|box|leck|schnapp|verbrenn|polier|klatsch|stampf|warn|streu|tausch|bestech|schaukel|krabbel|wickel|sammel|zauber|zerr|knall|tipp|tupf|kratz|pfeif|piks|schmier|sprüh|schmelz|schnitz|gröl|prügel)e?$/;
+  /^(mach|geh|nehm|werf|schlag|spring|pinkel|hau|sag|lauf|renn|zieh|stell|leg|schrei|ruf|sing|tanz|hol|steck|zeig|schieß|stech|trink|ess|halt|fang|lass|geb|stopf|pack|greif|schmeiß|kletter|tret|hüpf|red|erzähl|frag|küss|lach|brüll|tu|schau|guck|hör|kipp|gieß|zünd|schütt|bau|bastel|mal|schreib|lock|schubs|drück|dreh|wackel|wink|furz|fress|reiß|heb|trag|brat|setz|hoff|klau|kitzel|wart|versteck|behaupt|verkauf|bewerf|erklär|versuch|benutz|schwing|schleich|duck|stürz|stürm|kriech|roll|klopf|klemm|spuck|streichel|umarm|flüster|biet|schenk|verkleid|verbeug|fessel|bind|beiß|box|leck|schnapp|verbrenn|polier|klatsch|stampf|warn|streu|tausch|bestech|schaukel|krabbel|wickel|sammel|zauber|zerr|knall|tipp|tupf|kratz|pfeif|piks|schmier|sprüh|schmelz|schnitz|gröl|prügel|heil|helf|befrei|rett|segn|besteig|spreng|zerstör|würg|pust|pack|tröst|bezahl|verhandel|verhau|verprügel|untersuch|durchsuch|bet)e?$/;
 const NOT_A_VERB =
   /^(sie|wie|nie|eure|jene|gute|neue|rote|nahe|eine|keine|meine|seine|ihre|deine|unsere|die|alle|viele|diese|jede|beide|ohne|ganze|große|kleine|alte|heute|gerne|leise|bitte|danke|solche|welche|andere|schöne|laute)$/;
 const inflect = (w: string): string => {
@@ -159,9 +160,11 @@ export const kindOf = (skill: string): Kind =>
         ? 'free'
         : 'head';
 
+/** "Ich red mit ihm" -> "Ich rede mit ihm" */
+const full = (text: string) => text.replace(/^ich ([a-zäöüß]+)/i, (all, v) => (VERB.test(v) && !/e$/.test(v) ? all + 'e' : all));
 /** "Tilda und ich greifen an", "wir greifen an" -> "Ich greife an", to understand it. */
 export const solo = (text: string) =>
-  text.replace(/^(?:[^ ]+ und ich|ich und [^ ]+|wir)(?: beide| alle)? ([a-zäöüß]+?)e?n(?=[ .!?]|$)/i, 'Ich $1e');
+  full(text).replace(/^(?:[^ ]+ und ich|ich und [^ ]+|wir)(?: beide| alle)? ([a-zäöüß]+?)e?n(?=[ .!?]|$)/i, 'Ich $1e');
 /** Names the way they are written in the adventure, however fast somebody typed. */
 export const proper = (text: string, names: string[]) =>
   names
@@ -193,10 +196,18 @@ export function findWeapon(text: string, hero: Hero, tool: string): number | nul
 
 /** The first thing the scene already knows about this plan, or -1. */
 export function findKey(text: string, scene: Scene): number {
-  const t = text.toLowerCase();
-  const has = (part: string) => (part[0] === '^' ? t.split(/[^a-zäöüß0-9]+/).some((w) => w.startsWith(part.slice(1))) : t.includes(part));
-  const bare = t.trim().split(/\s+/).length <= 4 && !/^(ich|wir)\b/.test(t) && !guessSkill(text) && !isTrivial(text);
-  return (scene.keys ?? []).findIndex((k) => k.words.some((w) => w.toLowerCase().split(' ').every(has)) || (k.bare && bare));
+  const said = text.toLowerCase();
+  const t = said + ' \n ' + solo(text).toLowerCase();
+  const words = t.split(/[^a-zäöüß0-9]+/);
+  const has = (part: string) => {
+    if (part[0] !== '^') return t.includes(part.replaceAll('_', ' '));
+    const whole = part.endsWith('$');
+    const w = part.slice(1, whole ? -1 : undefined);
+    return words.some((x) => (whole ? x === w : x.startsWith(w)));
+  };
+  const all = (w: string) => w.toLowerCase().split(' ').every(has);
+  const bare = said.trim().split(/\s+/).length <= 4 && !/^(ich|wir)\b/.test(said) && !guessSkill(text) && !isTrivial(text);
+  return (scene.keys ?? []).findIndex((k) => (k.words.some(all) && !k.not?.some(all)) || (k.bare && bare));
 }
 
 const DATIVE: Record<string, string> = {
@@ -256,7 +267,9 @@ export function thirdPerson(plan: string, hero: Hero, names: string[]): string {
   if (names.some((n) => t.startsWith(n + ' '))) return t + '.';
   const m = t.match(/^ich ([a-zäöüß]+)(.*)$/i);
   // letters in an order that no German word has: a typo would be read aloud
-  if (!m || /kc|hcs|shc|hcn|cih|\bihc|([a-zäöüß])\1\1/i.test(t)) return '';
+  if (/kc|hcs|shc|hcn|cih|\bihc|([a-zäöüß])\1\1/i.test(t)) return '';
+  // "Feuerpfeil auf den Wolf", "wir klettern hoch"
+  if (!m) return /[„“"?]/.test(plan) ? '' : `{N} hat einen Plan: „${t[0]!.toUpperCase() + t.slice(1)}“.`;
   // more than one sentence, direct speech or "we": word for word is safer
   if (/[.!?:„“"]|(^| )(wir|uns|unser[a-z]*)( |$)/.test(m[2]!)) return '{N} hat einen Plan: „I' + t.slice(1) + '“.';
 
@@ -326,7 +339,7 @@ export const plain = (s: string) =>
 export const isTrivial = (text: string) =>
   text.length < 90 &&
   !/\b(schleich|heimlich|über|durch|obwohl|trotz)/i.test(text) &&
-  (/^(ich |wir )?(warten?|mach\w* (gar )?(nix|nichts)|(geh\w*|muss) (mal |kurz |schnell )*(aufs|auf das) klo|gucke? (nur )?zu|schaue? (nur )?zu|setze mich|stehe auf|bleibe|gehe|laufe|folge|nicke|lächle|mache nichts|tue nichts|sage nichts|passe)\b(?!.*\b(und|auf ihn|los)\b)/i.test(
+  (/^(ich |wir )?(warten?|mach\w* (gar )?(nix|nichts)|mach\w* ((erst ?mal|kurz|jetzt|eine?) )*pause|(geh\w*|muss) (mal |kurz |schnell )*(aufs|auf das) klo|gucke? (nur )?zu|schaue? (nur )?zu|setze mich|stehe auf|bleibe|gehe|laufe|folge|nicke|lächle|mache nichts|tue nichts|sage nichts|passe)\b(?!.*\b(und|auf ihn|los)\b)/i.test(
     text.trim(),
   ) ||
     /^(was|wie|wo|wer|welche[rs]?|wann|warum)\b/i.test(text.trim()));
@@ -337,11 +350,12 @@ export interface Heal {
   who: string;
   sure: boolean; // a potion or a spell works without a roll, bandages do not
   dice: { count: number; faces: number; plus: number };
+  talent?: string; // the spell that is meant
 }
 const POTION = { count: 2, faces: 4, plus: 2 };
 const BANDAGE = { count: 0, faces: 1, plus: 1 };
 /** How a plan heals: with a spell or talent of the sheet, with a potion, or only with bandages. */
-export function healDice(text: string, hero: Hero): Pick<Heal, 'sure' | 'dice'> | null {
+export function healDice(text: string, hero: Hero): Pick<Heal, 'sure' | 'dice' | 'talent'> | null {
   const t = text.toLowerCase();
   if (/trank|fläschchen|elixier|\bphiole/.test(t)) return { sure: true, dice: POTION };
   const heals = hero.talents.flatMap((x) => {
@@ -355,16 +369,17 @@ export function healDice(text: string, hero: Hero): Pick<Heal, 'sure' | 'dice'> 
       .slice(0, 2)
       .every((w) => t.includes(w.slice(0, 6))),
   );
-  if (named) return { sure: true, dice: named.dice };
-  if (!/\bheil(e|en|t|ung|zauber|end)|wunden? (heil|versorg|verbind)|verarzt|verband|verbinde.*wunde|erste hilfe|wiederbeleb/.test(t))
+  if (named) return { sure: true, dice: named.dice, talent: named.name };
+  if (!/\bheil(|e|en|t|ung|zauber|end)|wunden? (heil|versorg|verbind)|verarzt|verband|verbinde.*wunde|erste hilfe|wiederbeleb/.test(t))
     return null;
   // a talent like "second wind" only helps its owner, so it has to be named
   const spell = heals.find((h) => /heil|wunde/.test(h.name) && !/trank/.test(h.name));
-  return spell ? { sure: true, dice: spell.dice } : { sure: false, dice: BANDAGE };
+  return spell ? { sure: true, dice: spell.dice, talent: spell.name } : { sure: false, dice: BANDAGE };
 }
 /** The talent with uses that a plan takes: a potion, a spell of its own, or one of the big spells. */
 export function findSpend(text: string, hero: Hero, weapon: number | null, used: (talent: string) => number): string | null {
-  const t = text.toLowerCase();
+  const healing = healDice(text, hero)?.talent;
+  const t = text.toLowerCase() + (healing ? ' ' + healing : '');
   const counted = hero.talents.filter((x) => x.uses > 0);
   const stems = (s: string) => (s.toLowerCase().match(/[a-zäöüß]{4,}/g) ?? []).map((w) => w.slice(0, 5));
   if (/trank|fläschchen|elixier|\bphiole/.test(t)) return counted.find((x) => /trank|elixier/i.test(x.name))?.name ?? null;
@@ -380,7 +395,7 @@ export function findSpend(text: string, hero: Hero, weapon: number | null, used:
     (x) =>
       stems(x.name).every((w) => note.toLowerCase().includes(w)) ||
       (weapon == null &&
-        /zauber|wirk|^\S+!?$/.test(t) &&
+        (healing || /zauber|wirk|^\S+!?$/.test(t)) &&
         x.text.split(/, | und /).some((w) => w.length > 5 && t.includes(w.toLowerCase()))),
   );
   const all = [...named, ...paid];

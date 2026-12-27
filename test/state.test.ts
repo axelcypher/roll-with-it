@@ -281,3 +281,43 @@ test('what a plan uses up is counted and comes back with undo', () => {
   assert.equal(s.uses[who + '|Heiltrank'], 1);
   assert.equal(go(s, { type: 'undo', id: 'n1' }).uses[who + '|Heiltrank'], 0);
 });
+
+test('a shown result is not lost when somebody moves on without taking it over', () => {
+  const rolled = run(freshState(adv), { type: 'scene', scene: 1 }, act('Ich schlage zu'), { type: 'roll', id: 'a1', n: 20 });
+  const by = outcomeOf(adv, sceneOf(adv, rolled), rolled.action!)!.effect!.foes![0]!;
+  for (const op of [act('Ich warte', 'Tilda', 'a2'), { type: 'foeTurn', id: 'a2', at: 2 }, { type: 'scene', scene: 0 }] as ServerOp[]) {
+    const s = run(rolled, op);
+    assert.equal(s.foes[1]![by[0]], Math.max(0, rolled.foes[1]![by[0]]! + by[1]));
+    assert.equal(run(s, { type: 'undo' }).foes[1]![by[0]], rolled.foes[1]![by[0]]);
+  }
+});
+
+test('one problem can only be solved once, however it is said', () => {
+  const own = structuredClone(adv);
+  const i = own.scenes.findIndex((x) => x.counter);
+  const say = (one: string) => ({ lines: [one], question: 'Und nun?', see: 'x', hear: 'x', one, after: 'x' });
+  own.scenes[i]!.keys = [{ words: ['eis_weg'], win: { ...say('Es taut.'), effect: { counter: 1 } }, once: say('Es ist schon weg.') }];
+  assert.ok('adventure' in checkAdventure(own));
+  const go = (s: State, ...ops: ServerOp[]) => ops.reduce((x, op) => reduce(own, x, op), s);
+  const done = (id: string): ServerOp => ({ type: 'finish', id, apply: true, note: 'n' + id });
+  const once = go(freshState(own), { type: 'scene', scene: i }, act('Ich mache das Eis weg'), done('a1'));
+  assert.equal(once.counters[i], 1);
+  const again = go(once, act('Ich puste das Eis weg', 'Tilda', 'a2'));
+  assert.equal(outcomeOf(own, own.scenes[i]!, again.action!)!.one, 'Es ist schon weg.');
+  assert.equal(go(again, done('a2')).counters[i], 1);
+  const back = go(once, { type: 'undo' }, act('Ich mache das Eis weg', 'Tilda', 'a3'), done('a3'));
+  assert.equal(back.counters[i], 1);
+});
+
+test('after a fight nobody strikes back', () => {
+  const s = run(freshState(adv), { type: 'scene', scene: 1 });
+  const beaten = { ...s, foes: s.foes.map((x) => x.map(() => 0)) };
+  const a = run(beaten, act('Ich klettere auf den Baum'), { type: 'roll', id: 'a1', n: 1 });
+  assert.equal(outcomeOf(adv, sceneOf(adv, a), a.action!)!.effect, undefined);
+});
+
+test('an unknown placeholder is named when the adventure is loaded', () => {
+  const own = structuredClone(adv);
+  own.scenes[0]!.price = 'verliert {N} {seinen} Hut';
+  assert.match((checkAdventure(own) as { error: string }).error, /price: \{seinen\}/);
+});

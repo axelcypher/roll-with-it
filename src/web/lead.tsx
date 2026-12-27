@@ -69,7 +69,11 @@ function useClock(scene: Scene) {
 function markOf(s: State, name: string) {
   const own = s.waiting.filter((n) => n.who === name);
   if (!own.length) return undefined;
-  const text = own.some((n) => !n.mode && !n.dc) ? 'Achtung' : own.some((n) => n.mode === 2 || (n.dc ?? 0) > 0) ? 'Nachteil' : 'Vorteil';
+  const text = own.some((n) => !n.mode && !n.dc)
+    ? (own.find((n) => !n.mode && !n.dc)!.why.match(/^([^:]{3,14}):/)?.[1] ?? 'Achtung')
+    : own.some((n) => n.mode === 2 || (n.dc ?? 0) > 0)
+      ? 'Nachteil'
+      : 'Vorteil';
   return { text, why: own.map((n) => n.why).join(' ') };
 }
 
@@ -419,6 +423,8 @@ function AskView(p: { adv: Adventure; scene: Scene; a: Action; hp: number; adjus
 
 function TellView(p: {
   adv: Adventure;
+  heroes: Adventure['heroes'];
+  falls: string[];
   scene: Scene;
   a: Action;
   telling: Telling;
@@ -444,7 +450,7 @@ function TellView(p: {
               : 'Daneben'
             : RESULT[o.result]}
       </h1>
-      {telling === 'lesen' && <Lines lines={o.lines} read={read} setRead={setRead} />}
+      {telling === 'lesen' && <Lines lines={[...o.lines, ...p.falls]} read={read} setRead={setRead} />}
       {telling === 'worte' && (
         <dl class="cue">
           {[
@@ -485,7 +491,7 @@ function TellView(p: {
             id="heil"
             label="Für"
             value={a.heal}
-            options={adv.heroes.map((h) => [h.name, h.name] as [string, string])}
+            options={p.heroes.map((h) => [h.name, h.name] as [string, string])}
             pick={(heal) => adjust({ heal })}
           />
         )}
@@ -565,6 +571,7 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
   const outcome = phase === 'tell' ? outcomeOf(adv, scene, a!) : null;
   const phone = useMemo(() => waitingRoll(adv, s), [adv, s]);
   const ended = useMemo(() => sceneDone(adv, s), [adv, s]);
+  const art = (ended && !s.action && ended.art) || scene.art;
   const last = s.undos[0]?.scene === s.scene ? s.undos[0] : undefined;
   const foes = s.foes[s.scene] ?? [];
   const seen = s.seen[s.scene] && !again;
@@ -669,13 +676,23 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
     !!outcome &&
     (a.foeTurn ? outcome.result === 's' : outcome.result !== 's' && (!!a.heal || (a.skill === 'Angriff' && a.foe != null)));
   const drops = !!a && !!outcome?.effect?.self && (s.hp[a.who] ?? 0) + outcome.effect.self <= 0;
+  // whoever has no hit points left after this
+  const falls = (outcome?.effect?.foes ?? [])
+    .filter(([i, by]) => foes[i]! > 0 && foes[i]! + by <= 0)
+    .map(([i]) => scene.foes[i]!.name)
+    .slice(0, 6);
+  const fall = falls.length
+    ? [
+        `${new Intl.ListFormat('de').format(falls)} ${falls.length > 1 ? 'geben' : 'gibt'} auf und ${falls.length > 1 ? 'stehen' : 'steht'} nicht mehr auf.`,
+      ]
+    : [];
   const down = useMemo(() => heroDown(adv, s), [adv, s]);
   const counter = scene.counter;
   const done = s.counters[s.scene] ?? 0;
 
   return (
-    <div class={`rw a-${scene.art} s-${phase}${light ? ' light' : ''}${outcome ? ' r-' + outcome.result : ''}`} ref={root}>
-      <Stage art={scene.art} light={light} far={phase === 'ask' || phase === 'tell'} />
+    <div class={`rw a-${art} s-${phase}${light ? ' light' : ''}${outcome ? ' r-' + outcome.result : ''}`} ref={root}>
+      <Stage art={art} light={light} far={phase === 'ask' || phase === 'tell'} />
       <div class="dim" aria-hidden="true" />
       <header>
         <div class="logo">
@@ -887,7 +904,18 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
               edit={() => (setInput(a!.text), field.current?.focus())}
             />
           )}
-          {phase === 'tell' && <TellView adv={adv} scene={scene} a={a!} telling={telling} setTelling={setTelling} adjust={adjust} />}
+          {phase === 'tell' && (
+            <TellView
+              heroes={heroes}
+              falls={fall}
+              adv={adv}
+              scene={scene}
+              a={a!}
+              telling={telling}
+              setTelling={setTelling}
+              adjust={adjust}
+            />
+          )}
           {a?.spends && <Spend adv={adv} s={s} a={a} />}
           {a && <Helper a={a} at={s.ai} />}
         </section>

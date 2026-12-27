@@ -206,3 +206,31 @@ export const HEAL: { potion: Healed; spell: Healed; care: Healed; fail: string[]
     after: '',
   },
 };
+
+/** After a fight: nobody is left who could do something about it. */
+export const CALM: Outcomes = {
+  k: {
+    lines: ['Niemand hält {N} davon ab.'],
+    question: 'Und was machen die anderen?',
+    see: 'es gelingt in aller Ruhe',
+    hear: 'es ist ruhig geworden',
+    one: 'Es klappt, und niemand hält {N} auf.',
+    after: 'Es klappt.',
+  },
+  h: {
+    lines: ['Es dauert länger als gedacht, und danach ist etwas kaputt.'],
+    question: '{N}, was genau ist kaputtgegangen?',
+    see: 'es gelingt, aber etwas geht dabei kaputt',
+    hear: 'ein leises Knacks',
+    one: 'Es klappt, aber etwas geht dabei kaputt.',
+    after: 'Es klappt.',
+  },
+  s: {
+    lines: ['Zum Glück schaut kaum jemand zu.'],
+    question: 'Versucht es jemand anderes, oder geht ihr weiter?',
+    see: '{N} schaut sich um, ob es jemand gesehen hat',
+    hear: 'ein Räuspern',
+    one: 'Es klappt nicht, aber es passiert auch nichts Schlimmes.',
+    after: 'Keine Folge.',
+  },
+};

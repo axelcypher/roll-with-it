@@ -22,6 +22,6 @@ export interface PlayerView {
     hero: Hero;
     hp: number;
     uses: Record<string, number>;
-    ask: { id: string; skill: string; mode: Mode } | null;
+    ask: { id: string; skill: string; mode: Mode; weapon: string | null } | null;
   } | null;
 }

@@ -24,7 +24,8 @@ export class Auth {
   readonly setupCode: string;
   constructor(db: Db, setupCode = '') {
     this.db = db;
-    this.setupCode = clean(setupCode) || code(12);
+    this.setupCode = clean(setupCode) || db.get('setup') || code(12);
+    if (!setupCode) db.set('setup', this.setupCode);
     if (setupCode && this.setupCode.length < 8) throw new Error('SETUP_CODE needs at least 8 letters (A to Z) or digits');
     if (!db.get('join')) db.set('join', code(JOIN_LENGTH));
     db.dropOldTokens(Date.now() - 120 * 86_400_000);
@@ -84,24 +85,26 @@ export class Auth {
   }
 }
 
-/** One household counts as one address, also with IPv6, where a device can pick any of 2^64. */
-export const addressKey = (ip: string) => {
-  const v4 = /(\d+\.\d+\.\d+\.\d+)$/.exec(ip);
-  if (v4) return v4[1]!;
+const pad = (ip: string) => {
   const [head = '', tail] = ip.split('%')[0]!.split('::');
   const front = head ? head.split(':') : [];
   const back = tail ? tail.split(':') : [];
   const all = tail === undefined ? front : [...front, ...Array(Math.max(0, 8 - front.length - back.length)).fill('0'), ...back];
-  return all
-    .slice(0, 4)
-    .map((x) => parseInt(x, 16).toString(16))
-    .join(':');
+  return all.map((x) => parseInt(x, 16).toString(16));
+};
+/** The address, and with IPv6 also its network: a device can pick any of 2^64 addresses there. */
+export const addressKeys = (ip: string): [device: string, net: string] => {
+  const v4 = /(\d+\.\d+\.\d+\.\d+)$/.exec(ip)?.[1];
+  if (v4) return [v4, v4];
+  const all = pad(ip);
+  return [all.join(':'), all.slice(0, 4).join(':') + '/64'];
 };
 
 /**
- * Few wrong codes per address. The short code of the players also has a limit for everybody together; the game master
- * has none, so that nobody can lock them out from another device.
+ * Few wrong codes per device and more per network, so that one device can not use up the tries of all others at home.
+ * The short code of the players also has a limit for everybody together.
  */
+const NET = 12;
 export class Limiter {
   private fails = new Map<string, number[]>();
   private each: number;
@@ -116,15 +119,16 @@ export class Limiter {
     else this.fails.delete(key);
     return list;
   }
-  blocked(address: string) {
-    return this.recent(address).length >= this.each || this.recent('*').length >= this.all;
+  blocked([device, net]: [string, string]) {
+    return this.recent(device).length >= this.each || this.recent(net).length >= this.each * NET || this.recent('*').length >= this.all;
   }
   /** Counts a try and returns how to take it back. */
-  fail(address: string) {
+  fail(address: [string, string]) {
     const now = Date.now();
-    for (const key of [address, '*']) this.fails.set(key, [...this.recent(key), now]);
+    const keys = [...new Set([...address, '*'])];
+    for (const key of keys) this.fails.set(key, [...this.recent(key), now]);
     return () => {
-      for (const key of [address, '*']) {
+      for (const key of keys) {
         const list = this.recent(key);
         const i = list.indexOf(now);
         if (i >= 0) this.fails.set(key, list.toSpliced(i, 1));

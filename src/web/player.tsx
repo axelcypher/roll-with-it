@@ -93,7 +93,9 @@ function Sheet({ view, light, setLight, bye }: { view: PlayerView; light: boolea
     show({ title: 'W' + faces, n, text: `Eine ${n} von ${faces}` });
   };
   const big = () => {
-    if (ask?.skill === 'Angriff' && hero.weapons[0]) attack(hero.weapons[0]);
+    // with a belt or a table leg it is no weapon of the sheet
+    if (ask?.skill === 'Angriff')
+      attack(hero.weapons.find((w) => w.name === ask.weapon) ?? { name: 'Angriff', bonus: hero.attack, dice: [1, 4], plus: 0 });
     else if (ask) check(ask.skill);
     else {
       const { n } = d20(false);

@@ -8,6 +8,7 @@ import { ApiError, api, live, uid } from './common.ts';
 interface Pending {
   key: string;
   op: Op;
+  for?: number; // the adventure it was meant for
   rev?: number; // the server has applied it in this revision
 }
 
@@ -94,7 +95,7 @@ export class Store {
   }
 
   do(op: Op) {
-    this.pending.push({ key: uid(), op });
+    this.pending.push({ key: uid(), op, for: this.adventureRev });
     this.keep();
     this.tell();
     this.send();
@@ -109,7 +110,7 @@ export class Store {
         const p = this.pending.find((x) => x.rev == null);
         if (!p) return;
         try {
-          p.rev = (await api<{ rev: number }>('/api/lead/op', { key: p.key, op: p.op })).rev;
+          p.rev = (await api<{ rev: number }>('/api/lead/op', { key: p.key, op: p.op, for: p.for })).rev;
           this.pending = this.pending.filter((x) => x.rev == null || x.rev > (this.view?.rev ?? 0));
           this.keep();
         } catch (e) {

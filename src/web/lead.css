@@ -1984,7 +1984,7 @@ body {
 }
 
 /* a laptop screen with browser bars is low: closer together, and the input stays in reach */
-@media (max-height: 860px) {
+@media (max-height: 940px) {
   @container (min-width: 820.1px) {
     main {
       min-height: 0;
@@ -2169,7 +2169,7 @@ body {
 .s-open dl dd {
   white-space: nowrap;
 }
-@media (min-height: 861px) and (max-height: 1100px) {
+@media (min-height: 941px) and (max-height: 1100px) {
   @container (min-width: 820.1px) {
     .lab.zwei {
       padding-top: 14px;
@@ -2179,7 +2179,7 @@ body {
     }
   }
 }
-@media (max-height: 860px) {
+@media (max-height: 940px) {
   @container (min-width: 820.1px) {
     .s-open dl div {
       grid-template-columns: auto auto;
@@ -2226,5 +2226,23 @@ body {
       color-mix(in srgb, var(--bg) 86%, transparent) 420px,
       var(--bg) 860px
     );
+  }
+}
+
+/* hit points and input stay in reach, whatever the text above needs */
+@container (min-width: 820.1px) {
+  footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 4;
+    background: linear-gradient(0deg, var(--bg) 82%, transparent);
+  }
+}
+@media (max-width: 1100px) and (min-width: 900px) and (max-height: 860px) {
+  .s-ask .tat {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
