@@ -194,16 +194,12 @@ export function TablePanel(p: { adv: Adventure; s: State; view: LeadView; store:
       <input ref={file} type="file" accept=".json,application/json" hidden onChange={(e) => read(e.currentTarget.files?.[0])} />
       {sure === 'load' ? (
         <p class="sicher">
-          „{loaded?.title}“ laden? {view.practice ? 'Im Chatroom läuft noch eine Übung, sie endet damit. ' : ''}Der Abend beginnt dann
-          von vorn.
+          „{loaded?.title}“ laden? {view.practice ? 'Im Chatroom läuft noch eine Übung, sie endet damit. ' : ''}Der Abend beginnt dann von
+          vorn.
           <button
             class="mini"
             onClick={() =>
-              attempt(
-                () => api('/api/lead/adventure' + (view.practice ? '?uebung=ende' : ''), loaded),
-                'Das Abenteuer ist geladen.',
-                true,
-              )
+              attempt(() => api('/api/lead/adventure' + (view.practice ? '?uebung=ende' : ''), loaded), 'Das Abenteuer ist geladen.', true)
             }
           >
             {view.practice ? 'Übung beenden und laden' : 'Ja, laden'}

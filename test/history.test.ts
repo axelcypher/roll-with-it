@@ -113,7 +113,7 @@ test('two games in quick turns never share a word', async (t) => {
 test('a very long evening stays within its size, the newest in full', () => {
   const action = (i: number): Entry => ({
     ...{ kind: 'action', ref: 'r' + i, who: 'Tilda', foeTurn: false, text: `Ich tue Ding ${i} ` + 'und noch etwas '.repeat(10) },
-    ...{ skill: 'Athletik', target: 12, mode: 0, die: 12, result: 'k', applied: true, solved: false, fell: [], after: '' },
+    ...{ skill: 'Athletik', target: 12, mode: 0, die: 12, result: 'k', applied: true, solved: false, fell: [], rose: [], after: '' },
     ...{ read: ['Ein langer Satz. '.repeat(20)], one: 'Es klappt mit einem Knall. '.repeat(5) },
   });
   const scene: Entry = { kind: 'scene', ref: '0', name: 'Anfang', read: ['Es war einmal. '.repeat(40)] };
@@ -166,4 +166,53 @@ test('an outcome on the screen is kept when the evening ends with it', (t) => {
     assert.match(JSON.stringify(db.history(old)), /Ofen/);
     assert.equal(table.memory(1000), null);
   }
+});
+
+test('corrections by hand and undo leave no false falls and wins', (t) => {
+  const { table, play, memory } = evening(t);
+  table.apply({ type: 'scene', scene: 1 });
+  play('Ich hüpfe', 15);
+  const { foes } = table.adventure.scenes[1]!;
+  foes[1]!.name = foes[0]!.name;
+  table.apply({ type: 'foeHp', scene: 1, foe: 0, by: -99 });
+  table.apply({ type: 'foeHp', scene: 1, foe: 1, by: -99 });
+  assert.equal(memory().filter((x) => /Nummer \d\) geht zu Boden/.test(x)).length, 2);
+  for (let i = 2; i < foes.length; i++) table.apply({ type: 'foeHp', scene: 1, foe: i, by: -99 });
+  assert.ok(memory().includes('Die Szene ist geschafft.'));
+  for (const foe of foes.keys()) table.apply({ type: 'foeHp', scene: 1, foe, by: 5 });
+  assert.ok(!memory().includes('Die Szene ist geschafft.'));
+  assert.ok(memory().some((x) => /Nummer 1\) ist wieder auf den Beinen/.test(x)));
+
+  // down by hand, up again only because the blow before is taken back
+  table.apply({ type: 'hp', who: 'Finn', by: -3 });
+  table.apply({ type: 'foeTurn', id: 'foe-1', at: Date.now() });
+  table.apply({ type: 'who', id: 'foe-1', who: 'Finn' });
+  table.apply({ type: 'roll', id: 'foe-1', n: 20 });
+  table.apply({ type: 'finish', id: 'foe-1', apply: true, note: 'note-1' });
+  table.apply({ type: 'hp', who: 'Finn', by: -99 });
+  table.apply({ type: 'undo' });
+  assert.ok(table.state.hp.Finn! > 0);
+  assert.match(memory().at(-1)!, /Finn ist wieder auf den Beinen/);
+});
+
+test('an evening that an older version changed starts with an empty history', (t) => {
+  const old = (change: (db: Db, table: Table) => void) => {
+    const { db, table, play } = evening(t);
+    table.apply({ type: 'reset' });
+    play('Ich vergrabe den Schatz', 15);
+    play('Ich hüpfe', 15);
+    assert.ok(new Table(db).memory(9000), 'a restart alone changes nothing');
+    change(db, table);
+    return new Table(db).memory(9000);
+  };
+  // loading another adventure, or beginning and ending a rehearsal
+  assert.equal(
+    old((db) => db.set('adventure_rev', String(Date.now() + 5000))),
+    null,
+  );
+  assert.equal(
+    old((db, table) => db.set('state', JSON.stringify({ ...table.state, turn: 0 }))),
+    null,
+    'from the beginning',
+  );
 });

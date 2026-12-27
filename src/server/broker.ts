@@ -223,6 +223,10 @@ export class Broker {
     }
   }
 
+  /** After a restart, once it is known whether this is a rehearsal. */
+  refresh() {
+    if (this.open) this.open.data.verlauf = this.memory(MEMORY) ?? undefined;
+  }
   /** What happened so far on this evening or in this rehearsal. */
   memory(max: number): Memory | null {
     const memory = this.table.memory(max);

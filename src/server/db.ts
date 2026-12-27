@@ -86,6 +86,10 @@ export class Db {
     const rows = this.db.prepare(`SELECT json FROM history WHERE run = ? AND gone = 0 AND ${kinds} ORDER BY id`).all(run);
     return (rows as { json: string }[]).map((r) => JSON.parse(r.json));
   }
+  /** How many outcomes were ever written down, also those that were taken back. */
+  actions(run: string) {
+    return (this.db.prepare("SELECT count(*) AS n FROM history WHERE run = ? AND kind = 'action'").get(run) as { n: number }).n;
+  }
   hasHistory(run: string) {
     return !!this.db.prepare("SELECT 1 FROM history WHERE run = ? AND kind <> 'chat' LIMIT 1").get(run);
   }

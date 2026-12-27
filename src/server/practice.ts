@@ -706,6 +706,8 @@ export class Practice {
     let to: number;
     if (open.length > RECENT && (open.length > VERBATIM.messages || size > VERBATIM.chars)) {
       const part = open.slice(0, Math.min(CHAPTER, open.length - RECENT));
+      // long texts at the end would make a chapter out of every single message
+      if (part.length < RECENT && part.reduce((n, m) => n + m.text.length, 0) < VERBATIM.chars / 2) return;
       text = part.map(line).join('\n');
       to = part.at(-1)!.id;
     } else if (chapters.length > 1 && chapters.reduce((n, c) => n + c.text.length, 0) > BOOK) {

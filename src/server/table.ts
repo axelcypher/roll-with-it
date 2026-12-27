@@ -5,7 +5,7 @@ import { freshState, reduce } from '../shared/state.ts';
 import type { Adventure, ServerOp, State } from '../shared/types.ts';
 import { sha } from './auth.ts';
 import type { Db } from './db.ts';
-import { type Memory, logOf, remember, withOpen } from './history.ts';
+import { type Memory, logOf, remember, settled, withOpen } from './history.ts';
 
 const STEPS_KEPT = 200;
 const DEMO = new URL('./demo.json', import.meta.url);
@@ -32,10 +32,14 @@ export class Table {
     const checked = checkAdventure(JSON.parse(saved ?? readFileSync(DEMO, 'utf8')));
     if ('error' in checked) throw new Error('Das gespeicherte Abenteuer ist nicht lesbar: ' + checked.error);
     this.adventure = checked.adventure;
-    this.begun = Number(db.get('evening') ?? 0) || this.adventureRev;
     const state = db.get('state');
     this.done = new Map(JSON.parse(db.get('steps') ?? '[]'));
     this.state = state ? { ...freshState(this.adventure), ...JSON.parse(state) } : freshState(this.adventure);
+    // an older version may have changed the evening in between without writing it down: then nothing from before counts
+    const known = Number(db.get('evening_of') ?? 0) === this.adventureRev;
+    this.begun = (known && Number(db.get('evening') ?? 0)) || this.adventureRev;
+    if (db.actions(this.evening) > this.state.turn) this.begun = this.rev;
+    db.setAll({ evening: String(this.begun), evening_of: String(this.adventureRev) });
   }
 
   /**
@@ -93,7 +97,7 @@ export class Table {
 
   /** What happened on this evening so far, for a helper. Contains secrets of the game master. */
   memory(max: number): Memory | null {
-    return remember(withOpen(this.db.history(this.evening), this.adventure, this.state), max);
+    return remember(withOpen(settled(this.db.history(this.evening), this.adventure, this.state), this.adventure, this.state), max);
   }
 
   /**
@@ -106,6 +110,7 @@ export class Table {
       rev: String(rev),
       adventure_rev: String(rev),
       evening: String(begun),
+      evening_of: String(rev),
       adventure: JSON.stringify(adventure),
       state: JSON.stringify(state),
       ...more,
