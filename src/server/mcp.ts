@@ -110,7 +110,7 @@ const LAPTOP = `Führe befehl unverändert im Terminal dieses Rechners aus, in P
 Der Befehl kehrt nach höchstens zwei Minuten von selbst zurück, das Zeitlimit also auf mindestens 150 Sekunden setzen. Der Helfer läuft danach weiter, auch wenn diese Sitzung endet.
 In einer Sandbox (zum Beispiel bei Codex) den Befehl mit Freigabe außerhalb der Sandbox ausführen: Er braucht Netz und startet Claude Code und Codex.
 Der Code gilt nur einmal. Ist er abgelaufen, dieses Werkzeug noch einmal aufrufen.
-Wechselt die Spielleitung den Rechner, auf dem neuen dasselbe tun und auf dem alten beenden ausführen (in PowerShell oder einer Unix-Shell).
+Wechselt die Spielleitung den Rechner, auf dem neuen dasselbe tun und auf dem alten beenden ausführen.
 Sag der Spielleitung danach in einem Satz, was die Ausgabe meldet, und gib den Code nicht wieder.`;
 
 /** With the switch at the table off, a helper neither reads nor changes anything. */

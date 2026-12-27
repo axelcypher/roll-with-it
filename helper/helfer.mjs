@@ -14,9 +14,22 @@
  * run up a bill there. Neither program gets tools, files or settings of this computer. No packages needed, Node 18+.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  accessSync,
+  appendFileSync,
+  chmodSync,
+  constants,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir, hostname, tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 
@@ -48,7 +61,8 @@ if (env.CODEX_SANDBOX_NETWORK_DISABLED === '1' && !probe) {
 // Claude Code need not be on the PATH (the desktop app brings its own), but it tells its children where it is
 env.RWI_CLAUDE ??= env.CLAUDE_CODE_EXECPATH ?? '';
 for (const key of Object.keys(env))
-  if (/^(CLAUDECODE|CLAUDE_CODE_(?!OAUTH_TOKEN$)\w+|CLAUDE_(EFFORT|PID)|CODEX_(?!HOME$)\w+)$/.test(key)) delete env[key];
+  if (/^(CLAUDECODE|CLAUDE_CODE_(?!(?:OAUTH_TOKEN|GIT_BASH_PATH)$)\w+|CLAUDE_(EFFORT|PID)|CODEX_(?!HOME$)\w+)$/.test(key)) delete env[key];
+const STARTED = Date.now();
 const WINDOWS = process.platform === 'win32';
 const dir = mkdtempSync(join(tmpdir(), 'roll-with-it-'));
 const store = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'roll-with-it');
@@ -65,16 +79,20 @@ const powershell = (script, more = {}) =>
   spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], {
     encoding: 'utf8',
     windowsHide: true,
+    timeout: 20_000,
     env: { ...env, ...more },
   }).stdout?.trim() ?? '';
 /** When and as what a process was started; after a restart its number can belong to something else. */
 const about = (pid) =>
   WINDOWS
     ? powershell(
-        `Get-CimInstance Win32_Process -Filter 'ProcessId=${Number(pid)}' | ForEach-Object { "$($_.CreationDate.Ticks) $($_.CommandLine)" }`,
+        // no command line: Windows hides it from others when a program runs as administrator
+        `Get-CimInstance Win32_Process -Filter 'ProcessId=${Number(pid)}' | ForEach-Object { "$($_.CreationDate.ToUniversalTime().Ticks) $($_.Name)" }`,
       )
-    : (spawnSync('ps', ['-p', String(pid), '-o', 'lstart=,args='], { encoding: 'utf8', env: { ...env, LC_ALL: 'C' } }).stdout?.trim() ??
-      '');
+    : (spawnSync('ps', ['-p', String(pid), '-o', 'lstart=,args='], {
+        encoding: 'utf8',
+        env: { ...env, LC_ALL: 'C', TZ: 'UTC' },
+      }).stdout?.trim() ?? '');
 const written = () => {
   try {
     const [pid, what, folder] = readFileSync(pidFile, 'utf8').split('\n');
@@ -88,38 +106,67 @@ function runningPid() {
   const { pid, what } = written();
   return what && about(pid) === what ? pid : 0;
 }
-/** Ends it with everything that it started. */
-function end(pid) {
-  if (!WINDOWS) return process.kill(pid);
-  // there it can not tidy up by itself
-  const { folder } = written();
-  spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true });
-  rmSync(pidFile, { force: true });
-  if (folder?.startsWith(join(tmpdir(), 'roll-with-it-')))
+/** Ends a process with everything that it started; on Windows a plain kill leaves the rest running. */
+const kill = (pid) => {
+  if (WINDOWS) return spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 20_000 });
+  try {
+    process.kill(pid);
+  } catch {
+    // it has just ended by itself
+  }
+};
+const tidy = (folder) => {
+  try {
     rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  } catch {
+    // something still sits in it; it is empty and in the folder for temporary files
+  }
+};
+/** Ends the helper; false if it is still there, for example because an administrator started it. */
+function end(pid) {
+  const { what, folder } = written();
+  kill(pid);
+  if (!WINDOWS) return true;
+  if (about(pid) === what) return false;
+  // there it can not tidy up by itself
+  rmSync(pidFile, { force: true });
+  if (folder?.startsWith(join(tmpdir(), 'roll-with-it-'))) tidy(folder);
+  return true;
 }
+const STUCK = 'Der Helfer ließ sich nicht beenden. Wurde er als Administrator gestartet, dann bitte auch so beenden.';
 let table = null; // where the helper belongs to
 const children = new Set();
 const say = (text) => console.log(`${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}  ${text}`);
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 const quit = (n = 0) => {
-  for (const c of children) c.kill();
+  for (const c of children) if (c.pid) kill(c.pid);
   if (written().pid === process.pid) rmSync(pidFile, { force: true });
-  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  tidy(dir);
   process.exit(n);
 };
 process.on('SIGINT', () => quit());
 process.on('SIGTERM', () => quit());
 
+const runs = (path) => {
+  try {
+    accessSync(path, constants.X_OK);
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+};
 const PACKAGES = { claude: '@anthropic-ai/claude-code', codex: '@openai/codex' };
 /** On Windows npm installs a .cmd, which can not be started without a shell; what stands behind it can. */
 function program(command) {
   const name = WINDOWS ? command + '.exe' : command;
-  const paths = (env.PATH ?? env.Path ?? '').split(delimiter).filter(Boolean);
+  const paths = (env.PATH ?? env.Path ?? '')
+    .split(delimiter)
+    .filter(Boolean)
+    .map((p) => resolve(p));
   if (WINDOWS && env.APPDATA) paths.push(join(env.APPDATA, 'npm'));
   paths.push(join(homedir(), '.local', 'bin'));
   for (const p of paths) {
-    if (existsSync(join(p, name))) return [join(p, name)];
+    if (runs(join(p, name))) return [join(p, name)];
     if (!WINDOWS || !existsSync(join(p, command + '.cmd'))) continue;
     try {
       const folder = join(p, 'node_modules', PACKAGES[command]);
@@ -192,7 +239,7 @@ class Claude {
   stop() {
     const child = this.child;
     this.child = null;
-    child?.kill();
+    if (child?.pid && children.has(child)) kill(child.pid);
   }
   async ask(question) {
     await (claudeChecked ??= checkClaude());
@@ -228,7 +275,7 @@ async function signIn(command, params, name) {
   let text = '';
   for (const out of [child.stdout, child.stderr]) out.on('data', (d) => (text = (text + d).slice(-4000)));
   await new Promise((done, fail) => {
-    const timer = setTimeout(() => (child.kill(), fail(new Error(name + ' sagt nicht, ob es angemeldet ist'))), 15_000);
+    const timer = setTimeout(() => (kill(child.pid), fail(new Error(name + ' sagt nicht, ob es angemeldet ist'))), 15_000);
     child.on('error', (e) => (clearTimeout(timer), fail(e.code === 'ENOENT' ? new Unusable(name + ' ist nicht installiert') : e)));
     child.on('close', () => (clearTimeout(timer), done()));
   });
@@ -279,7 +326,7 @@ async function codex(system, question) {
   child.stdin.end(`${system}\n\nBenutze keine Werkzeuge und lies keine Dateien.\n\n${question}`);
   return new Promise((done, fail) => {
     let trouble = '';
-    const timer = setTimeout(() => (child.kill(), fail(new Error('keine Antwort in 45 Sekunden'))), ANSWER_MS);
+    const timer = setTimeout(() => (kill(child.pid), fail(new Error('keine Antwort in 45 Sekunden'))), ANSWER_MS);
     child.stderr.on('data', (d) => (trouble = (trouble + d).slice(-500)));
     child.on('error', (e) => (clearTimeout(timer), fail(new Error(e.code === 'ENOENT' ? 'Codex ist nicht installiert' : e.message))));
     child.on('close', (n) => {
@@ -379,7 +426,10 @@ if (probe) {
 // --- the table ---
 if (stop) {
   const pid = runningPid();
-  if (pid) end(pid);
+  if (pid && !end(pid)) {
+    console.error(STUCK);
+    quit(1);
+  }
   say(pid ? 'Der Helfer ist beendet.' : 'Es läuft kein Helfer.');
   quit();
 }
@@ -436,7 +486,7 @@ if (address && code) {
         table = before;
         throw e;
       }
-      if (pid) end(pid); // it belongs to another table, or is no longer let in
+      if (pid && !end(pid)) throw new Unusable(STUCK); // it belongs to another table, or is no longer let in
       mkdirSync(store, { recursive: true, mode: 0o700 });
       writeFileSync(file, JSON.stringify(table), { mode: 0o600 });
       chmodSync(file, 0o600);
@@ -448,6 +498,10 @@ if (address && code) {
 } else if (runningPid()) {
   say('Der Helfer läuft schon.');
   quit();
+}
+if (table?.token && env.RWI_CLAUDE && table.claude !== env.RWI_CLAUDE) {
+  table.claude = env.RWI_CLAUDE; // after an update the program lies somewhere else
+  writeFileSync(file, JSON.stringify(table), { mode: 0o600 });
 }
 if (!table?.token) {
   console.error(
@@ -502,7 +556,7 @@ $how = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ 
     child.on('error', () => (over = 1));
     child.unref();
   }
-  const until = Date.now() + 110_000;
+  const until = Math.max(Date.now() + 15_000, STARTED + 100_000);
   const text = () => readFileSync(logFile, 'utf8').trim();
   while (over === null && Date.now() < until && !/ist bereit|antwortet kein Programm/.test(text())) await wait(300);
   console.log(text());
@@ -512,8 +566,10 @@ $how = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ 
   quit();
 }
 try {
-  if (!runningPid()) rmSync(pidFile, { force: true });
-  writeFileSync(pidFile, [process.pid, about(process.pid), dir].join('\n'), { mode: 0o600, flag: 'wx' });
+  const me = [process.pid, about(process.pid), dir].join('\n');
+  const { what } = written();
+  if (!runningPid() && written().what === what) rmSync(pidFile, { force: true });
+  writeFileSync(pidFile, me, { mode: 0o600, flag: 'wx' });
 } catch (e) {
   if (e.code !== 'EEXIST') throw e;
   say('Der Helfer läuft schon.'); // two were started at the same moment

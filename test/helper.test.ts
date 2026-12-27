@@ -142,7 +142,7 @@ test('one call gives a command that connects this computer and goes on in the ba
   const sandbox = await sh((await connect()).befehl!, { CODEX_SANDBOX_NETWORK_DISABLED: '1' });
   assert.equal(sandbox.code, 1);
   assert.match(sandbox.text, /Sandbox/);
-  const old = await sh(`node "$HOME/.local/share/roll-with-it/helfer.mjs" --start ${url} FALSCH22`);
+  const old = await sh(STOP_COMMAND.replace("'--stopp'", `'--start','${url}','FALSCH22'`));
   assert.equal(old.code, 0, 'the stored sign-in is enough, whatever the code is');
   await stop();
 
