@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { Broker, type Request } from '../src/server/broker.ts';
 import { Db } from '../src/server/db.ts';
-import { type Entry, type Memory, latest, remember } from '../src/server/history.ts';
+import { type Entry, type Memory, latest, remember, settled } from '../src/server/history.ts';
 import { Practice } from '../src/server/practice.ts';
 import { Table } from '../src/server/table.ts';
+import type { Undo } from '../src/shared/types.ts';
 
 function evening(t: TestContext, id = '') {
   const db = new Db(':memory:');
@@ -183,6 +184,31 @@ test('corrections by hand and undo leave no false falls and wins', (t) => {
   assert.ok(!memory().includes('Die Szene ist geschafft.'));
   assert.ok(memory().some((x) => /Nummer 1\) ist wieder auf den Beinen/.test(x)));
 
+  table.apply({ type: 'foeHp', scene: 40, foe: 0, by: 5 }); // no such scene: nothing happens
+
+  // the healing before is taken back, and the hand had taken as much away in between
+  table.apply({ type: 'hp', who: 'Finn', by: 5 - table.state.hp.Finn! });
+  const undo: Undo = {
+    id: 'note-0',
+    scene: 1,
+    hp: [['Finn', 5]],
+    foes: [],
+    counter: 0,
+    spent: null,
+    note: null,
+    waiting: [],
+    solved: false,
+    prey: null,
+    did: [],
+    text: '',
+    plan: null,
+  };
+  table.state = { ...table.state, undos: [undo, ...table.state.undos] };
+  table.apply({ type: 'undo' });
+  assert.equal(table.state.hp.Finn, 0);
+  assert.ok(memory().includes('Finn geht zu Boden.'));
+  table.apply({ type: 'hp', who: 'Finn', by: 5 });
+
   // down by hand, up again only because the blow before is taken back
   table.apply({ type: 'foeTurn', id: 'foe-1', at: Date.now() });
   table.apply({ type: 'who', id: 'foe-1', who: 'Tilda' });
@@ -207,4 +233,41 @@ test('an evening that an older version changed starts with an empty history', (t
   assert.notEqual(later.evening, table.evening);
   assert.equal(later.memory(9000), null);
   assert.equal(new Table(db).evening, later.evening);
+});
+
+test('a scene that an outcome has won is not won any more after a correction', (t) => {
+  const { table, memory } = evening(t);
+  const scene = table.adventure.scenes.findIndex((x) => x.counter);
+  const max = table.adventure.scenes[scene]!.counter!.max;
+  table.apply({ type: 'scene', scene });
+  table.apply({ type: 'counter', to: max });
+  table.apply({ type: 'counter', to: 0 });
+  assert.ok(!memory().some((x) => /geschafft/.test(x)));
+  table.apply({ type: 'counter', to: max });
+  assert.equal(memory().filter((x) => /geschafft/.test(x)).length, 1);
+
+  const { adventure, state } = table;
+  const action = {
+    kind: 'action',
+    ref: 'a',
+    who: 'Finn',
+    text: 'x',
+    skill: 'x',
+    die: 9,
+    result: 'k',
+    applied: true,
+    read: [],
+    one: '',
+    after: '',
+  };
+  const entries = [
+    { kind: 'scene', ref: String(scene), name: 'x', read: [] },
+    { ...action, fell: [], rose: [], solved: true },
+  ] as unknown as Entry[];
+  const solved = (counter: number) =>
+    settled(entries, adventure, { ...state, counters: state.counters.map((c, i) => (i === scene ? counter : c)) }).some(
+      (e) => e.kind === 'action' && e.solved,
+    );
+  assert.ok(solved(max));
+  assert.ok(!solved(0));
 });

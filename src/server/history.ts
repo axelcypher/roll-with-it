@@ -46,7 +46,7 @@ const sceneEntry = (adv: Adventure, s: State): Entry => {
 };
 /** Everybody who is down, by name; foes that share a name get a number. */
 const downOf = (adv: Adventure, s: State, scene: number) => {
-  const names = adv.scenes[scene]!.foes.map((f) => f.name);
+  const names = (adv.scenes[scene]?.foes ?? []).map((f) => f.name);
   const label = (name: string, i: number) => (names.indexOf(name) === names.lastIndexOf(name) ? name : `${name} (Nummer ${i + 1})`);
   return [
     ...adv.heroes.filter((h) => (s.hp[h.name] ?? h.hp) <= 0).map((h) => h.name),
@@ -123,7 +123,7 @@ export function logOf(adv: Adventure, s: State, next: State, op: ServerOp, first
         for (const who of without(is, was)) add.push({ kind: 'fall', ref: '', who, up: false });
         for (const who of without(was, is)) add.push({ kind: 'fall', ref: '', who, up: true });
       }
-      if (op.type === 'foeHp' || op.type === 'counter') {
+      if (next !== s && (op.type === 'foeHp' || op.type === 'counter')) {
         const scene = op.type === 'foeHp' ? op.scene : s.scene;
         if (!sceneDone(adv, { ...s, scene }) && sceneDone(adv, { ...next, scene })) add.push({ kind: 'win', ref: String(scene) });
       }
@@ -226,7 +226,15 @@ export function latest(m: Memory, max: number): Memory {
 
 /** Corrections by hand and with "undo" cross each other: in the end the table is right, not what was written down. */
 export function settled(entries: Entry[], adv: Adventure, s: State): Entry[] {
-  const told = entries.filter((e) => e.kind !== 'win' || (adv.scenes[+e.ref] && sceneDone(adv, { ...s, scene: +e.ref })));
+  const won = new Set<number>();
+  // a win counts once, and only where the scene still is done
+  const wins = (scene: number) => !won.has(scene) && !!adv.scenes[scene] && sceneDone(adv, { ...s, scene }) && !!won.add(scene);
+  let scene = 0;
+  const told = entries.flatMap((e): Entry[] => {
+    if (e.kind === 'scene') scene = +e.ref;
+    if (e.kind === 'win') return wins(+e.ref) ? [e] : [];
+    return e.kind === 'action' && e.solved && !wins(scene) ? [{ ...e, solved: false }] : [e];
+  });
   const down = new Set<string>();
   for (const e of told) {
     if (e.kind === 'fall') down[e.up ? 'delete' : 'add'](e.who);
@@ -235,7 +243,8 @@ export function settled(entries: Entry[], adv: Adventure, s: State): Entry[] {
     for (const x of e.rose) down.delete(x);
   }
   const really = adv.scenes.flatMap((_, i) => downOf(adv, s, i));
-  return [...told, ...without([...down], really).map((who): Entry => ({ kind: 'fall', ref: '', who, up: true }))];
+  const late = (who: string[], up: boolean) => who.map((x): Entry => ({ kind: 'fall', ref: '', who: x, up }));
+  return [...told, ...late(without([...down], really), true), ...late(without(downOf(adv, s, s.scene), [...down]), false)];
 }
 /** The outcome that is on the screen right now belongs to it as well. */
 export function withOpen(entries: Entry[], adv: Adventure, s: State): Entry[] {
