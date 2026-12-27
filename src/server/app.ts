@@ -98,7 +98,7 @@ export function createApp(db: Db, cfg: Config) {
   );
   const ears = new Ears(cfg.modelDir, cfg.threads, () => table.touch());
   // counted apart: a player who mistypes the join code must not lock out the game master in the same network
-  const wrong = { lead: new Limiter(), setup: new Limiter(), join: new Limiter(8, 600), pair: new Limiter(), oidc: new Limiter(20) };
+  const wrong = { lead: new Limiter(), setup: new Limiter(), join: new Limiter(8, 600), pair: new Limiter(), oidc: new Limiter(40) };
   const pace = new Map<string, { from: number; count: number }>();
   const streams = new Map<ServerResponse, { role: 'lead' | 'player'; hash: string; send: () => void; end: () => void }>();
 

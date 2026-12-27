@@ -188,7 +188,7 @@ test('a table with a code goes to an account only together with this code', asyn
 
 test('many tries do not reach the provider', async (t) => {
   const { state, get } = await start(t, ['*']);
-  for (let i = 0; i < 40; i++) await get('/api/lead/oidc/callback?code=x&state=a', 'rwi_oidc=a.b.c');
-  assert.ok(state.tokens <= 20);
+  for (let i = 0; i < 60; i++) await get('/api/lead/oidc/callback?code=x&state=a', 'rwi_oidc=a.b.c');
+  assert.ok(state.tokens <= 40);
   assert.equal((await get('/api/lead/oidc')).status, 429);
 });
