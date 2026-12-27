@@ -18,7 +18,7 @@ export const JOIN_LENGTH = 6;
 export const PAIR_MS = 10 * 60_000;
 
 export class Auth {
-  private pairings: { code: string; until: number }[] = [];
+  private pairings: { by: string; code: string; until: number }[] = [];
   private db: Db;
   /** Whoever knows this code may set the code of the game master: once at the start, or again when it is forgotten. */
   readonly setupCode: string;
@@ -62,9 +62,11 @@ export class Auth {
     this.db.dropRole('player');
   }
 
-  startPairing() {
-    // the codes from before stay valid: one may be on the page while a program fetches another one
-    this.pairings = [...this.pairings.filter((p) => p.until > Date.now()).slice(-4), { code: code(8), until: Date.now() + PAIR_MS }];
+  /** The codes from before stay valid: one may be on the page while a program fetches others. */
+  startPairing(by: 'page' | 'program' = 'page') {
+    const open = this.pairings.filter((p) => p.until > Date.now());
+    const old = open.filter((p) => p.by === by).slice(0, -4);
+    this.pairings = [...open.filter((p) => !old.includes(p)), { by, code: code(8), until: Date.now() + PAIR_MS }];
     return this.pairings.at(-1)!.code;
   }
   pair(value: unknown): boolean {

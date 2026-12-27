@@ -170,7 +170,11 @@ export class Mcp {
         if (!p.url) return { status: 'nicht_eingerichtet', grund: 'Auf dem Server fehlt PUBLIC_URL, die Adresse der App.' };
         return {
           status: 'bereit',
-          befehl: `mkdir -p ~/.local/share/roll-with-it && cd ~/.local/share/roll-with-it && curl -fsSO ${p.url}/helfer.mjs && node helfer.mjs --start ${p.url} ${p.code}`,
+          befehl: [
+            'mkdir -p ~/.local/share/roll-with-it && cd ~/.local/share/roll-with-it',
+            `{ curl -fsSO --connect-timeout 10 --max-time 30 ${p.url}/helfer.mjs || { echo "Die App ist von hier nicht erreichbar. Außerhalb der Sandbox und im Heimnetz ausführen."; false; }; }`,
+            `node helfer.mjs --start ${p.url} ${p.code}`,
+          ].join(' && '),
           gilt_minuten: PAIR_MS / 60_000,
           beenden: 'node ~/.local/share/roll-with-it/helfer.mjs --stopp',
           anleitung: LAPTOP,

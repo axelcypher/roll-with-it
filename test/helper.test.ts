@@ -1,10 +1,10 @@
 /** The helper of the laptop as a program of its own talks to Roll with It; Claude Code is a small stand-in. */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import { Db } from '../src/server/db.ts';
@@ -38,10 +38,11 @@ async function start(t: TestContext) {
   const url = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
   const home = mkdtempSync(join(tmpdir(), 'rwi-home-'));
   mkdirSync(join(home, 'bin'));
+  symlinkSync(process.execPath, join(home, 'bin/node')); // and nothing else that is installed beside it
   writeFileSync(join(home, 'bin/claude'), CLAUDE);
   chmodSync(join(home, 'bin/claude'), 0o755);
   const env = {
-    PATH: `${join(home, 'bin')}:${dirname(process.execPath)}:/usr/bin:/bin`,
+    PATH: join(home, 'bin') + ':/usr/bin:/bin',
     HOME: home,
     CLAUDECODE: '1',
     CLAUDE_CODE_ENTRYPOINT: 'cli',
@@ -113,4 +114,32 @@ test('one call gives a command that connects this computer and goes on in the ba
   assert.match(sandbox.text, /Sandbox/);
   const old = await sh(`node ~/.local/share/roll-with-it/helfer.mjs --start ${url} FALSCH22`);
   assert.equal(old.code, 0, 'the stored sign-in is enough, whatever the code is');
+  await stop();
+
+  const both = await connect().then((c) => Promise.all([sh(c.befehl!), sh(c.befehl!)]));
+  assert.deepEqual(
+    both.map((b) => b.code),
+    [0, 0],
+    both.map((b) => b.text).join(),
+  );
+  await stop();
+});
+
+test('what goes wrong is said at once and in plain words', async (t) => {
+  const { cfg, url, home, sh, post, connect } = await start(t);
+  const { cookie } = await post('/api/lead/setup', { setup: 'setup code', code: 'geheim' });
+  cfg.publicUrl = url;
+  const { code } = (await post('/api/lead/pairing', {}, { cookie })).body;
+  for (let i = 0; i < 8; i++) await connect();
+  assert.equal((await post('/api/helper/pair', { code })).status, 200, 'many fetched codes do not push out the one on the page');
+
+  rmSync(join(home, 'bin/claude'));
+  const none = await sh((await connect()).befehl!);
+  assert.equal(none.code, 1);
+  assert.match(none.text, /Weder Claude Code noch Codex ist installiert/);
+
+  cfg.publicUrl = 'http://127.0.0.1:9';
+  const away = await sh((await connect()).befehl!);
+  assert.equal(away.code, 1);
+  assert.match(away.text, /nicht erreichbar/);
 });

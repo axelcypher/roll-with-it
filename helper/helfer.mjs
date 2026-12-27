@@ -52,12 +52,15 @@ const store = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'r
 const file = join(store, 'helfer.json');
 const pidFile = join(store, 'helfer.pid');
 const logFile = join(store, 'helfer.log');
-/** The helper that runs on this computer; after a restart the number can belong to something else. */
+/** When and as what a process was started; after a restart its number can belong to something else. */
+const about = (pid) =>
+  spawnSync('ps', ['-p', String(pid), '-o', 'lstart=,args='], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } }).stdout?.trim() ??
+  '';
+/** The helper that runs on this computer, or 0. */
 function runningPid() {
   try {
-    const pid = Number(readFileSync(pidFile, 'utf8'));
-    const { stdout } = spawnSync('ps', ['-p', String(pid), '-o', 'args='], { encoding: 'utf8' });
-    return pid > 0 && /helfer\.mjs/.test(stdout ?? '') ? pid : 0;
+    const [pid, what] = readFileSync(pidFile, 'utf8').split('\n');
+    return what && about(pid) === what ? Number(pid) : 0;
   } catch {
     return 0;
   }
@@ -82,8 +85,8 @@ function run(command, params) {
   return child;
 }
 
-/** The program would bill an API key instead of using the subscription. */
-class Paid extends Error {}
+/** Not installed, or it would bill an API key instead of using the subscription: trying again does not help. */
+class Unusable extends Error {}
 
 /** One warm conversation with Claude Code; only one question at a time. */
 class Claude {
@@ -117,7 +120,9 @@ class Claude {
       if (this.child !== child) return;
       if (m.type === 'system' && m.subtype === 'init' && m.apiKeySource && m.apiKeySource !== 'none') {
         this.pending?.fail(
-          new Paid('Claude Code würde über einen API-Schlüssel laufen, das kostet extra. Bitte mit dem Abo anmelden: claude, dann /login'),
+          new Unusable(
+            'Claude Code würde über einen API-Schlüssel laufen, das kostet extra. Bitte mit dem Abo anmelden: claude, dann /login',
+          ),
         );
         this.stop();
         return;
@@ -166,8 +171,9 @@ async function signIn(command, params, name) {
   let text = '';
   for (const out of [child.stdout, child.stderr]) out.on('data', (d) => (text = (text + d).slice(-4000)));
   await new Promise((done, fail) => {
-    child.on('error', (e) => fail(new Error(e.code === 'ENOENT' ? name + ' ist nicht installiert' : e.message)));
-    child.on('close', done);
+    const timer = setTimeout(() => (child.kill(), fail(new Error(name + ' sagt nicht, ob es angemeldet ist'))), 15_000);
+    child.on('error', (e) => (clearTimeout(timer), fail(e.code === 'ENOENT' ? new Unusable(name + ' ist nicht installiert') : e)));
+    child.on('close', () => (clearTimeout(timer), done()));
   });
   return text;
 }
@@ -182,7 +188,7 @@ async function checkClaude() {
     // an old version without this command
   }
   if (status.loggedIn && status.authMethod === 'claude.ai' && !status.apiKeySource) return;
-  throw new Paid('Claude Code ist nicht mit dem Abo angemeldet. Bitte so anmelden: claude, dann /login und das Abo wählen');
+  throw new Unusable('Claude Code ist nicht mit dem Abo angemeldet. Bitte so anmelden: claude, dann /login und das Abo wählen');
 }
 
 let files = 0;
@@ -191,7 +197,7 @@ let codexChecked = false;
 async function checkCodex() {
   if (codexChecked) return;
   const text = await signIn('codex', ['login', 'status'], 'Codex');
-  if (!/ChatGPT/i.test(text)) throw new Paid('Codex ist nicht mit ChatGPT angemeldet. Bitte mit dem Abo anmelden: codex login');
+  if (!/ChatGPT/i.test(text)) throw new Unusable('Codex ist nicht mit ChatGPT angemeldet. Bitte mit dem Abo anmelden: codex login');
   codexChecked = true;
 }
 
@@ -260,7 +266,7 @@ async function write(worker, request) {
       return { name, ms: Date.now() - from, answer: readAnswer(text) };
     } catch (e) {
       // a broken text can happen once, everything else means the program needs a rest
-      if (e instanceof Paid) restUntil[name] = Infinity;
+      if (e instanceof Unusable) restUntil[name] = Infinity;
       else if (!(e instanceof SyntaxError)) restUntil[name] = Date.now() + REST_MS;
       say(`${name} fällt gerade aus: ${e.message}`);
     }
@@ -348,7 +354,9 @@ async function known(url) {
     await call('/api/helper/guide');
     return true;
   } catch (e) {
-    return !(e instanceof Gone);
+    if (e instanceof Gone) return false;
+    if (start) throw e; // in the background nobody would see that it waits
+    return true;
   }
 }
 
@@ -393,25 +401,40 @@ if (!table?.token) {
 }
 
 if (start) {
+  try {
+    await call('/api/helper/guide');
+  } catch (e) {
+    console.error(
+      e instanceof Gone
+        ? 'Dieser Laptop ist nicht mehr verbunden. Bitte neu koppeln.'
+        : `Die App ist nicht erreichbar (${e.cause?.code ?? e.message}).`,
+    );
+    quit(1);
+  }
   const log = openSync(logFile, 'w', 0o600);
   const rest = [...(model === 'sonnet' ? [] : ['--modell', model]), ...(only ? ['--nur', only] : [])];
   const child = spawn(process.execPath, [fileURLToPath(import.meta.url), ...rest], { detached: true, stdio: ['ignore', log, log], env });
-  let over = false;
-  child.on('exit', () => (over = true));
-  child.on('error', () => (over = true));
+  let over = null;
+  child.on('exit', (n) => (over = n ?? 1));
+  child.on('error', () => (over = 1));
   const until = Date.now() + 110_000;
   const text = () => readFileSync(logFile, 'utf8').trim();
-  while (!over && Date.now() < until && !/ist bereit|antwortet kein Programm/.test(text())) await wait(300);
+  while (over === null && Date.now() < until && !/ist bereit|antwortet kein Programm/.test(text())) await wait(300);
   console.log(text());
-  if (over) {
-    console.error('Der Helfer hat sich beendet.');
-    quit(1);
-  }
+  if (over) console.error('Der Helfer hat sich beendet.');
+  if (over !== null) quit(over);
   console.log(`Der Helfer läuft im Hintergrund weiter. Protokoll: ${logFile}, beenden: node ${fileURLToPath(import.meta.url)} --stopp`);
   child.unref();
   quit();
 }
-writeFileSync(pidFile, String(process.pid), { mode: 0o600 });
+try {
+  if (!runningPid()) rmSync(pidFile, { force: true });
+  writeFileSync(pidFile, `${process.pid}\n${about(process.pid)}`, { mode: 0o600, flag: 'wx' });
+} catch (e) {
+  if (e.code !== 'EEXIST') throw e;
+  say('Der Helfer läuft schon.'); // two were started at the same moment
+  quit();
+}
 
 let system = '';
 while (!system) {
@@ -439,7 +462,7 @@ await Promise.all(
 let quiet = false;
 for (;;) {
   if (order.every((n) => restUntil[n] === Infinity)) {
-    console.error('Keines der Programme ist mit einem Abo angemeldet. Die App läuft auch ohne diesen Helfer.');
+    console.error('Weder Claude Code noch Codex ist installiert und mit einem Abo angemeldet. Die App läuft auch ohne diesen Helfer.');
     quit(1);
   }
   const worker = workers.find((w) => !w.busy);
