@@ -109,21 +109,21 @@ const WORD: Record<Result, string> = { k: 'klappt', h: 'klappt mit Haken', s: 's
 const cut = (t: string, max: number) => (t.length > max ? t.slice(0, max).replace(/\s\S*$/, '') + ' …' : t);
 const LATEST = 4; // so many of the newest entries come with every word that was read aloud
 
-/** One entry in words: 2 = every word, 1 = the short version, 0 = only what it was about. */
-function tell(e: Entry, detail: 0 | 1 | 2): string | null {
+/** One entry in words: 3 = every word, 2 = in one sentence, 1 = what was tried and how it went, 0 = the same, cut. */
+function tell(e: Entry, detail: 0 | 1 | 2 | 3): string | null {
   switch (e.kind) {
     case 'scene': {
-      const read = detail === 2 ? e.read.join(' ') : detail === 1 ? cut(e.read.join(' '), 240) : '';
+      const read = detail === 3 ? e.read.join(' ') : detail === 2 ? cut(e.read.join(' '), 240) : '';
       return `Szene „${e.name}“.${read ? ' Vorgelesen: ' + read : ''}`;
     }
     case 'action': {
       const what = e.foeTurn ? `${e.text} gegen ${e.who}` : `${e.who}: ${cut(e.text, detail ? 200 : 70)}`;
       const how = `${e.die == null ? 'ohne Wurf' : e.foeTurn ? 'Angriff' : e.skill}, ${WORD[e.result]}${e.applied ? '' : ', zählt nicht'}`;
-      const read = detail === 2 ? e.read.join(' ') : detail === 1 ? cut(e.one, 200) : '';
+      const read = detail === 3 ? e.read.join(' ') : detail === 2 ? cut(e.one, 200) : '';
       return `${what} (${how}).${read ? ' ' + read : ''}${e.solved ? ' Damit ist die Szene geschafft.' : ''}`;
     }
     case 'idea':
-      return detail ? `Vorgeschlagene Wendung, vielleicht vorgelesen: ${cut(e.read.join(' '), detail === 2 ? 1000 : 160)}` : null;
+      return detail ? `Vorgeschlagene Wendung, vielleicht vorgelesen: ${cut(e.read.join(' '), detail === 3 ? 1000 : 160)}` : null;
     case 'note':
       return `Geheime Notiz der Leitung: ${cut(e.text, detail ? 300 : 120)}`;
     default:
@@ -139,7 +139,7 @@ export interface Memory {
 export function remember(entries: Entry[], max: number): Memory | null {
   const told = entries.filter((e) => tell(e, 1) != null);
   if (!told.length) return null;
-  const lines = told.map((e, i) => tell(e, i >= told.length - LATEST ? 2 : 1));
+  const lines = told.map((e, i) => tell(e, i >= told.length - LATEST ? 3 : 2));
   let size = lines.reduce((n, t) => n + t!.length + 3, 0);
   const shorten = (to: (e: Entry) => string | null, until: number) => {
     for (let i = 0; i < until && size > max; i++) {
@@ -149,9 +149,11 @@ export function remember(entries: Entry[], max: number): Memory | null {
       lines[i] = short;
     }
   };
-  shorten((e) => tell(e, 0), told.length - LATEST);
-  shorten((e) => (e.kind === 'scene' ? tell(e, 0) : null), told.length - LATEST); // then only the way through the scenes is left
-  shorten((e) => tell(e, 1), told.length - 1);
+  const old = told.length - LATEST;
+  shorten((e) => tell(e, 1), old);
+  shorten((e) => tell(e, 0), old);
+  shorten((e) => (e.kind === 'scene' ? tell(e, 0) : null), old); // then only the way through the scenes is left
+  shorten((e) => tell(e, 2), told.length - 1);
   return {
     hinweis:
       'Alles, was bisher passiert ist, das Älteste zuerst. Es gilt weiter. Greif Früheres auf, wenn es zum Vorhaben passt oder die Figur sich darauf bezieht. Geheime Notizen nie vorlesen lassen.',
