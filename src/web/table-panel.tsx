@@ -145,7 +145,9 @@ export function TablePanel(p: { adv: Adventure; s: State; view: LeadView; store:
               ? 'Die Grenze ist erreicht, es geht ohne weiter.'
               : view.paid.trouble
                 ? `${view.paid.chosen} nimmt gerade nichts an, vielleicht ist das Guthaben leer.`
-                : ''}
+                : view.paid.offers.some((o) => o.name === view.paid!.chosen && o.to > view.paid!.cap)
+                  ? 'An einem langen Abend kann diese Grenze vor dem Ende erreicht sein.'
+                  : ''}
           </p>
           <div class="wer" role="group" aria-label="Bezahlte KI">
             {[null, ...view.paid.offers].map((o) => {

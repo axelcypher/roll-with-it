@@ -30,7 +30,7 @@ export interface PaidState {
 
 /** Dollars per million tokens, in and out. Without a price nothing can be limited, so other models are not accepted. */
 const PRICES: Record<VendorConfig['vendor'], Record<string, [number, number]>> = {
-  anthropic: { 'claude-opus-5-6': [4, 20], 'claude-sonnet-5-6': [2, 10] },
+  anthropic: { 'claude-opus-5-6': [4.4, 22], 'claude-sonnet-5-6': [2.2, 11] },
   openai: { 'gpt-6.3-astra': [8.8, 44] }, // with the 10 % for processing in one region
 };
 const NAMES = { anthropic: 'Claude API', openai: 'OpenAI API' };
@@ -162,6 +162,8 @@ interface Vendor {
   useless: number; // answers in a row that could not be used
 }
 
+/** The guide and what usually comes with a question. */
+const USUAL_BYTES = Buffer.byteLength(GUIDE) + 6000;
 /** What a long evening costs: about 90 questions with 5000 tokens each, and `out` tokens per answer. */
 const longEvening = (v: Vendor, out: number) => (90 * (5000 * v.price[0] + out * v.price[1])) / 1e6;
 
@@ -237,14 +239,14 @@ export class Paid implements PushWay {
       chosen: v?.name ?? null,
       spent: this.spent(),
       cap: this.cap,
-      full: !!v && !this.fits(v, 0),
+      full: !!v && !this.fits(v, USUAL_BYTES),
       trouble: !!v && Date.now() < v.restUntil,
     };
   }
   /** One call of a kind at a time: whoever changes the plan meanwhile gets an answer to the newest one only. */
   ready(r?: Request) {
     const v = this.chosen;
-    return !!v && Date.now() >= v.restUntil && this.fits(v, r ? this.sizeOf(r) : 0) && !(r && this.busy.has(r.kind));
+    return !!v && Date.now() >= v.restUntil && this.fits(v, r ? this.sizeOf(r) : USUAL_BYTES) && !(r && this.busy.has(r.kind));
   }
 
   async push(r: Request) {

@@ -106,7 +106,7 @@ test('with nobody else the paid API answers once, after the plan has settled', a
   assert.equal(calls[0]!.key, 'Bearer paid-key');
   assert.equal(calls[0]!.body.model, 'claude-opus-5-6');
   assert.equal(app.table.state.action?.ai.by, 'Claude API');
-  assert.equal(way.state!.spent, 0.04); // 5000 in at 4 $ and 1000 out at 20 $ per million
+  assert.equal(way.state!.spent, 0.044); // 5000 in at 4.4 $ and 1000 out at 22 $ per million
 });
 
 test('a connected helper comes first, the paid API only after its silence', async (t) => {
@@ -142,7 +142,7 @@ test('with many silent helpers the paid API still gets its turn in time', async 
 test('the limit of the evening holds, also after a restart', async (t) => {
   const { app, db, act, calls, way, paid } = await start(t, 0.3);
   act('act-1');
-  await until(() => way.state!.spent === 0.04);
+  await until(() => way.state!.spent === 0.044);
   db.set('paid_spent', db.get('paid_spent')!.split(' ')[0] + ' 0.2');
   assert.equal(way.ready(), false);
   assert.equal(
@@ -197,7 +197,7 @@ test('a call without an answer stays booked, and a useless answer changes nothin
   reply.cut = false;
   reply.stop = 'max_tokens';
   act('act-2');
-  await until(() => way.state!.spent === Number((before + 0.04).toFixed(6)));
+  await until(() => Math.abs(way.state!.spent - before - 0.044) < 0.00001);
   assert.equal(app.table.state.action?.ai.outcomes, undefined);
 });
 
