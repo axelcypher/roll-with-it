@@ -184,15 +184,14 @@ test('corrections by hand and undo leave no false falls and wins', (t) => {
   assert.ok(memory().some((x) => /Nummer 1\) ist wieder auf den Beinen/.test(x)));
 
   // down by hand, up again only because the blow before is taken back
-  table.apply({ type: 'hp', who: 'Finn', by: -3 });
   table.apply({ type: 'foeTurn', id: 'foe-1', at: Date.now() });
-  table.apply({ type: 'who', id: 'foe-1', who: 'Finn' });
+  table.apply({ type: 'who', id: 'foe-1', who: 'Tilda' });
   table.apply({ type: 'roll', id: 'foe-1', n: 20 });
   table.apply({ type: 'finish', id: 'foe-1', apply: true, note: 'note-1' });
-  table.apply({ type: 'hp', who: 'Finn', by: -99 });
+  table.apply({ type: 'hp', who: 'Tilda', by: -99 });
   table.apply({ type: 'undo' });
-  assert.ok(table.state.hp.Finn! > 0);
-  assert.match(memory().at(-1)!, /Finn ist wieder auf den Beinen/);
+  assert.ok(table.state.hp.Tilda! > 0);
+  assert.match(memory().at(-1)!, /Tilda ist wieder auf den Beinen/);
 });
 
 test('an evening that an older version changed starts with an empty history', (t) => {
