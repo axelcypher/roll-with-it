@@ -43,6 +43,7 @@ interface Asked {
   id: string;
   due: number;
   times: number;
+  told: boolean; // everybody at the table knows about it
   rolled: boolean;
 }
 interface Saved {
@@ -258,6 +259,15 @@ export class Practice {
     this.quietUntil = this.now() + 20_000;
   }
 
+  /** Quiet now, but whoever was meant still answers afterwards. */
+  private hush() {
+    this.paused ||= 'hand'; // nobody reacts to what is broken off here
+    const open = [...this.plans, ...this.jobs].filter(([, x]) => x.why.kind === 'named').map(([hero]) => hero);
+    const missed = [...this.missed, ...open];
+    this.clear();
+    this.missed = new Set(missed);
+  }
+
   pause(on: boolean) {
     if (!this.active) return;
     this.failed = 0;
@@ -265,7 +275,7 @@ export class Practice {
     this.s = { ...this.s, rest: on };
     this.save();
     this.trouble = '';
-    if (on) this.clear();
+    if (on) this.hush();
     else {
       this.lastLead = this.now();
       this.again();
@@ -305,18 +315,22 @@ export class Practice {
     this.add({ who: '', kind: 'say', text });
     this.chain = 0;
     this.alone = 0;
-    this.missed.clear();
+    if (!this.paused) this.missed.clear();
     this.invite(text);
     this.table.touch();
   }
   /** Who reacts to the game master. */
   private invite(text: string) {
     const named = this.named(text, '');
-    const wait = [...this.asked].filter(([hero, a]) => !a.rolled && (!named.length || named.includes(hero)));
+    const wait = [...this.asked].filter(([hero, a]) => {
+      const what = a.id.split('|')[1]!.toLowerCase();
+      // others can be named as well: "Wirf Athletik, sonst landet Finn im Topf"
+      return !a.rolled && (!named.length || named.includes(hero) || text.toLowerCase().includes(what));
+    });
     const called = /wirf|würf|w20/i.test(text) ? wait.map(([hero]) => hero) : [];
     for (const [i, hero] of called.entries()) {
       const due = this.now() + this.between([500, 2000]) + i * 1500;
-      this.asked.set(hero, { ...this.asked.get(hero)!, due, times: 0 });
+      this.asked.set(hero, { ...this.asked.get(hero)!, due, times: 0, told: true });
     }
     for (const h of named) if (!called.includes(h)) this.plan(h, { kind: 'named' }, [300, 1200]);
     if (called.length) return; // everybody waits for the number
@@ -328,9 +342,10 @@ export class Practice {
   /** Nobody could answer the game master, because of a break or because the computer was gone: now they do. */
   private again() {
     if (!this.active || this.paused || !this.can().length) return;
+    const busy = this.jobs.size || this.plans.size || this.queue.length || this.floor;
     for (const hero of this.missed) if (!this.jobs.has(hero)) this.plan(hero, { kind: 'named' }, [0, 500]);
     this.missed.clear();
-    if (this.jobs.size || this.plans.size || this.queue.length || this.floor) return;
+    if (busy) return;
     const said = this.s.messages.filter((m) => m.kind !== 'info');
     // everything since a player spoke last
     const open = said.slice(said.findLastIndex((m) => m.who) + 1);
@@ -385,8 +400,10 @@ export class Practice {
         if (this.plans.get(hero)?.why.kind === 'roll') this.plans.delete(hero);
       } else if (old?.id !== id) {
         // the same plan with another skill: the game master has already said that a roll is needed
-        const told = old && old.times > 0 && old.id.split('|')[0] === ask!.id;
-        this.asked.set(hero, { id: id!, due: this.now() + (told ? 2000 : UNTOLD_MS), times: 0, rolled: false });
+        const told = !!old?.told && old.id.split('|')[0] === ask!.id;
+        // whoever was faster than the question has rolled already
+        const rolled = waitingRoll(this.table.adventure, this.table.state)?.who === hero;
+        this.asked.set(hero, { id: id!, due: this.now() + (told ? 2000 : UNTOLD_MS), times: 0, told, rolled });
       }
     }
   }
@@ -419,7 +436,7 @@ export class Practice {
       if (!this.floor) changed = this.speak() || changed;
       for (const [hero, a] of this.asked) {
         if (a.rolled || now < a.due || a.times > 2 || this.jobs.has(hero) || !this.can().length) continue;
-        this.asked.set(hero, { ...a, due: now + REMIND_MS, times: a.times + 1 });
+        this.asked.set(hero, { ...a, due: now + REMIND_MS, times: a.times + 1, told: true });
         this.plan(hero, { kind: 'roll', again: a.times > 0 }, [0, 0]);
       }
       const { gap, alone } = PACE[this.pace];
@@ -443,7 +460,7 @@ export class Practice {
     if (changed) this.table.touch();
   }
   private halt(why: RoomView['paused'], trouble = '') {
-    this.clear();
+    this.hush();
     this.paused = why;
     this.trouble = trouble;
     return true;
@@ -573,7 +590,7 @@ export class Practice {
     const line = (x: Said) => (x.kind === 'roll' ? `(${x.who} würfelt ${x.text})` : `${x.who || 'Leitung'}: ${x.text}`);
     const tell = (list: Said[]) => (list.length ? list.map(line).join('\n') : '(noch nichts)');
     // the app already asks, but nobody at the table has said so yet
-    const task = taskOf(why.kind === 'roll' || this.asked.get(hero)?.times ? me : { ...me, ask: null }, why);
+    const task = taskOf(why.kind === 'roll' || this.asked.get(hero)?.told ? me : { ...me, ask: null }, why);
     const to = spoken.at(-1)?.id ?? from;
     const others = this.table.adventure.heroes.filter((h) => h.name !== hero && !this.table.state.away.includes(h.name));
     this.jobs.set(hero, {
@@ -620,6 +637,12 @@ export class Practice {
   }
   /** Counted here, where an answer is really asked for; null at the limit. */
   private hand(job: Open): Job | null {
+    const other = job.provider === 'claude' ? 'codex' : 'claude';
+    if (this.spent(job.provider) && !this.spent(other) && this.can().includes(other)) {
+      this.jobs.delete(job.hero);
+      this.ask(job.hero, job.why); // the other program takes over
+      return null;
+    }
     if (this.spent(job.provider)) {
       this.halt('limit');
       return null;

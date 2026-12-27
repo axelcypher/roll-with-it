@@ -422,3 +422,39 @@ test('every question from a break is answered, and a lost answer is asked for ag
   assert.ok(asked.includes('Finn') && asked.includes('Selma'));
   assert.equal(jobs.filter((j) => j.hero === jobs[0]!.hero).length >= 2, true);
 });
+
+test('whoever is faster than the question rolls once, and a changed roll needs no second call', async (t) => {
+  const { p, table, asks, run } = room(t);
+  p.start(true, 'calm', []);
+  p.say('Tilda, was machst du?');
+  await run(4000, (j) => (j.hero === 'Tilda' ? says('Ich trete ihn um!', 'Athletik') : says('')));
+  const rolls = () => table.state.rolls.filter((r) => r.who === 'Tilda').length;
+  assert.equal(rolls(), 1);
+  table.apply({ type: 'act', id: 'act-1', at: Date.now(), who: 'Tilda', text: 'Ich trete den Topf um' });
+  table.apply({ type: 'adjust', patch: { skill: 'Athletik' } } as never);
+  asks.set('Tilda', { id: 'act-1', skill: 'Athletik', mode: 0, weapon: null });
+  table.touch();
+  await run(60_000, () => says('Los!', 'Athletik'));
+  assert.equal(rolls(), 1);
+
+  asks.set('Selma', { id: 'act-2', skill: 'Geschick', mode: 0, weapon: null });
+  table.touch();
+  p.say('Wirf auf Geschick, sonst landet Finn im Topf.');
+  asks.set('Selma', { id: 'act-2', skill: 'Geschick', mode: 1, weapon: null });
+  table.touch();
+  await run(6000, () => says('Los!', 'Geschick'));
+  assert.equal(table.state.rolls.filter((r) => r.who === 'Selma').length, 1);
+});
+
+test('a break forgets nobody who was meant', async (t) => {
+  const { p, jobs, run } = room(t);
+  p.start(true, 'calm', []);
+  p.say('Finn und Selma, was tut ihr?');
+  while (jobs.length < 2) await run(250, (j) => (jobs.length === 1 ? says(`Ich, ${j.hero}.`) : null));
+  await run(4000);
+  p.pause(true);
+  p.pause(false);
+  const from = jobs.length;
+  await run(3000, () => says('Ach so.'));
+  assert.equal(jobs[from]?.hero, jobs[1]!.hero);
+});
