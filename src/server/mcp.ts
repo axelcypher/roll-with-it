@@ -3,6 +3,7 @@ import { sceneOf } from '../shared/rules.ts';
 import type { Broker } from './broker.ts';
 import { DeliveryError, EVENT, type Events, ParamError } from './events.ts';
 import { ACTION_SCHEMA, GUIDE, IDEA_SCHEMA } from './guide.ts';
+import { PAIR_MS } from './auth.ts';
 import type { Table } from './table.ts';
 
 const PROTOCOLS = ['2025-03-26', '2025-06-18', '2025-11-25'];
@@ -31,6 +32,12 @@ const TOOLS = [
       { anfrage: s('Kennung der Anfrage'), ausgaenge: ACTION_SCHEMA, einfall: IDEA_SCHEMA, name: s('Name des Helfers', { maxLength: 30 }) },
       ['anfrage'],
     ),
+  },
+  {
+    name: 'verbinde_laptop',
+    description:
+      'Für Claude Code oder Codex auf dem Rechner der Spielleitung, wenn sie sagt: "Verbinde diesen Laptop mit Roll with It." Liefert den Befehl samt Kopplungscode, der dort den Helfer im Hintergrund startet. Nicht aus einer Cloud-Sitzung oder einem Chat ohne Terminal aufrufen. Ein schon verbundener Helfer läuft ungestört weiter.',
+    inputSchema: object({}),
   },
   {
     name: 'notiere',
@@ -98,6 +105,12 @@ class RpcError extends Error {
   }
 }
 
+const LAPTOP = `Führe befehl unverändert im Terminal dieses Rechners aus. Er lädt ein Skript von der App der Spielleitung und startet es im Hintergrund, es braucht Node 18 oder neuer.
+Der Befehl kehrt nach höchstens zwei Minuten von selbst zurück, das Zeitlimit also auf mindestens 150 Sekunden setzen. Der Helfer läuft danach weiter, auch wenn diese Sitzung endet.
+In einer Sandbox (zum Beispiel bei Codex) den Befehl mit Freigabe außerhalb der Sandbox ausführen: Er braucht Netz und startet Claude Code und Codex.
+Der Code gilt nur einmal. Ist er abgelaufen, dieses Werkzeug noch einmal aufrufen.
+Sag der Spielleitung danach in einem Satz, was die Ausgabe meldet, und gib den Code nicht wieder.`;
+
 /** With the switch at the table off, a helper neither reads nor changes anything. */
 const READS = ['lies_tisch', 'notiere', 'lies_abenteuer', 'lade_abenteuer'];
 
@@ -106,11 +119,13 @@ export class Mcp {
   private broker: Broker;
   private events: Events;
   private version: string;
-  constructor(table: Table, broker: Broker, events: Events, version: string) {
+  private pairing: () => { url: string; code: string } | null;
+  constructor(table: Table, broker: Broker, events: Events, version: string, pairing: Mcp['pairing']) {
     this.table = table;
     this.broker = broker;
     this.events = events;
     this.version = version;
+    this.pairing = pairing;
   }
 
   private readTable() {
@@ -149,6 +164,22 @@ export class Mcp {
       }
       case 'antworte':
         return this.broker.answer(helper, a.anfrage, a);
+      case 'verbinde_laptop': {
+        const p = this.pairing();
+        if (!p) return { status: 'nicht_eingerichtet', grund: 'Die Spielleitung muss zuerst auf /leitung ihren Code festlegen.' };
+        if (!p.url) return { status: 'nicht_eingerichtet', grund: 'Auf dem Server fehlt PUBLIC_URL, die Adresse der App.' };
+        return {
+          status: 'bereit',
+          befehl: [
+            'mkdir -p ~/.local/share/roll-with-it && cd ~/.local/share/roll-with-it',
+            `{ curl -fsSO --connect-timeout 10 --max-time 30 ${p.url}/helfer.mjs || { echo "Die App ist von hier nicht erreichbar. Außerhalb der Sandbox und im Heimnetz ausführen."; false; }; }`,
+            `node helfer.mjs --start ${p.url} ${p.code}`,
+          ].join(' && '),
+          gilt_minuten: PAIR_MS / 60_000,
+          beenden: 'node ~/.local/share/roll-with-it/helfer.mjs --stopp',
+          anleitung: LAPTOP,
+        };
+      }
       case 'notiere': {
         const text = String(a.text ?? '').trim();
         if (!text) throw new RpcError(-32602, 'text fehlt');

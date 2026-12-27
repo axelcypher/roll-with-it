@@ -84,7 +84,9 @@ export function createApp(db: Db, cfg: Config) {
     console.error('The paid helper stays off:', e instanceof Error ? e.message : e); // the table works without it
   }
   if (paid?.state) broker.pushWays.push(paid);
-  const mcp = new Mcp(table, broker, events, cfg.version);
+  const mcp = new Mcp(table, broker, events, cfg.version, () =>
+    auth.isSetUp ? { url: cfg.publicUrl, code: auth.startPairing('program') } : null,
+  );
   const ears = new Ears(cfg.modelDir, cfg.threads, () => table.touch());
   // counted apart: a player who mistypes the join code must not lock out the game master in the same network
   const wrong = { lead: new Limiter(), setup: new Limiter(), join: new Limiter(8, 600), pair: new Limiter() };
