@@ -1,4 +1,5 @@
 /** MCP endpoint (Streamable HTTP, stateless): tools for helpers and the event for clients that can receive one. */
+import { STOP_COMMAND, connectCommand } from '../shared/connect.ts';
 import { sceneOf } from '../shared/rules.ts';
 import type { Broker } from './broker.ts';
 import { DeliveryError, EVENT, type Events, ParamError } from './events.ts';
@@ -36,7 +37,7 @@ const TOOLS = [
   {
     name: 'verbinde_laptop',
     description:
-      'Für Claude Code oder Codex auf dem Rechner der Spielleitung, wenn sie sagt: "Verbinde diesen Laptop mit Roll with It." Liefert den Befehl samt Kopplungscode, der dort den Helfer im Hintergrund startet. Nicht aus einer Cloud-Sitzung oder einem Chat ohne Terminal aufrufen. Ein schon verbundener Helfer läuft ungestört weiter.',
+      'Für Claude Code oder Codex auf einem Rechner der Spielleitung (Desktop-PC oder Laptop, Windows, macOS oder Linux), wenn sie sagt: "Verbinde diesen Rechner mit Roll with It." Liefert den Befehl samt Kopplungscode, der dort den Helfer im Hintergrund startet. Nicht aus einer Cloud-Sitzung oder einem Chat ohne Terminal aufrufen. Ein schon verbundener Helfer läuft ungestört weiter.',
     inputSchema: object({}),
   },
   {
@@ -105,10 +106,11 @@ class RpcError extends Error {
   }
 }
 
-const LAPTOP = `Führe befehl unverändert im Terminal dieses Rechners aus. Er lädt ein Skript von der App der Spielleitung und startet es im Hintergrund, es braucht Node 18 oder neuer.
+const LAPTOP = `Führe befehl unverändert im Terminal dieses Rechners aus, in PowerShell, cmd oder einer Unix-Shell. Er lädt ein Skript von der App der Spielleitung und startet es im Hintergrund, es braucht Node 18 oder neuer.
 Der Befehl kehrt nach höchstens zwei Minuten von selbst zurück, das Zeitlimit also auf mindestens 150 Sekunden setzen. Der Helfer läuft danach weiter, auch wenn diese Sitzung endet.
 In einer Sandbox (zum Beispiel bei Codex) den Befehl mit Freigabe außerhalb der Sandbox ausführen: Er braucht Netz und startet Claude Code und Codex.
 Der Code gilt nur einmal. Ist er abgelaufen, dieses Werkzeug noch einmal aufrufen.
+Wechselt die Spielleitung den Rechner, auf dem neuen dasselbe tun und auf dem alten beenden ausführen.
 Sag der Spielleitung danach in einem Satz, was die Ausgabe meldet, und gib den Code nicht wieder.`;
 
 /** With the switch at the table off, a helper neither reads nor changes anything. */
@@ -170,13 +172,9 @@ export class Mcp {
         if (!p.url) return { status: 'nicht_eingerichtet', grund: 'Auf dem Server fehlt PUBLIC_URL, die Adresse der App.' };
         return {
           status: 'bereit',
-          befehl: [
-            'mkdir -p ~/.local/share/roll-with-it && cd ~/.local/share/roll-with-it',
-            `{ curl -fsSO --connect-timeout 10 --max-time 30 ${p.url}/helfer.mjs || { echo "Die App ist von hier nicht erreichbar. Außerhalb der Sandbox und im Heimnetz ausführen."; false; }; }`,
-            `node helfer.mjs --start ${p.url} ${p.code}`,
-          ].join(' && '),
+          befehl: connectCommand(p.url, p.code),
           gilt_minuten: PAIR_MS / 60_000,
-          beenden: 'node ~/.local/share/roll-with-it/helfer.mjs --stopp',
+          beenden: STOP_COMMAND,
           anleitung: LAPTOP,
         };
       }
