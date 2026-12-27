@@ -16,7 +16,7 @@ scene aloud. The interface is German.
 ## Run it
 
 ```bash
-docker run -d --restart unless-stopped -p 8080:8080 -v roll-with-it:/data ghcr.io/axelcypher/roll-with-it:v0.5.1
+docker run -d --restart unless-stopped -p 8080:8080 -v roll-with-it:/data ghcr.io/axelcypher/roll-with-it:v0.5.2
 ```
 
 Open `/leitung`, enter the setup code from the log (`docker logs`) and choose your game master code. The same setup code resets it later. Players
