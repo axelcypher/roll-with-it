@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { createApp } from './app.ts';
 import { Db } from './db.ts';
 
@@ -8,7 +8,8 @@ const env = process.env;
 const secret = (name: string) => (env[name + '_FILE'] ? readFileSync(env[name + '_FILE']!, 'utf8') : (env[name] ?? '')).trim();
 const root = resolve(import.meta.dirname, '../..');
 
-const db = new Db(env.DATABASE_PATH || resolve(root, 'data/table.db'));
+const file = env.DATABASE_PATH || resolve(root, 'data/table.db');
+const db = new Db(file);
 if (secret('API_KEY') && secret('API_KEY').length < 20) throw new Error('API_KEY needs at least 20 characters');
 /** The paid APIs to choose from. The table works without them, so nothing here stops the start. */
 const paidVendors = (['anthropic', 'openai'] as const).flatMap((vendor) => {
@@ -49,6 +50,7 @@ const app = createApp(db, {
   setupCode: secret('SETUP_CODE'),
   publicUrl,
   oidc: oidc(),
+  gamesDir: resolve(dirname(file), 'games'),
   trustProxy: env.TRUST_PROXY === '1',
   modelDir: env.SPEECH_MODEL_DIR ?? '',
   threads: Number(env.SPEECH_THREADS) || 4,
@@ -56,7 +58,7 @@ const app = createApp(db, {
   paid: paidVendors.length ? { vendors: paidVendors, cap: Number(env.PAID_LIMIT || 5) } : undefined,
   clientHeader: (env.CLIENT_HEADER || 'x-mcp-agent').toLowerCase(),
 });
-if (!secret('SETUP_CODE') && !app.auth.isSetUp && !app.auth.owner)
+if (!secret('SETUP_CODE') && !app.auth.isSetUp && !(app.auth.owner && env.OIDC_ISSUER))
   console.log(`Setup code for the game master page: ${app.auth.setupCode}`);
 app.ears.prepare();
 const port = Number(env.PORT) || 8080;

@@ -716,7 +716,7 @@ export class Practice {
   }
 
   // --- what the page shows ---
-  view(ears: LeadView['ears'], version: string): RoomView {
+  view(ears: LeadView['ears'], version: string): Omit<RoomView, 'game'> {
     const { adventure: adv, state: s } = this.table;
     const now = this.now();
     const f = this.floor;

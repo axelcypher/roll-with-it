@@ -1,24 +1,18 @@
-/** Everything over HTTP: pages, the game master, the players, the helpers and the MCP endpoint. */
-import { randomUUID } from 'node:crypto';
+/** Everything over HTTP: pages, signing in, and to which game a request belongs. */
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { type IncomingMessage, type ServerResponse, createServer } from 'node:http';
+import { createServer } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
-import { sceneOf, weaponOf } from '../shared/rules.ts';
-import type { PhoneRoll } from '../shared/types.ts';
-import { type LeadView, MAX_SAY, type Pace, type PlayerView } from '../shared/views.ts';
-import { Auth, Limiter, addressKeys, code, same, sha } from './auth.ts';
-import { Broker } from './broker.ts';
-import type { Db, TokenRow } from './db.ts';
-import { Ears, MAX_SECONDS, SAMPLE_RATE } from './ears.ts';
-import { Events, type post } from './events.ts';
-import { ACTION_SCHEMA, GUIDE, IDEA_SCHEMA } from './guide.ts';
-import { Mcp } from './mcp.ts';
+import type { Entry } from '../shared/views.ts';
+import { Accounts } from './accounts.ts';
+import { Limiter, addressKeys, sha } from './auth.ts';
+import type { Db } from './db.ts';
+import { Ears } from './ears.ts';
+import type { post } from './events.ts';
+import { type Game, createGame } from './game.ts';
 import { Oidc, type OidcConfig, OidcError, SIGN_IN_MS } from './oidc.ts';
-import { Paid, type PaidConfig } from './paid.ts';
-import { readOp } from './ops.ts';
-import { PACES, Practice } from './practice.ts';
-import { Table } from './table.ts';
+import type { PaidConfig } from './paid.ts';
+import { type Ctx, HEADERS, type Handler, Refused, cookies, json, readJson } from './web.ts';
 
 export interface Config {
   dist: string;
@@ -33,6 +27,7 @@ export interface Config {
   clientHeader: string;
   paid?: PaidConfig; // missing = no paid API
   oidc?: OidcConfig; // missing = sign-in with the code only
+  gamesDir: string; // where the games of the accounts lie; used with `oidc` only
   send?: typeof post;
 }
 
@@ -46,107 +41,60 @@ const TYPES: Record<string, string> = {
   '.woff2': 'font/woff2',
   '.webmanifest': 'application/manifest+json',
 };
-const HEADERS = {
-  'x-content-type-options': 'nosniff',
-  'referrer-policy': 'no-referrer',
-  'x-frame-options': 'DENY',
-  'permissions-policy': 'microphone=(self), camera=(), geolocation=()',
-  'content-security-policy':
-    "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
-};
 const COOKIE_DAYS = 120;
-const MAX_STEPS = 40; // of one player in 10 seconds
-const MAX_STREAMS = 10; // of one signed-in device
 const HELPER = new URL('../../helper/helfer.mjs', import.meta.url);
-
-class Refused extends Error {
-  status: number;
-  constructor(status: number, message: string) {
-    super(message);
-    this.status = status;
-  }
-}
-type Ctx = { req: IncomingMessage; res: ServerResponse; url: URL; ip: string };
+/** Which cookie or header says who somebody is, and so in which game. */
+const lead = (c: Ctx) => cookies(c.req).rwi_lead;
+const TOKEN: [path: RegExp, token: (c: Ctx) => string | undefined][] = [
+  [/^\/api\/(lead|room)\//, lead],
+  [/^\/api\/play\//, (c) => cookies(c.req).rwi_player],
+  [/^\/api\/helper\//, (c) => c.req.headers.authorization?.replace(/^Bearer /, '')],
+];
 
 export function createApp(db: Db, cfg: Config) {
-  const table = new Table(db);
-  const auth = new Auth(db, cfg.setupCode);
-  const broker = new Broker(table, db);
-  const events = new Events(db, cfg.eventHelper, cfg.send);
-  broker.pushWays.push(events);
-  let paid: Paid | null = null;
-  try {
-    if (cfg.paid)
-      paid = new Paid(
-        db,
-        cfg.paid,
-        (name, id, raw) => broker.answer(name, id, raw),
-        () => table.touch(),
-      );
-  } catch (e) {
-    console.error('The paid helper stays off:', e instanceof Error ? e.message : e); // the table works without it
-  }
-  if (paid?.state) broker.pushWays.push(paid);
-  const practice = new Practice(table, db, (hero) => playerViewOf(hero));
-  broker.freeOnly = () => practice.active; // a rehearsal never costs money
   let oidc: Oidc | null = null;
+  let accounts: Accounts | null = null;
   try {
     if (cfg.oidc) oidc = new Oidc(cfg.oidc);
+    if (oidc) accounts = new Accounts(cfg.gamesDir);
   } catch (e) {
+    oidc = null;
     console.error('The sign-in with an account stays off:', e instanceof Error ? e.message : e); // the code still works
   }
-  auth.accountRules(oidc && cfg.oidc ? sha([cfg.oidc.issuer, cfg.oidc.clientId, ...cfg.oidc.allowed].join('\n')) : '');
-  const mcp = new Mcp(table, broker, events, cfg.version, () =>
-    auth.isSetUp || auth.owner ? { url: cfg.publicUrl, code: auth.startPairing('program') } : null,
-  );
-  const ears = new Ears(cfg.modelDir, cfg.threads, () => table.touch());
+  const games = new Map<string, Game>();
+  const ears = new Ears(cfg.modelDir, cfg.threads, () => games.forEach((g) => g.table.touch()));
+  /** The game that every installation has. The API key, the event and the paid APIs belong to it alone. */
+  const main = createGame(db, cfg, ears, '', !!accounts);
+  games.set('', main);
+  const rules = oidc && cfg.oidc ? sha([cfg.oidc.issuer, cfg.oidc.clientId, ...cfg.oidc.allowed].join('\n')) : '';
+  main.auth.accountRules(rules);
+  const open = (id: string) => {
+    const game = createGame(accounts!.db(id), { ...cfg, apiKey: '', setupCode: '', paid: undefined }, ears, id, true);
+    game.auth.accountRules(rules);
+    games.set(id, game);
+    return game;
+  };
+  accounts?.auth.accountRules(rules);
+  for (const { id } of accounts?.games() ?? [])
+    try {
+      open(id);
+    } catch (e) {
+      console.error(`The game ${id} stays closed:`, e instanceof Error ? e.message : e); // the others go on
+    }
+
   // counted apart: a player who mistypes the join code must not lock out the game master in the same network
   const wrong = { lead: new Limiter(), setup: new Limiter(), join: new Limiter(8, 600), pair: new Limiter(), oidc: new Limiter(40) };
-  const pace = new Map<string, { from: number; count: number }>();
-  const streams = new Map<ServerResponse, { role: 'lead' | 'player'; hash: string; send: () => void; end: () => void }>();
 
   // --- small helpers ---
-  const json = (res: ServerResponse, status: number, body: unknown, headers: Record<string, string | string[]> = {}) => {
-    res.writeHead(status, { ...HEADERS, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers });
-    res.end(JSON.stringify(body));
-  };
-  const body = async (req: IncomingMessage, max: number): Promise<Buffer> => {
-    const parts: Buffer[] = [];
-    let size = 0;
-    for await (const chunk of req as AsyncIterable<Buffer>) {
-      size += chunk.length;
-      if (size > max) throw new Refused(413, 'Zu groß');
-      parts.push(chunk);
-    }
-    return Buffer.concat(parts);
-  };
-  const readJson = async (req: IncomingMessage, max = 64 * 1024): Promise<Record<string, unknown>> => {
-    if (!/^application\/json\b/.test(req.headers['content-type'] ?? '')) throw new Refused(415, 'JSON erwartet');
-    try {
-      const v = JSON.parse((await body(req, max)).toString('utf8'));
-      if (v && typeof v === 'object' && !Array.isArray(v)) return v;
-    } catch (e) {
-      if (e instanceof Refused) throw e;
-    }
-    throw new Refused(400, 'Das ist kein gültiges JSON');
-  };
-  const cookies = (req: IncomingMessage) =>
-    Object.fromEntries((req.headers.cookie ?? '').split(/; */).map((c) => c.split('=') as [string, string]));
   const https = cfg.publicUrl.startsWith('https:');
   /** The way over an account always ends at PUBLIC_URL, so there `tls` is known. */
   const setCookie = (ctx: Ctx, name: string, value: string, days = COOKIE_DAYS, tls = false) => {
     const secure = tls || (cfg.trustProxy && ctx.req.headers['x-forwarded-proto'] === 'https') ? '; Secure' : '';
     return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.round(days * 86_400)}${secure}`;
   };
-  const need = (ctx: Ctx, role: TokenRow['role']): TokenRow => {
-    const token = role === 'helper' ? ctx.req.headers.authorization?.replace(/^Bearer /, '') : cookies(ctx.req)['rwi_' + role];
-    const row = auth.who(token);
-    if (row?.role !== role) throw new Refused(401, role === 'lead' ? 'Bitte mit dem Leitungscode anmelden.' : 'Bitte neu anmelden.');
-    return row;
-  };
   const guess = async (ctx: Ctx, what: keyof typeof wrong, right: () => boolean | Promise<boolean>, message: string) => {
     // a device that signed in before counts for itself, so nobody else at home can use up its tries
-    const known = what === 'lead' ? auth.who(cookies(ctx.req).rwi_known) : null;
+    const known = what === 'lead' ? main.auth.who(cookies(ctx.req).rwi_known) : null;
     const address: [string, string] = known?.role === 'known' ? [known.hash, known.hash] : addressKeys(ctx.ip);
     if (wrong[what].blocked(address)) throw new Refused(429, 'Zu viele Fehlversuche. Bitte fünf Minuten warten.');
     // counted before the answer is known, so that many tries at the same moment do not slip through
@@ -154,123 +102,53 @@ export function createApp(db: Db, cfg: Config) {
     if (await right()) return undo();
     throw new Refused(403, message);
   };
-  /** Accounts that wait for the code: only who knows it may give a table that is in use to an account. */
-  const claims = new Map<string, { id: string; until: number }>();
   const MEMO = https ? '__Host-rwi_oidc' : 'rwi_oidc'; // with the prefix no neighbour below the same domain can set it
-  const signIn = (c: Ctx, name = '') => {
-    const known = auth.who(cookies(c.req).rwi_known)?.role === 'known';
-    const cookie = [setCookie(c, 'rwi_lead', auth.issue('lead', name), COOKIE_DAYS, !!name && https)];
-    const claim = claims.get(cookies(c.req).rwi_claim ?? '');
-    if (!name && claim && claim.until > Date.now()) auth.claim(claim.id);
-    if (!known) cookie.push(setCookie(c, 'rwi_known', auth.issue('known')));
-    return cookie;
+  /** A token names its game before the dot; the game itself decides whether the token is good. */
+  const gameOf = (token = '') => games.get(token.includes('.') ? token.split('.')[0]! : '') ?? main;
+  const leads = (c: Ctx) => {
+    const game = gameOf(lead(c));
+    const row = game.auth.who(lead(c));
+    return row?.role === 'lead' ? { game, row } : null;
   };
-  const go = (res: ServerResponse, to: string, cookie: string[]) =>
-    res.writeHead(303, { ...HEADERS, location: to, 'cache-control': 'no-store', 'set-cookie': cookie }).end();
-  /** No phone needs more than a few steps per second. */
-  const slowDown = (hash: string) => {
-    const now = Date.now();
-    const p = pace.get(hash);
-    if (!p || now - p.from > 10_000) {
-      if (pace.size > 500) pace.clear();
-      pace.set(hash, { from: now, count: 1 });
-    } else if (++p.count > MAX_STEPS) throw new Refused(429, 'Das war zu schnell hintereinander. Kurz warten.');
+  /** Pages that still show the game hear it at once. */
+  const leave = ({ game, row }: NonNullable<ReturnType<typeof leads>>) => {
+    game.db.dropToken(row.hash);
+    game.table.touch();
   };
+  /** Whoever comes in here has just proven that this game is theirs. */
+  const enter = (c: Ctx, game: Game, account = '') => {
+    const before = leads(c);
+    if (before) leave(before); // one game per browser: another tab must not go on in the old one
+    return setCookie(c, 'rwi_lead', game.auth.issue('lead', account), COOKIE_DAYS, !!account && https);
+  };
+  const byCode = (c: Ctx) => {
+    const known = main.auth.who(cookies(c.req).rwi_known)?.role === 'known';
+    return [enter(c, main), ...(known ? [] : [setCookie(c, 'rwi_known', main.auth.issue('known'))])];
+  };
+  const go = (c: Ctx, to: string, cookie: string[]) =>
+    c.res.writeHead(303, { ...HEADERS, location: to, 'cache-control': 'no-store', 'set-cookie': cookie }).end();
 
-  // --- what each side may see ---
-  const leadView = (): LeadView => ({
-    rev: table.rev,
-    adventureRev: table.adventureRev,
-    state: table.state,
-    steps: table.lastSteps(),
-    helpers: broker.helpers(),
-    times: db.times(),
-    players: [
-      ...new Set(
-        [...streams.values()]
-          .filter((s) => s.role === 'player')
-          .map((s) => auth.nameOf(s.hash))
-          .filter(Boolean),
-      ),
-      ...practice.heroes,
-    ],
-    join: { code: auth.joinCode, url: cfg.publicUrl },
-    ears: ears.state,
-    paid: paid?.state ?? null,
-    version: cfg.version,
-    practice: practice.active,
-  });
-  const playerView = (hash: string): PlayerView =>
-    playerViewOf(practice.heroes.includes(auth.nameOf(hash)) ? '' : auth.nameOf(hash), [
-      ...practice.heroes,
-      ...[...streams.values()].filter((x) => x.role === 'player' && x.hash !== hash).map((x) => auth.nameOf(x.hash)),
-    ]);
-  const playerViewOf = (name: string, taken: string[] = []): PlayerView => {
-    const { adventure: adv, state: s } = table;
-    const hero = adv.heroes.find((h) => h.name === name);
-    const a = s.action;
-    const asked = hero && a && !a.foeTurn && !a.sure && a.die == null && a.who === hero.name && sceneOf(adv, s);
-    return {
-      rev: table.rev,
-      art: adv.playerArt ?? 'village',
-      heroes: adv.heroes.map((h) => ({ name: h.name, sub: h.sub, portrait: h.portrait, taken: taken.includes(h.name) })),
-      me: hero
-        ? {
-            hero,
-            hp: s.hp[hero.name] ?? hero.hp,
-            uses: Object.fromEntries(hero.talents.map((t) => [t.name, s.uses[hero.name + '|' + t.name] ?? 0])),
-            ask: asked ? { id: a.id, skill: a.skill, mode: a.mode, weapon: weaponOf(hero, a)?.name ?? null } : null,
-          }
-        : null,
-    };
+  // --- accounts and their games ---
+  const accountOf = (c: Ctx) => accounts?.who(cookies(c.req).rwi_account) ?? null;
+  const needAccount = (c: Ctx) => {
+    const account = accountOf(c);
+    if (!accounts || !account) throw new Refused(401, 'Bitte mit deinem Konto anmelden.');
+    return { account, accounts };
   };
-  const stream = (ctx: Ctx, role: 'lead' | 'player', hash: string, view: () => unknown, over = () => {}) => {
-    const { res } = ctx;
-    res.writeHead(200, { ...HEADERS, 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
-    let last = '';
-    let open = true;
-    const write = (text: string) => {
-      if (open && !res.destroyed && !res.writableEnded) res.write(text);
-    };
-    const end = () => {
-      if (!open) return;
-      open = false;
-      clearInterval(beat);
-      streams.delete(res);
-      over();
-      if (role === 'player') table.touch();
-    };
-    const send = () => {
-      if (!open) return;
-      if (!db.token(hash)) {
-        write('event: bye\ndata: {}\n\n');
-        end();
-        res.end();
-        setTimeout(() => res.destroy(), 1000).unref(); // a page that does not hang up by itself
-        return;
-      }
-      const text = JSON.stringify(view());
-      if (text === last) return;
-      if (res.writableLength > 4_000_000) return res.destroy(); // reads nothing any more, and may come back
-      last = text;
-      write(`data: ${text}\n\n`);
-    };
-    // an event, not a comment, so that the page notices when it stops
-    const beat = setInterval(() => write('event: beat\ndata: {}\n\n'), 15_000);
-    res.on('error', end);
-    res.on('close', end);
-    const own = [...streams].filter(([, x]) => x.hash === hash);
-    for (const [old] of own.slice(0, Math.max(0, own.length - MAX_STREAMS + 1))) old.destroy();
-    streams.set(res, { role, hash, send, end });
-    send();
-    if (role === 'player') table.touch();
+  /** All games of an account, and nothing about those of others. */
+  const gamesOf = (account: string): Game[] => [
+    ...(main.auth.owner === account ? [main] : []),
+    ...accounts!.games(account).flatMap(({ id }) => games.get(id) ?? []),
+  ];
+  const ownGame = async (c: Ctx) => {
+    const { account } = needAccount(c);
+    const { id } = await readJson(c.req);
+    const game = gamesOf(account).find((g) => g.id === id);
+    if (!game) throw new Refused(404, 'Dieses Spiel gibt es nicht.');
+    return { account, game };
   };
-  table.watch(() => {
-    for (const s of [...streams.values()]) s.send();
-  });
 
   // --- routes ---
-  type Handler = (ctx: Ctx) => Promise<unknown> | unknown;
   const routes: Record<string, Handler> = {
     'GET /health': (c) => json(c.res, 200, { status: 'ok', version: cfg.version }),
     'GET /helfer.mjs': async (c) => {
@@ -280,26 +158,36 @@ export function createApp(db: Db, cfg: Config) {
 
     // game master
     'GET /api/lead/status': (c) => {
-      const row = auth.who(cookies(c.req).rwi_lead);
-      json(c.res, 200, {
-        setUp: auth.isSetUp,
-        in: row?.role === 'lead',
+      const account = accountOf(c);
+      const entry: Entry = {
+        setUp: main.auth.isSetUp,
+        in: !!leads(c),
         account: oidc && { label: oidc.label, url: cfg.publicUrl + '/api/lead/oidc' },
-      });
+        games: account
+          ? [...(main.auth.owner === account ? [{ id: '', created: null }] : []), ...accounts!.games(account)].map(({ id, created }) => ({
+              id,
+              title: games.get(id)?.table.adventure.title ?? null,
+              created,
+              open: leads(c)?.game.id === id,
+            }))
+          : null,
+        free: !!account && main.auth.isSetUp && !main.auth.owner,
+      };
+      json(c.res, 200, entry);
     },
     'POST /api/lead/setup': async (c) => {
       const b = await readJson(c.req);
-      await guess(c, 'setup', () => auth.isSetup(b.setup), 'Der Einrichtungscode stimmt nicht.');
+      await guess(c, 'setup', () => main.auth.isSetup(b.setup), 'Der Einrichtungscode stimmt nicht.');
       const secret = String(b.code ?? '');
       if (secret.length < 6 || secret.length > 100) throw new Refused(400, 'Der Leitungscode braucht mindestens 6 Zeichen.');
-      await auth.setLead(secret);
-      json(c.res, 200, {}, { 'set-cookie': signIn(c) });
-      table.touch();
+      await main.auth.setLead(secret);
+      json(c.res, 200, {}, { 'set-cookie': byCode(c) });
+      main.table.touch();
     },
     'POST /api/lead/login': async (c) => {
       const b = await readJson(c.req);
-      await guess(c, 'lead', () => auth.isLead(String(b.code ?? '').slice(0, 100)), 'Der Leitungscode stimmt nicht.');
-      json(c.res, 200, {}, { 'set-cookie': signIn(c) });
+      await guess(c, 'lead', () => main.auth.isLead(String(b.code ?? '').slice(0, 100)), 'Der Leitungscode stimmt nicht.');
+      json(c.res, 200, {}, { 'set-cookie': byCode(c) });
     },
     'GET /api/lead/oidc': async (c) => {
       if (!oidc) throw new Refused(404, 'Nicht gefunden');
@@ -307,10 +195,10 @@ export function createApp(db: Db, cfg: Config) {
       wrong.oidc.fail(addressKeys(c.ip));
       try {
         const { url, memo } = await oidc.begin();
-        go(c.res, url, [setCookie(c, MEMO, memo, SIGN_IN_MS / 86_400_000, https)]);
+        go(c, url, [setCookie(c, MEMO, memo, SIGN_IN_MS / 86_400_000, https)]);
       } catch (e) {
         console.error(e instanceof Error ? e.message : e);
-        go(c.res, '/leitung?anmeldung=fehler', []);
+        go(c, '/leitung?anmeldung=fehler', []);
       }
     },
     'GET /api/lead/oidc/callback': async (c) => {
@@ -321,239 +209,111 @@ export function createApp(db: Db, cfg: Config) {
         const undo = wrong.oidc.fail(addressKeys(c.ip));
         const { id } = await oidc.finish(c.url.searchParams, cookies(c.req)[MEMO] ?? '');
         undo();
-        if (auth.isSetUp && !auth.owner && auth.who(cookies(c.req).rwi_lead)?.role !== 'lead') {
-          for (const [k, v] of claims) if (v.until < Date.now() || claims.size > 100) claims.delete(k);
-          const key = code(24);
-          claims.set(key, { id, until: Date.now() + SIGN_IN_MS });
-          return go(c.res, '/leitung?anmeldung=erst_code', [used, setCookie(c, 'rwi_claim', key, SIGN_IN_MS / 86_400_000, https)]);
+        // the first game goes to the first account, but one that is in use only to somebody who is in it already
+        if (!main.auth.owner && (!main.auth.isSetUp || leads(c)?.game === main)) main.auth.claim(id);
+        const mine = gamesOf(id);
+        const cookie = [used, setCookie(c, 'rwi_account', accounts!.issue(id), COOKIE_DAYS, https)];
+        // on a shared browser nobody goes on in the game of the account before
+        const before = leads(c);
+        if (before && before.row.name && !mine.includes(before.game)) {
+          leave(before);
+          cookie.push(setCookie(c, 'rwi_lead', '', 0));
         }
-        // the table belongs to the first account; a list that is too wide must not open its secrets to others
-        if (!auth.claim(id)) throw new OidcError('nicht_erlaubt', 'sign-in: the table belongs to another account');
-        go(c.res, '/leitung', [used, ...signIn(c, id)]);
+        if (mine.length === 1) go(c, '/leitung', [...cookie, enter(c, mine[0]!, id)]);
+        else go(c, '/leitung?spiele', cookie);
       } catch (e) {
         console.error(e instanceof Error ? e.message : e);
-        go(c.res, '/leitung?anmeldung=' + (e instanceof OidcError ? e.reason : 'fehler'), [used]);
+        go(c, '/leitung?anmeldung=' + (e instanceof OidcError ? e.reason : 'fehler'), [used]);
       }
     },
     'POST /api/lead/logout': async (c) => {
-      const row = need(c, 'lead');
       await readJson(c.req);
-      db.dropToken(row.hash);
-      json(c.res, 200, {}, { 'set-cookie': setCookie(c, 'rwi_lead', '', 0) });
-    },
-    'GET /api/lead/live': (c) => stream(c, 'lead', need(c, 'lead').hash, leadView),
-    'GET /api/lead/adventure': (c) => {
-      need(c, 'lead');
-      json(c.res, 200, { rev: table.adventureRev, adventure: table.adventure });
-    },
-    'POST /api/lead/adventure': async (c) => {
-      need(c, 'lead');
-      const error = table.load(await readJson(c.req, 1024 * 1024));
-      if (error) throw new Refused(400, error);
-      json(c.res, 200, { rev: table.adventureRev });
-    },
-    'POST /api/lead/op': async (c) => {
-      need(c, 'lead');
-      const b = await readJson(c.req);
-      const op = readOp(b.op);
-      if (!op || typeof b.key !== 'string' || !/^[\w-]{6,64}$/.test(b.key)) throw new Refused(400, 'Unbekannter Schritt');
-      if (b.for !== undefined && b.for !== table.adventureRev) throw new Refused(400, 'Inzwischen ist ein anderes Abenteuer geladen.');
-      if ('at' in op) op.at = Date.now(); // rolls from the phones are timed by this clock too
-      json(c.res, 200, { rev: table.apply(op, b.key) });
-      practice.leadDid();
-    },
-    // a rehearsal with models as players
-    'GET /api/room/live': (c) => {
-      const { hash } = need(c, 'lead');
-      stream(c, 'lead', hash, () => practice.view(ears.state, cfg.version), practice.watch());
-    },
-    'GET /api/room/status': (c) => json(c.res, 200, { in: auth.who(cookies(c.req).rwi_lead)?.role === 'lead' }),
-    'POST /api/room/start': async (c) => {
-      need(c, 'lead');
-      const b = await readJson(c.req);
-      if (typeof b.own !== 'boolean' || !PACES.includes(b.pace as Pace)) throw new Refused(400, 'Unbekannter Schritt');
-      const phones = [...streams.values()].filter((x) => x.role === 'player').map((x) => auth.nameOf(x.hash));
-      const error = practice.start(b.own, b.pace as Pace, phones);
-      if (error) throw new Refused(409, error);
-      json(c.res, 200, {});
-    },
-    'POST /api/room/end': async (c) => {
-      need(c, 'lead');
-      await readJson(c.req);
-      const error = practice.end();
-      if (error) throw new Refused(409, error);
-      json(c.res, 200, {});
-    },
-    'POST /api/room/set': async (c) => {
-      need(c, 'lead');
-      const b = await readJson(c.req);
-      if (PACES.includes(b.pace as Pace)) practice.setPace(b.pace as Pace);
-      if (typeof b.paused === 'boolean') practice.pause(b.paused);
-      json(c.res, 200, {});
-    },
-    'POST /api/room/say': async (c) => {
-      need(c, 'lead');
-      const { text } = await readJson(c.req);
-      if (typeof text !== 'string' || !text.trim() || text.length > MAX_SAY) throw new Refused(400, 'Der Text ist leer oder zu lang.');
-      if (!practice.active) throw new Refused(409, 'Gerade läuft keine Übung.');
-      practice.say(text.trim());
-      json(c.res, 200, {});
-    },
-    'POST /api/lead/join-code': async (c) => {
-      need(c, 'lead');
-      await readJson(c.req);
-      auth.newJoinCode();
-      table.touch();
-      json(c.res, 200, {});
-    },
-    'POST /api/lead/paid': async (c) => {
-      need(c, 'lead');
-      const { name } = await readJson(c.req);
-      if (!paid || (name !== null && typeof name !== 'string') || !paid.choose(name)) throw new Refused(400, 'Unbekannter Schritt');
-      json(c.res, 200, {});
-    },
-    'POST /api/lead/pairing': async (c) => {
-      need(c, 'lead');
-      await readJson(c.req);
-      json(c.res, 200, { code: auth.startPairing() });
-    },
-    'POST /api/lead/hear-soon': async (c) => {
-      need(c, 'lead');
-      await readJson(c.req);
-      ears.warm().catch(() => {});
-      json(c.res, 202, {});
-    },
-    'POST /api/lead/hear': async (c) => {
-      need(c, 'lead');
-      if (c.req.headers['content-type'] !== 'application/octet-stream') throw new Refused(415, 'Ton erwartet');
-      const pcm = await body(c.req, (MAX_SECONDS + 2) * SAMPLE_RATE * 2);
-      if (pcm.length < SAMPLE_RATE / 2) return json(c.res, 200, { text: '' });
-      const from = Date.now();
-      try {
-        const text = await ears.hear(pcm);
-        json(c.res, 200, { text, ms: Date.now() - from });
-      } catch (e) {
-        throw new Refused(503, e instanceof Error ? e.message : 'Die Spracherkennung ist ausgefallen.');
-      }
+      const now = leads(c);
+      if (now) leave(now);
+      accounts?.leave(cookies(c.req).rwi_account);
+      json(c.res, 200, {}, { 'set-cookie': [setCookie(c, 'rwi_lead', '', 0), setCookie(c, 'rwi_account', '', 0)] });
     },
 
-    // players
+    // games of an account
+    'POST /api/account/open': async (c) => {
+      const { account, game } = await ownGame(c);
+      json(c.res, 200, {}, { 'set-cookie': enter(c, game, account) });
+    },
+    'POST /api/account/new': async (c) => {
+      const { account, accounts } = needAccount(c);
+      await readJson(c.req);
+      const refused = accounts.full(account);
+      if (refused) throw new Refused(409, refused);
+      const id = accounts.add(account);
+      let game: Game;
+      try {
+        game = open(id);
+      } catch (e) {
+        accounts.remove(id);
+        throw e;
+      }
+      json(c.res, 200, {}, { 'set-cookie': enter(c, game, account) });
+    },
+    'POST /api/account/delete': async (c) => {
+      const { account, accounts } = needAccount(c);
+      const { id } = await readJson(c.req);
+      if (id === '' && main.auth.owner === account) throw new Refused(409, 'Dieses Spiel gehört fest zur Installation.');
+      const row = accounts.games(account).find((r) => r.id === id);
+      if (!row) throw new Refused(404, 'Dieses Spiel gibt es nicht.');
+      const game = games.get(row.id); // missing when its file can not be read
+      games.delete(row.id);
+      game?.close();
+      game?.db.close();
+      accounts.remove(row.id);
+      json(c.res, 200, {});
+    },
+    /** The first game had a code before there were accounts: whoever knows it takes it along. */
+    'POST /api/account/claim': async (c) => {
+      const { account } = needAccount(c);
+      const b = await readJson(c.req);
+      if (main.auth.owner) throw new Refused(409, 'Dieses Spiel gehört schon zu einem Konto.');
+      await guess(c, 'lead', () => main.auth.isLead(String(b.code ?? '').slice(0, 100)), 'Der Leitungscode stimmt nicht.');
+      if (!main.auth.claim(account)) throw new Refused(409, 'Dieses Spiel gehört schon zu einem Konto.');
+      json(c.res, 200, {}, { 'set-cookie': enter(c, main, account) });
+    },
+
+    // a code leads into the game that it belongs to
     'POST /api/play/join': async (c) => {
       const b = await readJson(c.req);
-      await guess(c, 'join', () => auth.isJoin(b.code), 'Diesen Beitrittscode gibt es nicht.');
-      json(c.res, 200, {}, { 'set-cookie': setCookie(c, 'rwi_player', auth.issue('player')) });
+      let game: Game | undefined;
+      await guess(
+        c,
+        'join',
+        () => !!(game = [...games.values()].find((g) => g.auth.isJoin(b.code))),
+        'Diesen Beitrittscode gibt es nicht.',
+      );
+      json(c.res, 200, {}, { 'set-cookie': setCookie(c, 'rwi_player', game!.auth.issue('player')) });
     },
-    'GET /api/play/live': (c) => {
-      const row = need(c, 'player');
-      stream(c, 'player', row.hash, () => playerView(row.hash));
-    },
-    'GET /api/play/status': (c) => json(c.res, 200, { in: auth.who(cookies(c.req).rwi_player)?.role === 'player' }),
-    'POST /api/play/hero': async (c) => {
-      const row = need(c, 'player');
-      const b = await readJson(c.req);
-      slowDown(row.hash);
-      const name = b.name === null ? '' : String(b.name);
-      if (name && !table.adventure.heroes.some((h) => h.name === name)) throw new Refused(400, 'Diese Figur gibt es nicht.');
-      if (practice.heroes.includes(name)) throw new Refused(409, 'Diese Figur spielt gerade eine KI.');
-      db.nameToken(row.hash, name);
-      table.touch();
-      json(c.res, 200, {});
-    },
-    'POST /api/play/do': async (c) => {
-      const row = need(c, 'player');
-      const hero = table.adventure.heroes.find((h) => h.name === row.name);
-      if (!hero || practice.heroes.includes(hero.name)) throw new Refused(409, 'Wähl zuerst eine Figur.');
-      slowDown(row.hash);
-      const b = await readJson(c.req);
-      if (typeof b.key !== 'string' || !/^[\w-]{6,64}$/.test(b.key)) throw new Refused(400, 'Unbekannter Schritt');
-      const key = row.hash.slice(0, 12) + '.' + b.key;
-      const num = (v: unknown, min: number, max: number) =>
-        Number.isInteger(v) && (v as number) >= min && (v as number) <= max ? (v as number) : null;
-      if (b.type === 'hp') {
-        const by = num(b.by, -1, 1);
-        if (by) table.apply({ type: 'hp', who: hero.name, by }, key);
-      } else if (b.type === 'use') {
-        const used = num(b.used, 0, 12);
-        if (used != null) table.apply({ type: 'use', who: hero.name, talent: String(b.talent), used }, key);
-      } else if (b.type === 'roll') {
-        const n = num(b.n, 1, 20);
-        if (n == null) throw new Refused(400, 'Unbekannter Wurf');
-        const both =
-          Array.isArray(b.both) && b.both.length === 2 && b.both.every((x) => num(x, 1, 20) != null)
-            ? (b.both as [number, number])
-            : undefined;
-        const roll: PhoneRoll = {
-          id: randomUUID(),
-          who: hero.name,
-          label: String(b.label ?? '').slice(0, 60),
-          n,
-          both,
-          damage: num(b.damage, 0, 200) ?? undefined,
-          at: Date.now(),
-        };
-        table.apply({ type: 'phone', roll }, key);
-      } else throw new Refused(400, 'Unbekannter Schritt');
-      json(c.res, 200, {});
-    },
-
-    // helpers on a computer of the game master
     'POST /api/helper/pair': async (c) => {
       const b = await readJson(c.req);
-      await guess(c, 'pair', () => auth.pair(b.code), 'Der Kopplungscode stimmt nicht oder ist abgelaufen.');
-      json(c.res, 200, { token: auth.issue('helper', String(b.name ?? 'Helfer').slice(0, 30)) });
+      let game: Game | undefined;
+      await guess(
+        c,
+        'pair',
+        () => !!(game = [...games.values()].find((g) => g.auth.pair(b.code))),
+        'Der Kopplungscode stimmt nicht oder ist abgelaufen.',
+      );
+      // a computer that already helps in this game keeps its sign-in, and its helper goes on undisturbed
+      const now = c.req.headers.authorization?.replace(/^Bearer /, '');
+      if (game!.auth.who(now)?.role === 'helper') return json(c.res, 200, { same: true });
+      json(c.res, 200, { token: game!.auth.issue('helper', String(b.name ?? 'Helfer').slice(0, 30)) });
     },
-    'GET /api/helper/guide': (c) => {
-      need(c, 'helper');
-      json(c.res, 200, { guide: GUIDE, action: ACTION_SCHEMA, idea: IDEA_SCHEMA });
-    },
-    'POST /api/helper/next': async (c) => {
-      need(c, 'helper');
-      const b = await readJson(c.req);
-      const gone = new AbortController();
-      c.res.on('close', () => gone.abort());
-      const r = await broker.next(String(b.name ?? 'Helfer').slice(0, 30), 25_000, gone.signal);
-      json(c.res, 200, { request: r?.data ?? null });
-    },
-    'POST /api/helper/answer': async (c) => {
-      need(c, 'helper');
-      const b = await readJson(c.req, 128 * 1024);
-      json(c.res, 200, broker.answer(String(b.name ?? 'Helfer').slice(0, 30), b.anfrage, b));
-    },
-
-    'POST /api/helper/play/next': async (c) => {
-      const row = need(c, 'helper');
-      const { can } = await readJson(c.req);
-      const list = (['claude', 'codex'] as const).filter((p) => Array.isArray(can) && can.includes(p));
-      const gone = new AbortController();
-      c.res.on('close', () => gone.abort());
-      json(c.res, 200, { job: await practice.next(row.hash, list, 25_000, gone.signal) });
-    },
-    'POST /api/helper/play/answer': async (c) => {
-      need(c, 'helper');
-      const b = await readJson(c.req);
-      json(c.res, 200, { taken: practice.answer(b.id, b) });
-    },
-
-    'POST /mcp': async (c) => {
-      if (!cfg.apiKey || !same(c.req.headers.authorization ?? '', 'Bearer ' + cfg.apiKey)) {
-        return json(c.res, 401, { error: 'unauthorized' }, { 'www-authenticate': 'Bearer' });
-      }
-      const gone = new AbortController();
-      c.res.on('close', () => gone.abort());
-      let raw: unknown;
-      try {
-        raw = JSON.parse((await body(c.req, 1024 * 1024)).toString('utf8'));
-      } catch (e) {
-        if (e instanceof Refused) throw e;
-        return json(c.res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } });
-      }
-      const client = String(c.req.headers[cfg.clientHeader] ?? '').slice(0, 40);
-      const name = client === 'chatgpt' ? cfg.eventHelper : client || 'KI';
-      const list = Array.isArray(raw) ? raw.slice(0, 20) : [raw];
-      const answers = (await Promise.all(list.map((m) => mcp.message(name, m, gone.signal)))).filter((x) => x);
-      if (!answers.length) return void c.res.writeHead(202, HEADERS).end();
-      json(c.res, 200, Array.isArray(raw) ? answers : answers[0]);
-    },
+  };
+  /** What is not above belongs to one game. */
+  const routeOf = (c: Ctx, name: string): Handler | undefined => {
+    if (Object.hasOwn(routes, name)) return routes[name];
+    if (!Object.hasOwn(main.routes, name)) return;
+    if (c.url.pathname === '/mcp') return main.routes[name];
+    const token = TOKEN.find(([path]) => path.test(c.url.pathname))?.[1](c);
+    const game = gameOf(token);
+    const meant = c.req.headers['x-rwi-game'];
+    if (meant !== undefined && meant !== game.id) throw new Refused(400, 'In diesem Browser ist inzwischen ein anderes Spiel offen.');
+    return game.routes[name];
   };
 
   const file = async (c: Ctx) => {
@@ -590,7 +350,7 @@ export function createApp(db: Db, cfg: Config) {
         : '';
       const ctx: Ctx = { req, res, url, ip: forwarded || req.socket.remoteAddress || '?' };
       const method = req.method ?? 'GET';
-      const route = routes[`${method} ${url.pathname}`];
+      const route = routeOf(ctx, `${method} ${url.pathname}`);
       if (route) {
         // another website must not be able to act with the cookie of this one
         const site = req.headers['sec-fetch-site'];
@@ -610,21 +370,19 @@ export function createApp(db: Db, cfg: Config) {
 
   return {
     server,
-    table,
-    auth,
-    broker,
-    practice,
+    ...main, // most of the time there is only this one
+    games,
+    accounts,
     ears,
     close() {
-      broker.stop();
-      practice.stop();
+      if (!games.size) return;
+      for (const g of games.values()) g.close();
       ears.stop();
-      for (const [res, x] of [...streams]) {
-        x.end();
-        res.end();
-      }
       server.close();
       server.closeAllConnections();
+      for (const g of games.values()) if (g !== main) g.db.close();
+      accounts?.close();
+      games.clear();
     },
   };
 }

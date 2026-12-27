@@ -460,7 +460,7 @@ async function call(path, body) {
   return data;
 }
 
-/** The stored sign-in still counts: then a new code is not needed. */
+/** The stored sign-in still counts: then an old code does no harm. */
 async function known(url) {
   if (!table?.token || table.url !== url) return false;
   try {
@@ -478,21 +478,25 @@ if (address && code) {
   try {
     url = new URL(address).origin;
     const pid = runningPid();
-    if (await known(url)) {
+    const before = table;
+    // with the stored sign-in the app can say whether the code belongs to the same game
+    table = { url, claude: env.RWI_CLAUDE, ...(before?.url === url && { token: before.token }) };
+    let answer;
+    try {
+      answer = await call('/api/helper/pair', { code, name: hostname() });
+    } catch (e) {
+      table = before;
+      if (!(await known(url))) throw e;
+      answer = {};
+      if (e instanceof Gone) say('Dieser Code gilt nicht mehr. Es bleibt bei dem Spiel, mit dem dieser Rechner schon verbunden ist.');
+    }
+    if (!answer.token) {
       if (pid) {
         say(`Der Helfer läuft schon und ist mit ${url} verbunden.`);
         quit();
       }
     } else {
-      const next = { url, claude: env.RWI_CLAUDE };
-      const before = table;
-      table = next;
-      try {
-        next.token = (await call('/api/helper/pair', { code, name: hostname() })).token;
-      } catch (e) {
-        table = before;
-        throw e;
-      }
+      table.token = answer.token;
       if (pid && !end(pid)) throw new Unusable(STUCK); // it belongs to another table, or is no longer let in
       mkdirSync(store, { recursive: true, mode: 0o700 });
       writeFileSync(file, JSON.stringify(table), { mode: 0o600 });

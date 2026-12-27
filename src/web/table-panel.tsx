@@ -218,6 +218,11 @@ export function TablePanel(p: { adv: Adventure; s: State; view: LeadView; store:
           </button>
         </div>
       )}
+      {view.accounts && (
+        <a class="link" href="/leitung?spiele">
+          Andere Spiele
+        </a>
+      )}
       <button class="link" onClick={() => attempt(async () => (await api('/api/lead/logout', {}), p.out()))}>
         Hier abmelden
       </button>

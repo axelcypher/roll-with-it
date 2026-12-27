@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 export interface TokenRow {
   hash: string;
-  role: 'lead' | 'player' | 'helper' | 'known';
+  role: 'lead' | 'player' | 'helper' | 'known' | 'account';
   name: string;
   created: number;
   seen: number;
@@ -93,7 +93,7 @@ export class Db {
   }
   /** Signs out every game master who came in with an account. */
   dropAccounts() {
-    this.db.exec("DELETE FROM token WHERE role = 'lead' AND name <> ''");
+    this.db.exec("DELETE FROM token WHERE role = 'account' OR (role = 'lead' AND name <> '')");
   }
   dropOldTokens(before: number) {
     this.db.prepare('DELETE FROM token WHERE seen < ?').run(before);

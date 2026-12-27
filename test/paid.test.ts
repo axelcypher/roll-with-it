@@ -64,6 +64,7 @@ async function start(t: TestContext, cap = 5, both = false) {
     publicUrl: '',
     trustProxy: false,
     modelDir: '',
+    gamesDir: '/nowhere',
     threads: 1,
     eventHelper: 'Bote',
     clientHeader: 'x',

@@ -21,7 +21,17 @@ export interface LeadView {
   } | null;
   ears: 'off' | 'loading' | 'ready' | 'broken';
   version: string;
+  game: string; // which of the games on this server
+  accounts: boolean; // there can be more than one
   practice: boolean; // the table is only a rehearsal right now
+}
+/** What the page of the game master knows before anybody is signed in to a game. */
+export interface Entry {
+  setUp: boolean;
+  in: boolean;
+  account: { label: string; url: string } | null;
+  games: { id: string; title: string | null; created: number | null; open: boolean }[] | null; // null = no account signed in; no title = its file can not be read
+  free: boolean; // the first game has a code and does not belong to an account yet
 }
 /** What a player gets: the own sheet and nothing about scenes, foes or notes. */
 export interface PlayerView {
@@ -76,5 +86,6 @@ export interface RoomView {
   rolled: string | null; // whose number waits on the page of the game master
   used: { claude: number; codex: number; claudeMax: number; codexMax: number };
   ears: LeadView['ears'];
+  game: string; // which of the games on this server
   version: string;
 }

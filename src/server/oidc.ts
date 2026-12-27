@@ -16,7 +16,7 @@ export interface Person {
 }
 /** What went wrong in the sign-in; `reason` is one of the short words that the page explains. */
 export class OidcError extends Error {
-  reason: 'abgelaufen' | 'nicht_erlaubt' | 'erst_code' | 'fehler';
+  reason: 'abgelaufen' | 'nicht_erlaubt' | 'fehler';
   constructor(reason: OidcError['reason'], message: string) {
     super(message);
     this.reason = reason;

@@ -1980,6 +1980,51 @@ body {
   line-height: 56px;
   text-decoration: none;
 }
+/* the list of games: rows with a line between them */
+.tor .spiele {
+  display: grid;
+  gap: 16px;
+  width: min(560px, calc(100vw - 48px));
+  justify-items: start;
+}
+.tor .spiele > p,
+.tor .sicher {
+  color: var(--mut);
+  font-size: 17px;
+}
+.tor .spiele ul {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tor .spiele li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  border-top: 1px solid var(--line);
+}
+.tor .spiele li:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.tor .auf {
+  flex: 1 1 260px;
+  display: grid;
+  gap: 2px;
+  padding: 14px 0;
+  text-align: left;
+}
+.tor .auf b {
+  font-family: Fraunces, Georgia, serif;
+  font-size: 21px;
+}
+.tor .auf:hover b {
+  color: var(--gold);
+}
+.tor .auf span {
+  color: var(--mut);
+}
 .tor .fehler {
   color: var(--s);
   font-weight: 600;
