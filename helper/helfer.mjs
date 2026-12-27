@@ -62,7 +62,6 @@ class Paid extends Error {}
 class Claude {
   constructor(system) {
     this.system = system;
-    this.start();
   }
   start() {
     this.answers = 0;
@@ -106,7 +105,8 @@ class Claude {
     this.child = null;
     child?.kill();
   }
-  ask(question) {
+  async ask(question) {
+    await (claudeChecked ??= checkClaude());
     if (!this.child) this.start();
     return new Promise((done, fail) => {
       const end = (fn) => (v) => {
@@ -132,19 +132,38 @@ class Claude {
   }
 }
 
+/** Asks a program how it is signed in; costs nothing. */
+async function signIn(command, params, name) {
+  const child = run(command, params);
+  child.stdin.end();
+  let text = '';
+  for (const out of [child.stdout, child.stderr]) out.on('data', (d) => (text = (text + d).slice(-4000)));
+  await new Promise((done, fail) => {
+    child.on('error', (e) => fail(new Error(e.code === 'ENOENT' ? name + ' ist nicht installiert' : e.message)));
+    child.on('close', done);
+  });
+  return text;
+}
+let claudeChecked = null;
+/** Only a sign-in with claude.ai is part of the subscription. Checked before the first question goes out. */
+async function checkClaude() {
+  const text = await signIn('claude', ['auth', 'status'], 'Claude Code');
+  let status = {};
+  try {
+    status = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
+  } catch {
+    // an old version without this command
+  }
+  if (status.loggedIn && status.authMethod === 'claude.ai' && !status.apiKeySource) return;
+  throw new Paid('Claude Code ist nicht mit dem Abo angemeldet. Bitte so anmelden: claude, dann /login und das Abo wählen');
+}
+
 let files = 0;
 let codexChecked = false;
 /** Only the sign-in with ChatGPT is part of the subscription. */
 async function checkCodex() {
   if (codexChecked) return;
-  const child = run('codex', ['login', 'status']);
-  child.stdin.end();
-  let text = '';
-  for (const out of [child.stdout, child.stderr]) out.on('data', (d) => (text = (text + d).slice(-500)));
-  await new Promise((done, fail) => {
-    child.on('error', (e) => fail(new Error(e.code === 'ENOENT' ? 'Codex ist nicht installiert' : e.message)));
-    child.on('close', done);
-  });
+  const text = await signIn('codex', ['login', 'status'], 'Codex');
   if (!/ChatGPT/i.test(text)) throw new Paid('Codex ist nicht mit ChatGPT angemeldet. Bitte mit dem Abo anmelden: codex login');
   codexChecked = true;
 }

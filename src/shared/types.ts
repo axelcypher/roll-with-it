@@ -11,6 +11,7 @@ export interface Weapon {
   dice: [count: number, faces: number];
   plus: number;
   note?: string;
+  sure?: boolean; // always hits
 }
 export interface Talent {
   name: string;
@@ -35,7 +36,7 @@ export interface Hero {
   bench?: boolean; // does not play at first, for example a spare character
 }
 
-/** A rule that waits for the next roll. */
+/** A rule that waits for the next roll; without mode and dc it is only a reminder ("misses the next turn"). */
 export interface Next {
   who?: string; // a hero; empty = anyone
   talkOnly?: boolean;
@@ -48,6 +49,7 @@ export interface Effect {
   self?: number;
   foes?: [index: number, hp: number][];
   counter?: number;
+  done?: boolean; // the scene is won
   next?: Omit<Next, 'who'> & { self?: boolean };
 }
 export interface Outcome {
@@ -66,6 +68,8 @@ export interface Key {
   skill?: string;
   target?: number;
   win?: Outcome; // then there is nothing to roll
+  no?: Outcome; // nothing to roll either, because it can not work: a wrong answer to a riddle
+  outcomes?: Outcomes; // what this roll brings to light
 }
 export interface Example extends Outcomes {
   who: string;
@@ -98,8 +102,10 @@ export interface Scene {
   outcomes: Outcomes;
   more?: Partial<Record<Result, Outcome[]>>; // further texts that take turns with outcomes
   quiet?: Outcomes; // when nobody should notice: sneaking and nimble fingers
+  look?: Outcomes; // when somebody searches, listens or knows something
   keys?: Key[];
-  done?: { foesLeft?: number; lines: string[]; question: string }; // when the counter is full or only so many foes stand
+  // when an effect says so, the counter is full or only so many foes stand
+  done?: { foesLeft?: number; lines: string[]; question: string };
   hits?: { k: string[]; h: string[] };
   foeTurns?: { k: string[][]; s: string[][] };
   examples: Example[];
@@ -142,7 +148,10 @@ export interface Action {
   weapon: number | null; // of the hero; null = something improvised
   sure: boolean; // works without a roll
   key: number | null;
-  took: Next | null; // the waiting rule that this roll uses up
+  took: Next[]; // the waiting rules that this roll uses up
+  all: boolean; // an attack on every foe at once
+  heal: string | null; // the hero who gets hit points back
+  mate: number | null; // a foe that can still talk and act
   ask: number;
   variant: number;
   example: number | null;
@@ -162,12 +171,12 @@ export interface PhoneRoll {
 }
 export interface Undo {
   scene: number;
-  who: string;
-  self: number;
+  hp: [who: string, by: number][];
   foes: [number, number][];
   counter: number;
   note: string | null;
-  next: Next | null;
+  waiting: Next[];
+  solved: boolean;
   text: string;
   plan: string | null;
 }
@@ -177,8 +186,9 @@ export interface State {
   foes: number[][];
   counters: number[];
   notes: Note[];
-  next: Next | null;
-  used: { scene: number; text: string }[];
+  waiting: Next[];
+  solved: boolean[]; // scenes that are won
+  used: { scene: number; who: string; text: string }[];
   seen: boolean[];
   away: string[]; // heroes that nobody plays tonight
   uses: Record<string, number>; // "hero|talent" -> used up
@@ -195,7 +205,7 @@ export type Op =
   | { type: 'foeTurn'; id: string; at: number }
   | { type: 'adjust'; id: string; patch: Partial<Pick<Action, AdjustKey>> }
   | { type: 'who'; who: string }
-  | { type: 'roll'; id: string; n: number; phone?: string }
+  | { type: 'roll'; id: string; n: number; phone?: string; source?: Action['source'] }
   | { type: 'finish'; id: string; apply: boolean; note: string }
   | { type: 'undo' }
   | { type: 'scene'; scene: number }
@@ -219,5 +229,19 @@ export type ServerOp =
   | { type: 'ideaAnswer'; id: string; by: string; idea: Idea }
   | { type: 'phone'; roll: PhoneRoll };
 
-export const ADJUST_KEYS = ['skill', 'target', 'mode', 'tool', 'foe', 'ask', 'variant', 'source', 'damage', 'weapon', 'sure'] as const;
+export const ADJUST_KEYS = [
+  'skill',
+  'target',
+  'mode',
+  'tool',
+  'foe',
+  'ask',
+  'variant',
+  'source',
+  'damage',
+  'weapon',
+  'sure',
+  'tired',
+  'heal',
+] as const;
 export type AdjustKey = (typeof ADJUST_KEYS)[number];

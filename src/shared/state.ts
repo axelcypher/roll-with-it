@@ -1,7 +1,19 @@
 /** The table as a reducer: the server applies every step, the page applies its own steps at once. No clock, no chance. */
-import { DEFAULT_TARGET, REPEAT, heroOf, outcomeOf, sceneOf } from './rules.ts';
+import { DEFAULT_TARGET, HEAL_TARGET, REPEAT, damageOf, heroOf, outcomeOf, sceneOf } from './rules.ts';
 import { ADJUST_KEYS, type Action, type Adventure, type Next, type ServerOp, type State, type Undo } from './types.ts';
-import { ASK_OPTIONS, findKey, findWeapon, guessSkill, kindOf, readPlan, sameTrick } from './words.ts';
+import {
+  ASK_OPTIONS,
+  findKey,
+  findWeapon,
+  guessSkill,
+  isTrivial,
+  kindOf,
+  meansAll,
+  plain,
+  readHeal,
+  readPlan,
+  sameTrick,
+} from './words.ts';
 
 const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
 const MAX_NOTES = 60;
@@ -15,7 +27,8 @@ export function freshState(adv: Adventure): State {
     foes: adv.scenes.map((s) => s.foes.map((f) => f.hp)),
     counters: adv.scenes.map(() => 0),
     notes: adv.notes.map((text, i) => ({ id: 'start-' + i, text })),
-    next: null,
+    waiting: [],
+    solved: adv.scenes.map(() => false),
     used: [],
     seen: adv.scenes.map(() => false),
     away: adv.heroes.filter((h) => h.bench).map((h) => h.name),
@@ -47,9 +60,12 @@ const newAction = (s: State, id: string, at: number, who: string): Action => ({
   weapon: null,
   sure: false,
   key: null,
-  took: null,
+  took: [],
+  all: false,
+  heal: null,
+  mate: firstUp(s.foes[s.scene] ?? []),
   ask: s.turn % ASK_OPTIONS,
-  variant: s.turn % 3,
+  variant: s.turn,
   example: null,
   die: null,
   damage: null,
@@ -57,15 +73,40 @@ const newAction = (s: State, id: string, at: number, who: string): Action => ({
   ai: { status: s.ai ? 'none' : 'off', since: at },
 });
 
-const waits = (n: Next, scene: boolean, who: string, skill: string) =>
-  scene && (!n.who || n.who === who) && (!n.talkOnly || kindOf(skill) === 'talk');
+const firstUp = (row: number[]) => (row.some((hp) => hp > 0) ? row.findIndex((hp) => hp > 0) : null);
+const EVEN = 'Vorteil und Nachteil heben sich auf.';
+
+/** The rules that wait for exactly this roll. */
+function take(waiting: Next[], who: string, skill: string) {
+  const fits = (n: Next) => (!n.who || n.who === who) && (!n.talkOnly || kindOf(skill) === 'talk');
+  const took = waiting.filter(fits);
+  const has = (mode: number) => took.some((n) => n.mode === mode);
+  return {
+    took,
+    rest: waiting.filter((n) => !fits(n)),
+    mode: (has(1) === has(2) ? 0 : has(1) ? 1 : 2) as Action['mode'],
+    dc: took.reduce((sum, n) => sum + (n.dc ?? 0), 0),
+    why: [...took.map((n) => n.why), ...(has(1) && has(2) ? [EVEN] : [])].filter((t, i, all) => all.indexOf(t) === i).join(' '),
+  };
+}
+/** Hands the waiting rules out again after the hero or the kind of roll changed. */
+function retake(s: State, before: Action, next: Action): State {
+  const old = take(before.took, before.who, before.skill);
+  const now = take([...before.took, ...s.waiting], next.who, next.skill);
+  const mode = before.mode === old.mode ? now.mode : next.mode; // unless the game master chose it
+  return {
+    ...s,
+    waiting: now.rest,
+    action: { ...next, took: now.took, mode, why: now.why, target: next.target - old.dc + now.dc },
+  };
+}
 
 /** Puts the open action aside. A plan that was never rolled did not happen: its waiting rule comes back. */
 function close(s: State): State {
   const a = s.action;
   if (!a) return s;
-  if (a.die == null && !a.sure) return { ...s, action: null, next: a.took ?? s.next };
-  return { ...s, action: null, used: a.foeTurn ? s.used : [...s.used, { scene: s.scene, text: a.text }].slice(-80) };
+  if (a.die == null && !a.sure) return { ...s, action: null, waiting: [...a.took, ...s.waiting] };
+  return { ...s, action: null, used: a.foeTurn ? s.used : [...s.used, { scene: s.scene, who: a.who, text: a.text }].slice(-80) };
 }
 
 /** The foe with this number, or the next one that still stands. */
@@ -80,21 +121,35 @@ function act(adv: Adventure, before: State, op: Extract<ServerOp, { type: 'act' 
   if (!text) return before;
   const s = close(before);
   const scene = sceneOf(adv, s);
-  const example = op.example != null ? scene.examples[op.example] : undefined;
   const named = adv.heroes.find((h) => text.startsWith(h.name + ' '))?.name;
+  const typed = scene.examples.findIndex((e) => plain(e.text) === plain(text) && e.who === (named ?? op.who));
+  const number = op.example ?? (typed < 0 ? null : typed);
+  const example = number == null ? undefined : scene.examples[number];
   const hero = heroOf(adv, example?.who ?? named ?? op.who);
   const plan = readPlan(text, scene);
   const found = example ? -1 : findKey(text, scene);
   const key = scene.keys?.[found];
-  const guessed = key?.skill ?? guessSkill(text, scene.foes.length > 0);
+  const heal = example || key ? null : readHeal(text, hero, adv.heroes, (h) => s.hp[h.name] ?? h.hp);
+  const guessed = key?.skill ?? (heal ? 'Heilkunde' : guessSkill(text, scene.foes.length > 0));
   const skill = example?.skill ?? guessed ?? 'Geschick';
-  const foe = skill === 'Angriff' && plan.foe == null && scene.foes.length ? (scene.foeIndex ?? 0) : plan.foe;
-  const weapon = skill === 'Angriff' ? findWeapon(text, hero, plan.tool) : null;
-  const sure = !!key?.win;
-  // hitting twice with the sword is no trick
-  const tired = !sure && weapon == null && s.used.some((u) => u.scene === s.scene && sameTrick(text, u.text, scene));
-  const next = !sure && s.next && waits(s.next, true, hero.name, skill) ? s.next : null;
-  const base = example?.target ?? key?.target ?? (skill === 'Angriff' && foe != null ? scene.foeArmor : DEFAULT_TARGET);
+  const attack = skill === 'Angriff';
+  const foe = attack && plan.foe == null && scene.foes.length ? (scene.foeIndex ?? 0) : plan.foe;
+  const weapon = attack ? findWeapon(text, hero, plan.tool) : null;
+  const sure =
+    !!(key?.win ?? key?.no) ||
+    !!heal?.sure ||
+    (!example && isTrivial(text)) ||
+    (weapon != null && foe != null && !!hero.weapons[weapon]!.sure);
+  // hitting twice with the sword is no trick, and neither is what the scene asks for
+  const tired =
+    !sure &&
+    !example &&
+    !key &&
+    !heal &&
+    weapon == null &&
+    s.used.some((u) => u.scene === s.scene && u.who === hero.name && sameTrick(text, u.text, scene));
+  const rules = sure ? { took: [], rest: s.waiting, mode: 0 as const, dc: 0, why: '' } : take(s.waiting, hero.name, skill);
+  const base = example?.target ?? key?.target ?? (heal ? HEAL_TARGET : attack && foe != null ? scene.foeArmor : DEFAULT_TARGET);
   const action: Action = {
     ...newAction(s, op.id, op.at, hero.name),
     text,
@@ -104,45 +159,50 @@ function act(adv: Adventure, before: State, op: Extract<ServerOp, { type: 'act' 
     weapon,
     sure,
     key: key ? found : null,
-    took: next,
+    took: rules.took,
+    all: attack && meansAll(text),
+    heal: heal?.who ?? null,
     tired,
-    target: base + (tired ? REPEAT : 0) + (next?.dc ?? 0),
-    mode: next?.mode ?? 0,
-    why: next?.why ?? '',
-    guess: example || key ? 0 : guessed ? 1 : 2,
+    target: base + (tired ? REPEAT : 0) + rules.dc,
+    mode: rules.mode,
+    why: rules.why,
+    guess: example || key || heal || sure ? 0 : guessed ? 1 : 2,
     free: !example && !guessed,
-    example: example ? op.example! : null,
+    example: example ? number : null,
     source: example ? 'prepared' : 'kit',
   };
-  return { ...s, turn: s.turn + 1, action, next: next ? null : s.next, idea: null };
+  return { ...s, turn: s.turn + 1, action, waiting: rules.rest, idea: null };
 }
 
 function finish(adv: Adventure, s: State, a: Action, apply: boolean, noteId: string): State {
   const done = close(s);
-  if (a.die == null && !a.sure) return done;
+  // a roll from a phone was meant for this plan
+  if (a.die == null && !a.sure) return { ...done, rolls: s.rolls.filter((r) => r.who !== a.who) };
   done.seen = s.seen.map((v, i) => v || i === s.scene);
   const scene = sceneOf(adv, s);
   const o = outcomeOf(adv, scene, a);
   if (!apply || !o) return done;
   const e = o.effect ?? {};
-  const hero = heroOf(adv, a.who);
   const undo: Undo = {
     scene: s.scene,
-    who: a.who,
-    self: 0,
+    hp: [],
     foes: [],
     counter: 0,
     note: null,
-    next: s.next,
+    waiting: done.waiting.length || a.took.length ? [...a.took, ...s.waiting] : [],
+    solved: s.solved[s.scene] ?? false,
     text: o.after,
     plan: a.foeTurn ? null : a.text,
   };
-  if (e.self) {
-    const now = s.hp[a.who] ?? hero.hp;
-    const then = clamp(now + e.self, 0, hero.hp);
-    undo.self = then - now;
-    done.hp = { ...s.hp, [a.who]: then };
-  }
+  const change = (name: string, by: number) => {
+    const full = heroOf(adv, name).hp;
+    const now = done.hp[name] ?? full;
+    const then = clamp(now + by, 0, full);
+    undo.hp.push([name, then - now]);
+    done.hp = { ...done.hp, [name]: then };
+  };
+  if (e.self) change(a.who, e.self);
+  if (a.heal && o.result !== 's') change(a.heal, damageOf(adv, scene, a));
   if (e.foes?.length) {
     const row = [...(s.foes[s.scene] ?? [])];
     for (const [i, by] of e.foes) {
@@ -160,15 +220,18 @@ function finish(adv: Adventure, s: State, a: Action, apply: boolean, noteId: str
     done.counters = s.counters.map((c, i) => (i === s.scene ? then : c));
   }
   if (e.next) {
-    const { self, ...next } = e.next;
-    done.next = { ...next, ...(self ? { who: a.who } : {}) };
+    const { self, ...rest } = e.next;
+    const next: Next = { ...rest, ...(self ? { who: a.who } : {}) };
+    const same = (n: Next) => n.who === next.who && n.mode === next.mode && n.dc === next.dc && n.talkOnly === next.talkOnly;
+    done.waiting = [...done.waiting.filter((n) => !same(n)), next].slice(-12);
   }
-  if (!(a.foeTurn && o.result === 'k') && o.after) {
+  if (e.done) done.solved = s.solved.map((v, i) => v || i === s.scene);
+  // the slip keeps what still matters later, not every scratch
+  const matters = !!(e.next || e.done || e.counter || (a.key != null && a.sure));
+  if (matters && o.after && !s.notes.some((n) => n.text === o.after)) {
     undo.note = noteId;
-    done.notes = [{ id: noteId, text: o.after, fresh: true }, ...s.notes.map((n) => (n.fresh ? { ...n, fresh: false } : n))].slice(
-      0,
-      MAX_NOTES,
-    );
+    const old = s.notes.map((n) => (n.fresh ? { ...n, fresh: false } : n));
+    done.notes = [{ id: noteId, text: o.after, fresh: true }, ...old].slice(0, MAX_NOTES);
   }
   done.undos = [undo, ...s.undos].slice(0, MAX_UNDOS);
   return done;
@@ -178,17 +241,19 @@ function undo(adv: Adventure, s: State): State {
   const [u, ...undos] = s.undos;
   if (!u) return s;
   const used = s.used.findLastIndex((x) => x.scene === u.scene && x.text === u.plan);
-  const hero = heroOf(adv, u.who);
+  const hp = { ...s.hp };
+  for (const [who, by] of u.hp) hp[who] = clamp((hp[who] ?? 0) - by, 0, heroOf(adv, who).hp);
   const row = [...(s.foes[u.scene] ?? [])];
   for (const [i, by] of u.foes) row[i] = clamp(row[i]! - by, 0, adv.scenes[u.scene]!.foes[i]!.hp);
   return {
     ...s,
-    hp: { ...s.hp, [u.who]: clamp((s.hp[u.who] ?? hero.hp) - u.self, 0, hero.hp) },
+    hp,
     foes: s.foes.map((r, i) => (i === u.scene ? row : r)),
     counters: s.counters.map((c, i) => (i === u.scene ? Math.max(0, c - u.counter) : c)),
     notes: s.notes.filter((n) => n.id !== u.note),
     used: s.used.filter((x, i) => i !== used),
-    next: u.next,
+    waiting: u.waiting,
+    solved: s.solved.map((v, i) => (i === u.scene ? u.solved : v)),
     undos,
   };
 }
@@ -210,42 +275,50 @@ export function reduce(adv: Adventure, s: State, op: ServerOp): State {
       return act(adv, s, op);
     case 'foeTurn': {
       if (!scene.foes.length) return s;
-      const alive = (s.foes[s.scene] ?? []).findIndex((hp) => hp > 0);
+      const alive = scene.foes.map((_, i) => i).filter((i) => s.foes[s.scene]![i]! > 0);
       const here = adv.heroes.filter((h) => !s.away.includes(h.name) && (s.hp[h.name] ?? h.hp) > 0);
       const who = a?.who ?? (here[s.turn % here.length] ?? adv.heroes[0]!).name;
-      const next = { ...newAction(s, op.id, op.at, who), foeTurn: true, foe: Math.max(0, alive) };
+      const next = { ...newAction(s, op.id, op.at, who), foeTurn: true, foe: alive[s.turn % alive.length] ?? 0 };
       return { ...close(s), turn: s.turn + 1, action: { ...next, ai: { status: 'off', since: op.at } }, idea: null };
     }
     case 'adjust': {
       if (!mine) return s;
       const patch = Object.fromEntries(Object.entries(op.patch).filter(([k]) => ADJUST_KEYS.includes(k as never)));
       const next: Action = { ...mine, ...patch };
+      const extra = (x: Action) => (x.tired ? REPEAT : 0) + take(mine.took, mine.who, mine.skill).dc;
+      if ('tired' in patch && !mine.foeTurn && next.tired !== mine.tired) next.target += next.tired ? REPEAT : -REPEAT;
       if ('skill' in patch && !mine.foeTurn) {
         next.guess = 0;
         next.free = false;
+        next.all &&= next.skill === 'Angriff';
+        if (next.skill !== 'Heilkunde') next.heal = null;
         if (next.skill === 'Angriff' && scene.foes.length) {
-          next.target = scene.foeArmor;
+          next.target = scene.foeArmor + extra(next);
           next.foe = standing(s.foes[s.scene] ?? [], next.foe ?? 0);
           next.weapon = next.tool ? null : 0;
-        } else if (mine.skill === 'Angriff') next.target = DEFAULT_TARGET;
+        } else if (mine.skill === 'Angriff') next.target = DEFAULT_TARGET + extra(next);
       }
       if (next.foe != null && !scene.foes[next.foe]) next.foe = null;
       if (next.weapon != null && !heroOf(adv, mine.who).weapons[next.weapon]) next.weapon = null;
       if (patch.sure) next.damage = null;
+      if (next.heal != null && !adv.heroes.some((h) => h.name === next.heal)) next.heal = null;
       // a text from a helper was written for this foe and this kind of roll
       if (mine.ai.outcomes && (next.foe !== mine.foe || next.skill !== mine.skill)) {
         next.ai = { ...mine.ai, status: 'none', outcomes: undefined };
         if (next.source === 'ai') next.source = mine.example != null ? 'prepared' : 'kit';
       }
-      return { ...s, action: next };
+      if (next.skill === mine.skill) return { ...s, action: next };
+      return retake(s, mine, next);
     }
     case 'who': {
       if (!a || a.die != null || a.who === op.who || !adv.heroes.some((h) => h.name === op.who)) return s;
-      return { ...s, action: a.foeTurn ? { ...a, who: op.who } : ownText({ ...a, who: op.who, weapon: a.weapon == null ? null : 0 }) };
+      if (a.foeTurn) return { ...s, action: { ...a, who: op.who } };
+      return retake(s, a, ownText({ ...a, who: op.who, weapon: a.weapon == null ? null : 0 }));
     }
     case 'roll': {
       if (!mine) return s;
-      const source = mine.die != null ? mine.source : mine.ai.outcomes ? 'ai' : mine.source;
+      // the page says which text it shows, so that an answer that arrived in between changes nothing
+      const source = mine.die == null && op.source === 'ai' && mine.ai.status === 'ready' ? 'ai' : mine.source;
       const phone = s.rolls.find((r) => r.id === op.phone);
       const weapon = phone && mine.skill === 'Angriff' ? heroOf(adv, mine.who).weapons.findIndex((w) => w.name === phone.label) : -1;
       const action: Action = {
@@ -266,7 +339,7 @@ export function reduce(adv: Adventure, s: State, op: ServerOp): State {
       if (!adv.scenes[op.scene]) return s;
       if (op.scene === s.scene) return s;
       const left = close(s);
-      return { ...left, scene: op.scene, idea: null, rolls: [], next: left.next?.scene ? null : left.next };
+      return { ...left, scene: op.scene, idea: null, rolls: [], waiting: left.waiting.filter((n) => !n.scene) };
     }
     case 'hp': {
       const hero = adv.heroes.find((h) => h.name === op.who);

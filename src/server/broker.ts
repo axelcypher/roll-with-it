@@ -60,10 +60,13 @@ export function effectOptions(scene: Scene, a: Action): Record<Result, Option[]>
     effect: { next: { mode: 2, self: true, why: 'Nachteil von vorhin.' } },
   };
   const self = (n: number): Option => ({ id: 'selbst', text: `${a.who} verliert ${n} TP.`, effect: { self: -n } });
+  const won: Option[] = scene.outcomes.k.effect?.done
+    ? [{ id: 'geschafft', text: 'Die Szene ist geschafft.', effect: { done: true } }]
+    : [];
   const soft = isSoft(scene, a);
   return {
-    k: [...hit(4), ...bell, adv],
-    h: [...hit(2), ...bell, dis, ...(soft ? [] : [self(1)])],
+    k: [...hit(4), ...bell, ...won, adv],
+    h: [...hit(2), ...bell, ...won, dis, ...(soft ? [] : [self(1)])],
     s: [dis, ...(soft ? [] : [self(2)])],
   };
 }
@@ -133,6 +136,12 @@ export class Broker {
     this.table = table;
     this.db = db;
     table.watch((op) => op && this.onOp(op));
+    // the server restarted while somebody was writing: that answer is lost, so ask again
+    const a = table.state.action;
+    if (a?.ai.status === 'wait') {
+      if (table.state.ai && a.die == null && !a.sure) this.open = this.build('aktion', a.id, a);
+      else table.apply({ type: 'aiNone', id: a.id });
+    }
     this.timer = setInterval(() => this.tick(), 1000);
     this.timer.unref();
   }
@@ -167,7 +176,7 @@ export class Broker {
     if (!s.ai) return;
     const a = s.action;
     const wantsText = op.type === 'act' || op.type === 'who' || op.type === 'adjust' || (op.type === 'ai' && op.on);
-    if (wantsText && a && !a.foeTurn && a.die == null && !a.sure && !a.ai.outcomes) {
+    if (wantsText && a && !a.foeTurn && a.die == null && !a.sure && !a.heal && !a.ai.outcomes) {
       const known = this.open && !this.open.closed && this.open.about === a.id ? this.open : null;
       if (known?.basis !== basisOf(a) || !known.asked.length) {
         this.open = this.build('aktion', a.id, a);

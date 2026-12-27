@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { type TestContext, test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import { addressKey } from '../src/server/auth.ts';
-import { PASS_ON_MS } from '../src/server/broker.ts';
+import { Broker, PASS_ON_MS } from '../src/server/broker.ts';
 import { Db } from '../src/server/db.ts';
 import { isPublic, sign, signingKey } from '../src/server/events.ts';
 import { Table } from '../src/server/table.ts';
@@ -86,7 +86,7 @@ test('only the setup code opens the game master page, and guessing is stopped', 
   assert.equal((await post('/api/lead/login', { code: '' })).status, 403);
   const cookie = await lead();
   assert.ok((await first('/api/lead/live', cookie)).text.includes('"rev"'));
-  for (let i = 0; i < 6; i++) assert.equal((await post('/api/lead/login', { code: 'x' + i })).status, 403);
+  for (let i = 0; i < 7; i++) assert.equal((await post('/api/lead/login', { code: 'x' + i })).status, 403);
   assert.equal((await post('/api/lead/login', { code: 'geheim' })).status, 429, 'even the right code has to wait now');
   assert.equal((await first('/api/lead/live', cookie)).status, 200, 'a device that is signed in goes on');
 });
@@ -287,6 +287,35 @@ test('signing the players out while they watch leaves the server running', async
   assert.match(await watching, /event: bye/);
   await post('/api/lead/op', op({ type: 'hp', who: 'Tilda', by: -1 }), { cookie: boss });
   assert.equal((await fetch(base + '/health')).status, 200);
+});
+
+test('a device that signed in before can not be locked out by others in the same network', async (t) => {
+  const { base, post, lead } = await start(t);
+  await lead();
+  const login = await fetch(base + '/api/lead/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ code: 'geheim' }),
+  });
+  const known = login.headers
+    .getSetCookie()
+    .find((c) => c.startsWith('rwi_known='))!
+    .split(';')[0]!;
+  for (let i = 0; i < 9; i++) await post('/api/lead/login', { code: 'falsch' + i });
+  assert.equal((await post('/api/lead/login', { code: 'geheim' })).status, 429);
+  assert.equal((await post('/api/lead/login', { code: 'geheim' }, { cookie: known })).status, 200);
+  assert.equal((await fetch(base + '/%')).status, 400);
+});
+
+test('after a restart a request that was under way is asked again', () => {
+  const db = new Db(':memory:');
+  const table = new Table(db);
+  table.apply({ type: 'act', id: 'act-1', at: 1, who: 'Tilda', text: 'Ich hebe den Topf hoch' });
+  table.apply({ type: 'aiWait', id: 'act-1', by: 'Claude' });
+  const broker = new Broker(new Table(db), db);
+  assert.equal(broker.current()?.about, 'act-1');
+  broker.stop();
+  db.close();
 });
 
 test('a phone can not flood the table, and its repeated step counts once', async (t) => {

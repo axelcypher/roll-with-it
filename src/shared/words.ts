@@ -20,8 +20,15 @@ export const ABILITY_OF: Record<string, string> = {
   Religion: 'Intelligenz',
 };
 const GUESS: [RegExp, string][] = [
+  [/\bob\b.*\b(lüg|ehrlich|wahrheit|vorhat|vorhaben|meint|traue)|durchschau|\bmerk\w* .*\blüg/i, 'Motiv erkennen'],
+  [/\b(biete|schenke|verspreche|bezahle|besteche)\b/i, 'Überzeugen'],
+  [/donnerwoge|\bblitz|beschwör|verwandl|verhex|hypnotis|teleport/i, 'Arkane Kunde'],
+  [/\bSchlaf\b/, 'Arkane Kunde'],
   [/\b(gebe?|stell\w*|leg\w*|werfe?) mich\b.*\b(als|tot)\b|\btot ?stell|tue? so|verkleid|lüg|täusch|behaupt|verkauf|bluff/i, 'Täuschen'],
-  [/\bgreife?\b.*\ban\b|attackier|angreif|\bangriff/i, 'Angriff'],
+  [
+    /\b(geh|stürm|stürz)\w*\b.* (auf|gegen) .*\blos\b|\b(stürz|werf)e? mich auf\b|\bgreife?\b.*\ban\b|attackier|angreif|\bangriff/i,
+    'Angriff',
+  ],
   [/\b(werf|wirf|schmeiß|schleuder)[a-z]* (?!mich).*\b(nach|auf|gegen)\b/i, 'Angriff'],
   [/feuerpfeil|feuerball|feuerblitz|geschoss|armbrust|\b(ab)?(schieß|feuere)/i, 'Angriff'],
   [/magi|zauber|rune|geisterhand/i, 'Arkane Kunde'],
@@ -99,6 +106,15 @@ const IRREGULAR: Record<string, string> = {
   tu: 'tut',
   sei: 'sei',
   würde: 'würde',
+  wäre: 'wäre',
+  hätte: 'hätte',
+  könnte: 'könnte',
+  müsste: 'müsste',
+  dürfte: 'dürfte',
+  wollte: 'wollte',
+  konnte: 'konnte',
+  war: 'war',
+  hatte: 'hatte',
   brate: 'brät',
   rate: 'rät',
   schmelze: 'schmilzt',
@@ -116,7 +132,7 @@ const IRREGULAR: Record<string, string> = {
 const PREFIX = /^(ver|er|be|zer|ent|miss|über|unter|um)(?=[a-zäöüß]{4})/;
 /** Verbs that people also write without the last e, and that may stand right before a noun. */
 const VERB =
-  /^(mach|geh|nehm|werf|schlag|spring|pinkel|hau|sag|lauf|renn|zieh|stell|leg|schrei|ruf|sing|tanz|hol|steck|zeig|schieß|stech|trink|ess|halt|fang|lass|geb|stopf|pack|greif|schmeiß|kletter|tret|hüpf|red|erzähl|frag|küss|lach|brüll|tu|schau|guck|hör|kipp|gieß|zünd|schütt|bau|bastel|mal|schreib|lock|schubs|drück|dreh|wackel|wink|furz|fress|reiß|heb|trag|brat|setz|hoff|klau|kitzel|wart|versteck|behaupt|verkauf|bewerf|erklär|versuch|benutz)e?$/;
+  /^(mach|geh|nehm|werf|schlag|spring|pinkel|hau|sag|lauf|renn|zieh|stell|leg|schrei|ruf|sing|tanz|hol|steck|zeig|schieß|stech|trink|ess|halt|fang|lass|geb|stopf|pack|greif|schmeiß|kletter|tret|hüpf|red|erzähl|frag|küss|lach|brüll|tu|schau|guck|hör|kipp|gieß|zünd|schütt|bau|bastel|mal|schreib|lock|schubs|drück|dreh|wackel|wink|furz|fress|reiß|heb|trag|brat|setz|hoff|klau|kitzel|wart|versteck|behaupt|verkauf|bewerf|erklär|versuch|benutz|schwing|schleich|duck|stürz|stürm|kriech|roll|klopf|klemm|spuck|streichel|umarm|flüster|biet|schenk|verkleid|verbeug|fessel|bind|beiß|box|leck|schnapp|verbrenn|polier|klatsch|stampf|warn|streu|tausch|bestech)e?$/;
 const NOT_A_VERB =
   /^(sie|wie|nie|eure|jene|gute|neue|rote|nahe|eine|keine|meine|seine|ihre|deine|unsere|die|alle|viele|diese|jede|beide|ohne|ganze|große|kleine|alte|heute|gerne|leise|bitte|danke|solche|welche|andere|schöne|laute)$/;
 const inflect = (w: string): string => {
@@ -224,12 +240,13 @@ export function thirdPerson(plan: string, hero: Hero, names: string[]): string {
     .trim()
     .replace(/\s+/g, ' ')
     .replace(/[.!?…]+$/, '')
-    .replace(/^(kann|könnte|darf|dürfte) ich (mal |bitte )*/i, 'Ich will ')
+    .replace(/^(kann|könnte|darf|dürfte) ich ((mal|bitte|nicht|einfach|auch|jetzt|vielleicht) )*/i, 'Ich will ')
     .replace(/^ich (würde|möchte) ((bitte|gerne?|mal|einfach|nur) )*/i, 'Ich will ');
   if (t.length < 4 || t.length > 140) return '';
   if (names.some((n) => t.startsWith(n + ' '))) return t + '.';
   const m = t.match(/^ich ([a-zäöüß]+)(.*)$/i);
-  if (!m) return '';
+  // letters in an order that no German word has: a typo would be read aloud
+  if (!m || /kc|hcs|shc|hcn|cih|\bihc|([a-zäöüß])\1\1/i.test(t)) return '';
   // more than one sentence, direct speech or "we": word for word is safer
   if (/[.!?:„“"]|(^| )(wir|uns|unser[a-z]*)( |$)/.test(m[2]!)) return '{N} hat einen Plan: „I' + t.slice(1) + '“.';
 
@@ -244,7 +261,6 @@ export function thirdPerson(plan: string, hero: Hero, names: string[]): string {
   /** A verb at the start of a clause: "und fliege über", ", sage ich". */
   const first = (c: string) =>
     c.replace(/^(\s*(?:(?:und|oder|aber|dann|danach|dabei|dafür|so) )*)([a-zäöüß]+)(?=$|\s+(\S*))/, (all, lead, v, after) => {
-      if (after === he) return all; // bent already
       const known = VERB.test(v);
       const likely = /e$/.test(v) && !NOT_A_VERB.test(v) && !/^[A-ZÄÖÜ]/.test(after ?? '');
       return known || likely ? lead + inflect(v) : all;
@@ -274,14 +290,71 @@ export function thirdPerson(plan: string, hero: Hero, names: string[]): string {
 }
 
 const FILLER =
-  /^((mein|dein|sein|ihr|ein|kein)(e[mnrs]?)?|möchte|würde|gerne|dann|dass|damit|noch|nochmal|wieder|über|unter|gegen|nach|auch|doch|aber|oder|jetzt|ganz|sich|einfach)$/;
+  /^((mein|dein|sein|ihr|ein|kein)(e[mnrs]?)?|möchte|würde|gerne|dann|dass|damit|noch|nochmal|wieder|über|unter|gegen|nach|auch|doch|aber|oder|jetzt|ganz|sich|einfach|versuche|mich)$/;
 const bigWords = (s: string): string[] => (s.toLowerCase().match(/[a-zäöüß]{4,}/g) ?? []).filter((w) => !FILLER.test(w));
-/** Is this the same trick again? Naming the same foe does not make it one. */
+const nouns = (s: string): string[] => (s.match(/(?<=[a-zäöüß,] )[A-ZÄÖÜ][a-zäöüß]{2,}/g) ?? []).map((w) => w.toLowerCase());
+/** Is this the same trick again? The same thing done to somebody or something else is a new one. */
 export function sameTrick(a: string, b: string, scene?: Scene): boolean {
   const foes = scene ? bigWords([scene.foeWord ?? '', ...scene.foes.map((f) => f.name)].join(' ')) : [];
-  const known = (w: string) => !foes.some((f) => w.startsWith(f));
-  const x = bigWords(a).filter(known);
-  const y = bigWords(b).filter(known);
+  const other = (w: string) => !foes.some((f) => w.startsWith(f));
+  const [m, n] = [nouns(a).filter(other), nouns(b).filter(other)];
+  if (m.length && n.length ? !m.some((w) => n.includes(w)) : m.length !== n.length) return false;
+  const x = bigWords(a).filter(other);
+  const y = bigWords(b).filter(other);
   const shared = x.filter((w) => y.includes(w)).length;
-  return shared > 0 && shared >= Math.min(x.length, y.length) * 0.6;
+  return shared > 0 && shared >= Math.max(x.length, y.length) * 0.5;
+}
+
+export const plain = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^a-zäöüß0-9]+/g, ' ')
+    .trim();
+/** Anybody can do that: waiting, asking the time, walking somewhere. No die needed. */
+export const isTrivial = (text: string) =>
+  text.length < 90 &&
+  !/\b(schleich|heimlich|über|durch|obwohl|trotz)/i.test(text) &&
+  (/^(ich |wir )?(warte|gucke? (nur )?zu|schaue? (nur )?zu|setze mich|stehe auf|bleibe|gehe|laufe|folge|nicke|lächle|mache nichts|tue nichts|sage nichts|passe)\b(?!.*\b(und|bis|auf ihn|los)\b)/i.test(
+    text.trim(),
+  ) ||
+    /^(was|wie|wo|wer|welche[rs]?|wann|warum)\b/i.test(text.trim()));
+export const meansAll = (text: string) =>
+  /\b(allen?|jeden|sämtliche|beiden?) (\w+ )?[A-ZÄÖÜ]|\b(alle|allen) (gleichzeitig|auf einmal)\b|\bsie alle\b/.test(text);
+
+export interface Heal {
+  who: string;
+  sure: boolean; // a potion or a spell works without a roll, bandages do not
+  dice: { count: number; faces: number; plus: number };
+}
+const POTION = { count: 2, faces: 4, plus: 2 };
+const BANDAGE = { count: 0, faces: 1, plus: 1 };
+/** How a plan heals: with a spell or talent of the sheet, with a potion, or only with bandages. */
+export function healDice(text: string, hero: Hero): Pick<Heal, 'sure' | 'dice'> | null {
+  const t = text.toLowerCase();
+  if (/trank|fläschchen|elixier|\bphiole/.test(t)) return { sure: true, dice: POTION };
+  const heals = hero.talents.flatMap((x) => {
+    const d = x.text.match(/heilt (\d+)\s*W\s*(\d+)(?:\s*\+\s*(\d+))?/i);
+    return d ? [{ name: x.name.toLowerCase(), dice: { count: +d[1]!, faces: +d[2]!, plus: +(d[3] ?? 0) } }] : [];
+  });
+  const named = heals.find((h) =>
+    h.name
+      .split(/[ ,]+/)
+      .filter((w) => w.length > 3)
+      .slice(0, 2)
+      .every((w) => t.includes(w.slice(0, 6))),
+  );
+  if (named) return { sure: true, dice: named.dice };
+  if (!/\bheil(e|en|t|ung|zauber|end)|wunden? (heil|versorg|verbind)|verarzt|verband|verbinde.*wunde|erste hilfe|wiederbeleb/.test(t))
+    return null;
+  // a talent like "second wind" only helps its owner, so it has to be named
+  const spell = heals.find((h) => /heil|wunde/.test(h.name));
+  return spell ? { sure: true, dice: spell.dice } : { sure: false, dice: BANDAGE };
+}
+export function readHeal(text: string, hero: Hero, heroes: Hero[], hp: (h: Hero) => number): Heal | null {
+  const how = healDice(text, hero);
+  if (!how || /goblin|gegner/i.test(text)) return null;
+  const named = heroes.find((h) => h !== hero && text.includes(h.name));
+  const self = /\b(mich|mir|meine wunden?|trinke|durchschnauf)/i.test(text);
+  const down = heroes.find((h) => h !== hero && hp(h) === 0);
+  return { ...how, who: (named ?? (self ? hero : (down ?? hero))).name };
 }

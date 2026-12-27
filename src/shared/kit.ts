@@ -1,18 +1,28 @@
 /** Neutral building blocks for telling an outcome without any AI. Names, tools and foes are filled in later. */
-import type { Kind, Result } from './types.ts';
+import type { Kind, Outcome, Outcomes, Result } from './types.ts';
 
 export const RESULT_LINE: Record<Result, string[]> = {
   k: [
     'Und es klappt. Ganz genau so.',
     'Niemand hat daran geglaubt. Es klappt trotzdem.',
     'Kurz ist es ganz still. Dann ist klar: Es hat geklappt.',
+    'Und siehe da: Es geht.',
+    'Es sieht seltsam aus, aber es funktioniert.',
   ],
   h: [
     'Das klappt. Nur nicht ganz so wie gedacht.',
     'Es klappt, gerade so. Aber es hat Folgen.',
     'Das meiste davon klappt. Der Rest leider nicht.',
+    'Es klappt. Dann passiert noch etwas.',
+    'Knapp, aber es reicht. Ganz ohne Preis geht es nicht.',
   ],
-  s: ['Leider geht er nicht auf.', 'Es sieht kurz gut aus. Dann geht es schief.', 'Es kommt ganz anders.'],
+  s: [
+    'Leider geht er nicht auf.',
+    'Es sieht kurz gut aus. Dann geht es schief.',
+    'Es kommt ganz anders.',
+    'Die Idee war gut. Der Rest nicht.',
+    'Es fehlt nur ein kleines Stück. Aber es fehlt.',
+  ],
 };
 export const LEAD: Record<Kind, Record<Result, string[][]>> = {
   free: {
@@ -116,4 +126,83 @@ export const FOE_TURNS: { k: string[][]; s: string[][] } = {
 export const DONE = {
   lines: ['Dann ist es vorbei. Von den Gegnern steht keiner mehr.'],
   question: 'Alle atmen durch. Was macht ihr jetzt?',
+};
+/** One hit on everybody at once. */
+export const ALL_HIT: { k: string[]; h: string[] } = {
+  k: ['Es trifft sie alle, einen nach dem anderen.', 'Keiner kommt schnell genug weg.'],
+  h: ['Es streift jeden ein bisschen, aber keinen richtig.', 'Die meisten ducken sich, und trotzdem bekommt jeder etwas ab.'],
+};
+
+/** Looking, listening and knowing, when the scene has no words of its own for it. */
+export const LOOK: Outcomes = {
+  k: {
+    lines: ['{N} lässt sich Zeit.', 'Und dann passt auf einmal alles zusammen.'],
+    question: '{N}, was genau wolltest du herausfinden?',
+    see: 'ein wichtiges Detail',
+    hear: 'ein leises „Aha“',
+    one: 'Auf einmal passt alles zusammen.',
+    after: 'Verrate {ihm} etwas aus dieser Szene, das weiterhilft.',
+  },
+  h: {
+    lines: ['Da ist etwas, ganz sicher.', 'Aber bevor {N} es richtig zu fassen bekommt, ist es wieder weg.'],
+    question: '{N}, was glaubst du, was das war?',
+    see: 'etwas, nur kurz',
+    hear: 'ein Geräusch, gleich wieder weg',
+    one: 'Da ist etwas, aber nur ganz kurz.',
+    after: 'Gib {ihm} einen halben Hinweis.',
+  },
+  s: {
+    lines: ['{N} schaut und horcht und überlegt.', 'Nichts. Jedenfalls nichts, was {ihm} auffällt.'],
+    question: 'Was macht ihr stattdessen?',
+    see: 'nichts Auffälliges',
+    hear: 'nichts Besonderes',
+    one: 'Nichts, was {ihm} auffällt.',
+    after: 'Kein Hinweis. Jemand anderes darf es versuchen.',
+  },
+};
+
+export const EASY: Outcome = {
+  lines: [],
+  question: 'Und was machen die anderen?',
+  see: 'nichts Besonderes',
+  hear: 'nichts Besonderes',
+  one: 'Das geht einfach so.',
+  after: 'Keine Folge. Weiter mit der nächsten Person.',
+};
+
+export const DOWN = ['{N} sackt zusammen und bleibt liegen.', 'Einen Moment lang ist es sehr still.'];
+type Healed = { self: string[]; other: string[] };
+export const HEAL: { potion: Healed; spell: Healed; care: Healed; fail: string[]; rest: Outcome } = {
+  potion: {
+    self: [
+      '{N} zieht den Korken und trinkt alles in einem Zug.',
+      'Es schmeckt nach Kirschen und ein bisschen nach alten Schuhen.',
+      'Dann wird es warm, bis in die Zehen.',
+    ],
+    other: [
+      '{N} hält {H} das Fläschchen an die Lippen.',
+      'Ein Schluck, ein Husten, dann noch ein Schluck.',
+      'Langsam kommt die Farbe zurück ins Gesicht.',
+    ],
+  },
+  spell: {
+    self: ['{N} schließt kurz die Augen und atmet tief ein.', 'Der Schmerz lässt nach, und die Kraft kommt zurück.'],
+    other: [
+      '{N} streckt die Hand nach {H} aus, und ein warmes Licht breitet sich aus.',
+      'Die Wunden schließen sich, als wären sie nie da gewesen.',
+    ],
+  },
+  care: {
+    self: ['{N} beißt die Zähne zusammen und zieht den Verband fest.', 'Schön ist er nicht. Aber er hält.'],
+    other: ['{N} kniet sich neben {H} und verbindet, was zu verbinden ist.', 'Schön sieht es nicht aus. Aber es hält.'],
+  },
+  fail: ['{N} wickelt und wickelt, und am Ende ist der Verband überall, nur nicht auf der Wunde.'],
+  rest: {
+    lines: [],
+    question: '{H}, wie fühlst du dich?',
+    see: 'die Farbe kehrt ins Gesicht zurück',
+    hear: 'ein tiefer Atemzug',
+    one: '',
+    after: '',
+  },
 };

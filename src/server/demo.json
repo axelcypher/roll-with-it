@@ -263,10 +263,17 @@
             "see": "der Koch zeigt auf den Hügel",
             "hear": "„Da oben.“",
             "one": "Der Koch schickt euch zum Hügel.",
-            "after": "Die Spur führt zum Hügel."
+            "after": "Die Spur führt zum Hügel.",
+            "effect": {
+              "done": true
+            }
           }
         }
-      ]
+      ],
+      "done": {
+        "lines": ["Der Weg zum Hügel ist kurz, und der Schnee knirscht unter den Stiefeln."],
+        "question": "Wer geht voran?"
+      }
     },
     {
       "name": "Das Lager im Schnee",

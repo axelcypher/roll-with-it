@@ -21,6 +21,7 @@ export class Auth {
   constructor(db: Db, setupCode = '') {
     this.db = db;
     this.setupCode = clean(setupCode) || code(12);
+    if (setupCode && this.setupCode.length < 8) throw new Error('SETUP_CODE needs at least 8 letters (A to Z) or digits');
     if (!db.get('join')) db.set('join', code(JOIN_LENGTH));
     db.dropOldTokens(Date.now() - 120 * 86_400_000);
   }

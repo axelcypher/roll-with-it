@@ -8,6 +8,7 @@ import {
   damageOf,
   diceText,
   fill,
+  heroDown,
   heroOf,
   isSoft,
   outcomeOf,
@@ -20,7 +21,7 @@ import {
 } from '../shared/rules.ts';
 import { waitingRoll } from '../shared/state.ts';
 import type { Action, Adventure, Mode, Result, Scene, State } from '../shared/types.ts';
-import { ABILITY_OF } from '../shared/words.ts';
+import { ABILITY_OF, isTrivial } from '../shared/words.ts';
 import { ApiError, api, dice, sayError, uid, useStored } from './common.ts';
 import {
   D20Icon,
@@ -64,6 +65,14 @@ function useClock(scene: Scene) {
   return { time: now.getTime(), now: now.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }), left: text };
 }
 
+/** What waits for the next roll of this hero, in one word for the portrait. */
+function markOf(s: State, name: string) {
+  const own = s.waiting.filter((n) => n.who === name);
+  if (!own.length) return undefined;
+  const text = own.some((n) => !n.mode && !n.dc) ? 'Achtung' : own.some((n) => n.mode === 2 || (n.dc ?? 0) > 0) ? 'Nachteil' : 'Vorteil';
+  return { text, why: own.map((n) => n.why).join(' ') };
+}
+
 function announce(adv: Adventure, scene: Scene, a: Action): [string, string, string] {
   const hero = heroOf(adv, a.who);
   if (a.foeTurn) {
@@ -78,15 +87,17 @@ function announce(adv: Adventure, scene: Scene, a: Action): [string, string, str
   const attack = a.skill === 'Angriff';
   const chance =
     from > 20 && !attack
-      ? ' Ganz sauber kann das nicht mehr klappen.' + (from - ALMOST <= 20 ? ` Ab einer ${from - ALMOST} klappt es mit einem Haken.` : '')
+      ? ' Ganz sauber klappt das nur mit einer 20.' + (from - ALMOST < 20 ? ` Ab einer ${from - ALMOST} klappt es mit einem Haken.` : '')
       : from < 2
         ? ' Das klappt fast sicher.'
-        : ` Ab einer ${Math.min(20, from)} klappt es` + (from - ALMOST > 1 ? `, ab ${from - ALMOST} mit einem Haken.` : '.');
+        : ` Ab einer ${Math.min(20, from)} klappt es` +
+          (from > 2 || attack ? `, ab ${Math.max(attack ? 2 : 1, from - ALMOST)} mit einem Haken.` : '.');
+  if (from - ALMOST <= 1 && !attack) return ['Klar, versuch’s.', `Wirf ${what}${how}${chance}`, 'Richtig schiefgehen kann das nicht.'];
   const price = a.example == null && scene.softPrice && isSoft(scene, a) ? scene.softPrice : scene.price;
   return [
     'Klar, versuch’s.' + (scene.foes.length ? ' Das kostet deine Aktion.' : ''),
     `Wirf ${what}${how}${chance}`,
-    `Wenn es schiefgeht, ${price}.`,
+    a.heal ? '' : `Wenn es schiefgeht, ${price}.`,
   ];
 }
 
@@ -98,6 +109,7 @@ function Token(p: {
   on: boolean;
   big?: boolean;
   badge?: string;
+  mark?: { text: string; why: string };
   pick: () => void;
   change: (by: number) => void;
 }) {
@@ -111,6 +123,11 @@ function Token(p: {
           <circle class="hp" cx="50" cy="50" r="46" pathLength={100} stroke-dasharray={`${((p.hp / p.max) * 100).toFixed(1)} 100`} />
         </svg>
       </button>
+      {p.mark && (
+        <span class="merk" title={p.mark.why}>
+          {p.mark.text}
+        </span>
+      )}
       <p>
         <b>{p.name}</b>
         <span class="tp">
@@ -282,7 +299,12 @@ function AskView(p: { adv: Adventure; scene: Scene; a: Action; hp: number; adjus
       <div class="an2">
         {!!a.guess && !a.foeTurn && (
           <div class="eher">
-            <p class="hin">{a.guess === 2 ? 'Der Wurf ist nur geraten. Eher:' : 'Oder eher:'}</p>
+            <p class="hin">{a.guess === 2 ? 'Unsicher, welcher Wurf passt. Eher:' : 'Oder eher:'}</p>
+            {a.guess === 2 && (
+              <button class="mini vor" onClick={() => adjust({ sure: true })}>
+                Geht ohne Wurf
+              </button>
+            )}
             {FAST.map(([t, skill]) => (
               <button key={skill} class="mini" onClick={() => adjust({ skill })}>
                 {t}
@@ -296,7 +318,14 @@ function AskView(p: { adv: Adventure; scene: Scene; a: Action; hp: number; adjus
             <p key={i}>{t}</p>
           ))}
         </div>
-        {a.tired && <p class="hin">Den Trick gab es schon einmal. Deshalb liegt die Zielzahl 5 höher.</p>}
+        {a.tired && (
+          <p class="hin alt">
+            <span>Den Trick gab es schon einmal. Deshalb liegt die Zielzahl 5 höher.</span>
+            <button class="mini" onClick={() => adjust({ tired: false })}>
+              Das ist etwas Neues
+            </button>
+          </p>
+        )}
         {a.why && <p class="hin">{a.why}</p>}
         {a.foeTurn && (
           <p class="lab klein">
@@ -318,7 +347,7 @@ function AskView(p: { adv: Adventure; scene: Scene; a: Action; hp: number; adjus
             <button class="mini" disabled={!harder} onClick={() => adjust({ target: harder })}>
               Schwerer
             </button>
-            {a.skill !== 'Angriff' && (
+            {a.skill !== 'Angriff' && a.guess !== 2 && (
               <button class="mini" onClick={() => adjust({ sure: true })}>
                 Geht ohne Wurf
               </button>
@@ -404,7 +433,17 @@ function TellView(p: {
   const back = a.example == null ? 'kit' : 'prepared';
   return (
     <>
-      <h1 class="res">{a.sure ? 'Klappt ohne Wurf' : a.foeTurn ? (o.result === 's' ? 'Trifft' : 'Daneben') : RESULT[o.result]}</h1>
+      <h1 class="res">
+        {a.sure
+          ? o.result === 's'
+            ? 'Klappt nicht'
+            : 'Klappt ohne Wurf'
+          : a.foeTurn
+            ? o.result === 's'
+              ? 'Trifft'
+              : 'Daneben'
+            : RESULT[o.result]}
+      </h1>
       {telling === 'lesen' && <Lines lines={o.lines} read={read} setRead={setRead} />}
       {telling === 'worte' && (
         <dl class="cue">
@@ -441,7 +480,16 @@ function TellView(p: {
             Doch würfeln
           </button>
         )}
-        {!own && !(a.sure && a.key != null) && (
+        {a.heal && (
+          <Select
+            id="heil"
+            label="Für"
+            value={a.heal}
+            options={adv.heroes.map((h) => [h.name, h.name] as [string, string])}
+            pick={(heal) => adjust({ heal })}
+          />
+        )}
+        {!own && !a.heal && !(a.sure && (a.key != null || isTrivial(a.text))) && (
           <button class="mini" onClick={() => adjust({ variant: a.variant + 1 })}>
             Andere Fassung
           </button>
@@ -527,6 +575,11 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
     field.current?.focus({ preventScroll: true });
   });
 
+  // the control is gone in this phase, so the microphone must be off too
+  useEffect(() => {
+    if (phase === 'tell') mic.cancel();
+  }, [phase]);
+
   const top = () =>
     requestAnimationFrame(() => {
       const e = root.current;
@@ -537,6 +590,7 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
     setIdea(null);
     setAgain(false);
     setFoePicked(null);
+    mic.clear();
     top();
   }, [s.scene]);
   // another device of the game master moved on
@@ -569,9 +623,11 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
   const roll = (n: number, ms: number, phoneId?: string) => {
     if (!a) return;
     clearTimeout(rollTimer.current);
+    // from here on this text is on screen, also when an answer arrives while the die is still rolling
+    const source = a.ai.status === 'ready' && a.die == null ? 'ai' : a.source;
     const done = () => {
       setRolling(null);
-      store.do({ type: 'roll', id: a.id, n, phone: phoneId });
+      store.do({ type: 'roll', id: a.id, n, phone: phoneId, source });
       top();
     };
     if (isStill()) return done();
@@ -602,10 +658,18 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
     if (a && a.die == null) adjust({ foe: i });
   };
 
+  // nobody who lies in the snow does anything any more
+  const beaten = scene.foes.filter((f, i) => foes[i] === 0).map((f) => f.name);
+  const standing = scene.ideas.filter((x) => !beaten.some((n) => x.lines.join(' ').includes(n) || x.question.includes(n)));
+  const ideas = standing.length ? standing : scene.ideas;
   const fromHelper = idea && s.idea?.id === idea.id ? s.idea : null;
-  const shownIdea = idea && (idea.own && fromHelper?.idea ? fromHelper.idea : scene.ideas[idea.i % scene.ideas.length]!);
+  const shownIdea = idea && (idea.own && fromHelper?.idea ? fromHelper.idea : ideas[idea.i % ideas.length]!);
   const damageOn =
-    !!a && !!outcome && !a.sure && (a.foeTurn ? outcome.result === 's' : a.skill === 'Angriff' && a.foe != null && outcome.result !== 's');
+    !!a &&
+    !!outcome &&
+    (a.foeTurn ? outcome.result === 's' : outcome.result !== 's' && (!!a.heal || (a.skill === 'Angriff' && a.foe != null)));
+  const drops = !!a && !!outcome?.effect?.self && (s.hp[a.who] ?? 0) + outcome.effect.self <= 0;
+  const down = useMemo(() => heroDown(adv, s), [adv, s]);
   const counter = scene.counter;
   const done = s.counters[s.scene] ?? 0;
 
@@ -715,9 +779,17 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
 
       <main>
         <section class="text" aria-live="polite">
-          {phase === 'open' && (
+          {phase === 'open' && !ended && (
             <>
-              <p class="lab">{ended ? 'Die Szene ist geschafft' : seen ? 'Es geht weiter. Wer macht was?' : 'So fängt die Szene an'}</p>
+              <p class="lab">
+                {ended
+                  ? 'Die Szene ist geschafft'
+                  : down
+                    ? 'Jemand braucht Hilfe'
+                    : seen
+                      ? 'Es geht weiter. Wer macht was?'
+                      : 'So fängt die Szene an'}
+              </p>
               <h1>{scene.name}</h1>
               {last && (
                 <p class="war">
@@ -727,6 +799,15 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
                     <span>Rückgängig</span>
                   </button>
                 </p>
+              )}
+              {down && !ended && (
+                <>
+                  <Lines lines={down.lines} read={read} setRead={setRead} />
+                  <p class="q">{down.name} liegt am Boden. Wer hilft?</p>
+                  <p class="hin">
+                    Ein Heiltrank oder Heilzauber klappt ohne Wurf. Schreib zum Beispiel: Ich gebe {down.name} einen Heiltrank.
+                  </p>
+                </>
               )}
               {ended && (
                 <>
@@ -739,7 +820,7 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
                   )}
                 </>
               )}
-              {!seen && !ended && <Lines lines={scene.open} read={read} setRead={setRead} />}
+              {!seen && !ended && !down && <Lines lines={scene.open} read={read} setRead={setRead} />}
               {!ended && (
                 <dl>
                   {scene.facts.map(([k, v]) => (
@@ -751,9 +832,16 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
                 </dl>
               )}
               {seen && !ended && (
-                <button class="mini gap" onClick={() => setAgain(true)}>
-                  Szenenanfang noch einmal zeigen
-                </button>
+                <div class="weiter2">
+                  <button class="mini" onClick={() => setAgain(true)}>
+                    Szenenanfang noch einmal zeigen
+                  </button>
+                  {adv.scenes[s.scene + 1] && (
+                    <button class="mini" onClick={() => store.do({ type: 'scene', scene: s.scene + 1 })}>
+                      Nächste Szene: {adv.scenes[s.scene + 1]!.name}
+                    </button>
+                  )}
+                </div>
               )}
             </>
           )}
@@ -814,6 +902,7 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
               max={h.hp}
               on={h.name === who}
               pick={() => pickHero(h.name)}
+              mark={markOf(s, h.name)}
               change={(by) => store.do({ type: 'hp', who: h.name, by })}
             />
           ))}
@@ -824,12 +913,13 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
               <p>
                 {outcome.after}
                 {damageOn && a.die === 20 && ' Eine 20 verdoppelt die Schadenswürfel.'}
+                {drops && ` ${a.who} geht zu Boden.`}
               </p>
               {damageOn && (
                 <label>
                   <span>
-                    Schaden {diceText(damageDice(adv, scene, a))}
-                    {!a.foeTurn && outcome.result === 'h' && ', zählt halb'}
+                    {a.heal ? 'Heilung' : 'Schaden'} {diceText(damageDice(adv, scene, a))}
+                    {!a.foeTurn && !a.heal && (outcome.result === 'h' || a.all) && ', zählt halb'}
                   </span>
                   <input
                     id="schaden"
@@ -845,8 +935,8 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
                   <button
                     type="button"
                     class="mini rund"
-                    aria-label="Schaden würfeln"
-                    title="Schaden würfeln"
+                    aria-label={a.heal ? 'Heilung würfeln' : 'Schaden würfeln'}
+                    title={a.heal ? 'Heilung würfeln' : 'Schaden würfeln'}
                     onClick={() => {
                       const d = damageDice(adv, scene, a);
                       let sum = d.plus;
@@ -870,7 +960,7 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
           </div>
         ) : (
           <div class="mitte">
-            {phase === 'open' && (
+            {phase === 'open' && !ended && (
               <div class="exs">
                 {scene.examples.map(
                   (e, i) =>

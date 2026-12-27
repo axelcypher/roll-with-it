@@ -34,6 +34,8 @@ const PATCH: Record<(typeof ADJUST_KEYS)[number], Test> = {
   damage: orNull(int(0, 999)),
   weapon: orNull(int(0, 11)),
   sure: bool,
+  tired: bool,
+  heal: orNull(text(40)),
 };
 const patch: Test = (v) =>
   !!v &&
@@ -45,7 +47,7 @@ const OPS: Record<Op['type'], Record<string, Test>> = {
   foeTurn: { id, at },
   adjust: { id, patch },
   who: { who: text(40) },
-  roll: { id, n: int(1, 20), phone: maybe(id) },
+  roll: { id, n: int(1, 20), phone: maybe(id), source: maybe(PATCH.source) },
   finish: { id, apply: bool, note: id },
   undo: {},
   scene: { scene: int(0, 50) },

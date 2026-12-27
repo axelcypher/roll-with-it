@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 export interface TokenRow {
   hash: string;
-  role: 'lead' | 'player' | 'helper';
+  role: 'lead' | 'player' | 'helper' | 'known';
   name: string;
   created: number;
   seen: number;

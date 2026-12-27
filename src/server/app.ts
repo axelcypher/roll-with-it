@@ -72,12 +72,12 @@ export function createApp(db: Db, cfg: Config) {
   const mcp = new Mcp(table, broker, events, cfg.version);
   const ears = new Ears(cfg.modelDir, cfg.threads, () => table.touch());
   // counted apart: a player who mistypes the join code must not lock out the game master in the same network
-  const wrong = { lead: new Limiter(), join: new Limiter(8, 60), pair: new Limiter() };
+  const wrong = { lead: new Limiter(), setup: new Limiter(), join: new Limiter(8, 60), pair: new Limiter() };
   const pace = new Map<string, { from: number; count: number }>();
   const streams = new Map<ServerResponse, { role: 'lead' | 'player'; hash: string; send: () => void; end: () => void }>();
 
   // --- small helpers ---
-  const json = (res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) => {
+  const json = (res: ServerResponse, status: number, body: unknown, headers: Record<string, string | string[]> = {}) => {
     res.writeHead(status, { ...HEADERS, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers });
     res.end(JSON.stringify(body));
   };
@@ -114,11 +114,19 @@ export function createApp(db: Db, cfg: Config) {
     return row;
   };
   const guess = (ctx: Ctx, what: keyof typeof wrong, right: () => boolean, message: string) => {
-    const address = addressKey(ctx.ip);
+    // a device that signed in before counts for itself, so nobody else at home can use up its tries
+    const known = what === 'lead' ? auth.who(cookies(ctx.req).rwi_known) : null;
+    const address = known?.role === 'known' ? known.hash : addressKey(ctx.ip);
     if (wrong[what].blocked(address)) throw new Refused(429, 'Zu viele Fehlversuche. Bitte fünf Minuten warten.');
     if (right()) return;
     wrong[what].fail(address);
     throw new Refused(403, message);
+  };
+  const signIn = (c: Ctx) => {
+    const known = auth.who(cookies(c.req).rwi_known)?.role === 'known';
+    const cookie = [setCookie(c, 'rwi_lead', auth.issue('lead'))];
+    if (!known) cookie.push(setCookie(c, 'rwi_known', auth.issue('known')));
+    json(c.res, 200, {}, { 'set-cookie': cookie });
   };
   /** No phone needs more than a few steps per second. */
   const slowDown = (hash: string) => {
@@ -135,6 +143,7 @@ export function createApp(db: Db, cfg: Config) {
     rev: table.rev,
     adventureRev: table.adventureRev,
     state: table.state,
+    steps: table.lastSteps(),
     helpers: broker.helpers(),
     times: db.times(),
     players: [
@@ -230,17 +239,17 @@ export function createApp(db: Db, cfg: Config) {
     },
     'POST /api/lead/setup': async (c) => {
       const b = await readJson(c.req);
-      guess(c, 'lead', () => auth.isSetup(b.setup), 'Der Einrichtungscode stimmt nicht.');
+      guess(c, 'setup', () => auth.isSetup(b.setup), 'Der Einrichtungscode stimmt nicht.');
       const secret = String(b.code ?? '');
       if (secret.length < 6 || secret.length > 100) throw new Refused(400, 'Der Leitungscode braucht mindestens 6 Zeichen.');
       auth.setLead(secret);
-      json(c.res, 200, {}, { 'set-cookie': setCookie(c, 'rwi_lead', auth.issue('lead')) });
+      signIn(c);
       table.touch();
     },
     'POST /api/lead/login': async (c) => {
       const b = await readJson(c.req);
       guess(c, 'lead', () => auth.isLead(String(b.code ?? '').slice(0, 100)), 'Der Leitungscode stimmt nicht.');
-      json(c.res, 200, {}, { 'set-cookie': setCookie(c, 'rwi_lead', auth.issue('lead')) });
+      signIn(c);
     },
     'POST /api/lead/logout': async (c) => {
       const row = need(c, 'lead');
@@ -405,7 +414,13 @@ export function createApp(db: Db, cfg: Config) {
 
   const file = async (c: Ctx) => {
     const path = c.url.pathname === '/' ? '/index.html' : /^\/leitung\/?$/.test(c.url.pathname) ? '/leitung.html' : c.url.pathname;
-    const full = normalize(join(cfg.dist, decodeURIComponent(path)));
+    let name: string;
+    try {
+      name = decodeURIComponent(path);
+    } catch {
+      throw new Refused(400, 'Unbekannte Adresse');
+    }
+    const full = normalize(join(cfg.dist, name));
     const type = TYPES[extname(full)];
     if (!full.startsWith(cfg.dist + sep) || !type || !existsSync(full)) throw new Refused(404, 'Nicht gefunden');
     const content = await readFile(full);
@@ -416,6 +431,7 @@ export function createApp(db: Db, cfg: Config) {
 
   const server = createServer(async (req, res) => {
     try {
+      if (!URL.canParse(req.url ?? '/', 'http://localhost')) throw new Refused(400, 'Unbekannte Adresse');
       const url = new URL(req.url ?? '/', 'http://localhost');
       const forwarded = cfg.trustProxy
         ? String(req.headers['x-forwarded-for'] ?? '')

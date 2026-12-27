@@ -24,6 +24,7 @@ export function useMic(onText: (text: string) => void) {
   const [error, setError] = useState('');
   const recorder = useRef<MediaRecorder | null>(null);
   const alive = useRef(true);
+  const drop = useRef(false);
   const text = useRef(onText);
   text.current = onText;
 
@@ -45,6 +46,7 @@ export function useMic(onText: (text: string) => void) {
   }, []);
 
   async function start() {
+    drop.current = false;
     setError('');
     setSeconds(0);
     if (!navigator.mediaDevices?.getUserMedia) return setError('Dieser Browser gibt das Mikrofon hier nicht frei.');
@@ -60,7 +62,10 @@ export function useMic(onText: (text: string) => void) {
       const missing = e instanceof DOMException && e.name === 'NotFoundError';
       return setError(missing ? 'Kein Mikrofon gefunden.' : 'Der Browser hat das Mikrofon nicht freigegeben.');
     }
-    if (!alive.current) return stream.getTracks().forEach((t) => t.stop());
+    if (!alive.current || drop.current) {
+      setState('off');
+      return stream.getTracks().forEach((t) => t.stop());
+    }
     const parts: Blob[] = [];
     const r = new MediaRecorder(stream);
     recorder.current = r;
@@ -68,6 +73,7 @@ export function useMic(onText: (text: string) => void) {
     r.onstop = async () => {
       stream.getTracks().forEach((t) => t.stop());
       if (!alive.current) return;
+      if (drop.current) return setState('off');
       setState('busy');
       try {
         const pcm = await toPcm(new Blob(parts, { type: r.mimeType }));
@@ -77,6 +83,7 @@ export function useMic(onText: (text: string) => void) {
           body: pcm,
           signal: AbortSignal.timeout(40_000),
         });
+        if (drop.current) return setState('off');
         if (answer.text) text.current(answer.text);
         else setError('Ich habe nichts verstanden. Noch einmal, näher am Mikrofon?');
       } catch (e) {
@@ -93,6 +100,12 @@ export function useMic(onText: (text: string) => void) {
     seconds,
     error,
     clear: () => setError(''),
+    /** Stops and forgets what was said. */
+    cancel: () => {
+      drop.current = true;
+      setError('');
+      if (recorder.current?.state === 'recording') recorder.current.stop();
+    },
     toggle: () => (state === 'on' ? recorder.current?.stop() : state === 'off' && start()),
   };
 }

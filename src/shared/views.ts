@@ -5,6 +5,7 @@ export interface LeadView {
   rev: number;
   adventureRev: number;
   state: State;
+  steps: string[]; // keys of the last steps that are in this state
   helpers: string[];
   times: { helper: string; count: number; ms: number }[];
   players: string[];

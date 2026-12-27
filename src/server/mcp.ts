@@ -147,6 +147,7 @@ export class Mcp {
       case 'notiere': {
         const text = String(a.text ?? '').trim();
         if (!text) throw new RpcError(-32602, 'text fehlt');
+        if (this.table.state.notes.some((n) => n.text === text)) return { status: 'notiert' }; // sent twice
         this.table.apply({ type: 'note', id: 'n' + Date.now().toString(36), text });
         return { status: 'notiert' };
       }
@@ -154,6 +155,9 @@ export class Mcp {
         return { abenteuer: this.table.adventure };
       case 'lade_abenteuer': {
         if (a.bestaetigt !== true) throw new RpcError(-32602, 'bestaetigt muss true sein');
+        // the same call again must not throw away an evening that has begun
+        if (JSON.stringify(a.abenteuer) === JSON.stringify(this.table.adventure))
+          return { status: 'geladen', titel: this.table.adventure.title };
         const error = this.table.load(a.abenteuer);
         return error ? { status: 'ungueltig', grund: error } : { status: 'geladen', titel: this.table.adventure.title };
       }

@@ -23,7 +23,7 @@ open `/`. Browsers allow the microphone only over https (or on localhost), so pu
 
 | Variable | Meaning |
 | --- | --- |
-| `SETUP_CODE` | allows to set the game master code; without it one is generated and written to the log |
+| `SETUP_CODE` | at least 8 letters or digits, allows to set the game master code; without it one is generated and written to the log |
 | `API_KEY` | key of the MCP endpoint `/mcp`; empty switches it off |
 | `PUBLIC_URL` | address for the QR code and the link to join |
 | `TRUST_PROXY` | `1` behind a reverse proxy, so that wrong codes are counted per visitor |

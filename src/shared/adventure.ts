@@ -77,6 +77,7 @@ const effect = shape({
   'self?': int(-40, 40),
   'foes?': list(tuple(int(0, 19), int(-200, 200)), 0, 20),
   'counter?': int(-10, 10),
+  'done?': bool,
   'next?': next,
 });
 const outcome = shape({
@@ -123,6 +124,7 @@ const adventure = shape({
           dice: tuple(int(0, 20), int(1, 100)),
           plus: int(-10, 50),
           'note?': text(200),
+          'sure?': bool,
         }),
         0,
         12,
@@ -155,7 +157,19 @@ const adventure = shape({
       outcomes: shape(three),
       'more?': shape({ 'k?': list(outcome, 1, 9), 'h?': list(outcome, 1, 9), 's?': list(outcome, 1, 9) }),
       'quiet?': shape(three),
-      'keys?': list(shape({ words: list(text(60, 2), 1, 20), 'skill?': text(40), 'target?': int(1, 40), 'win?': outcome }), 0, 20),
+      'look?': shape(three),
+      'keys?': list(
+        shape({
+          words: list(text(60, 2), 1, 20),
+          'skill?': text(40),
+          'target?': int(1, 40),
+          'win?': outcome,
+          'no?': outcome,
+          'outcomes?': shape(three),
+        }),
+        0,
+        20,
+      ),
       'done?': shape({ 'foesLeft?': int(0, 11), lines: list(text(), 1, 10), question: text(200) }),
       'hits?': shape({ k: list(text(300), 1, 9), h: list(text(300), 1, 9) }),
       'foeTurns?': shape({ k: list(list(text(300), 1, 6), 1, 9), s: list(list(text(300), 1, 6), 1, 9) }),

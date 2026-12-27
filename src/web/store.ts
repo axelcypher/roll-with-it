@@ -23,6 +23,7 @@ export class Store {
   private stop: () => void;
 
   constructor(signedOut: () => void) {
+    this.pending = this.unsent();
     this.stop = live<LeadView>('/api/lead/live', {
       data: (v) => this.take(v),
       up: (up) => {
@@ -51,8 +52,26 @@ export class Store {
     this.tell();
   }
 
+  /** Steps of this tab that never reached the server, also after a reload. */
+  private unsent(): Pending[] {
+    try {
+      const list = JSON.parse(sessionStorage.getItem('rwi-unsent') ?? '[]') as Pending[];
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  }
+  private keep() {
+    try {
+      sessionStorage.setItem('rwi-unsent', JSON.stringify(this.pending.filter((p) => p.rev == null)));
+    } catch {
+      // without storage they last until the page is closed
+    }
+  }
+
   private async take(v: LeadView) {
     if (v.adventureRev !== this.adventureRev) {
+      if (this.adventureRev) this.pending = []; // steps for another adventure
       try {
         const a = await api<{ rev: number; adventure: Adventure }>('/api/lead/adventure');
         this.adventure = a.adventure;
@@ -64,7 +83,8 @@ export class Store {
     }
     if (this.view && v.rev < this.view.rev) return;
     this.view = v;
-    this.pending = this.pending.filter((p) => p.rev == null || p.rev > v.rev);
+    this.pending = this.pending.filter((p) => !v.steps.includes(p.key) && (p.rev == null || p.rev > v.rev));
+    this.keep();
     this.tell();
   }
 
@@ -75,6 +95,7 @@ export class Store {
 
   do(op: Op) {
     this.pending.push({ key: uid(), op });
+    this.keep();
     this.tell();
     this.send();
   }
@@ -90,10 +111,12 @@ export class Store {
         try {
           p.rev = (await api<{ rev: number }>('/api/lead/op', { key: p.key, op: p.op })).rev;
           this.pending = this.pending.filter((x) => x.rev == null || x.rev > (this.view?.rev ?? 0));
+          this.keep();
         } catch (e) {
           if (e instanceof ApiError && e.own && e.status === 401) return this.signedOut();
           if (e instanceof ApiError && e.own && e.status === 400) {
             this.pending = this.pending.filter((x) => x !== p);
+            this.keep();
             this.problem = `Ein Schritt ging nicht durch: ${e.message}`;
             this.tell();
           } else {

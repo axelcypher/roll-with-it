@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { checkAdventure } from '../src/shared/adventure.ts';
-import { outcomeOf, resultOf, sceneDone, sceneOf } from '../src/shared/rules.ts';
+import { heroDown, outcomeOf, resultOf, sceneDone, sceneOf } from '../src/shared/rules.ts';
 import { freshState, reduce, waitingRoll } from '../src/shared/state.ts';
 import type { Adventure, ServerOp, State } from '../src/shared/types.ts';
 
@@ -30,7 +30,8 @@ test('every outcome of every scene is complete, and undo brings everything back'
             assert.doesNotMatch(JSON.stringify(o), /undefined|NaN|\{\w+\}/);
             const after = run(s, { type: 'finish', id: 'a1', apply: true, note: 'n1' });
             const back = run(after, { type: 'undo' });
-            for (const key of ['hp', 'foes', 'counters', 'next', 'used'] as const) assert.deepEqual(back[key], before[key], key);
+            for (const key of ['hp', 'foes', 'counters', 'waiting', 'solved', 'used'] as const)
+              assert.deepEqual(back[key], before[key], key);
             assert.deepEqual(
               back.notes.map((x) => x.text),
               ['x', ...adv.notes],
@@ -61,14 +62,14 @@ test('the same trick again is harder, in this scene only, and not for plain atta
 
 test('a plan that was never rolled did not happen', () => {
   const waiting = { mode: 1 as const, scene: true, why: 'von vorhin' };
-  let s: State = { ...freshState(adv), next: waiting };
+  let s: State = { ...freshState(adv), waiting: [waiting] };
   s = run(s, act('Ich hebe den Topf hoch'));
   assert.equal(s.action!.mode, 1);
   s = run(s, act('Ich hebe den Topf hoch!', 'Tilda', 'a2'));
   assert.equal(s.action!.mode, 1, 'correcting the text keeps the advantage');
   assert.equal(s.action!.target, 15);
   s = run(s, { type: 'finish', id: 'a2', apply: false, note: 'n1' });
-  assert.deepEqual(s.next, waiting);
+  assert.deepEqual(s.waiting, [waiting]);
   assert.deepEqual(s.used, []);
 });
 
@@ -79,18 +80,18 @@ test('several steps can be taken back, one after the other', () => {
     s = run(s, act('Ich schlage Knurps', 'Tilda', id), { type: 'roll', id, n: 12 }, { type: 'finish', id, apply: true, note: 'n' + id });
   assert.notDeepEqual(s.foes, start.foes);
   s = run(s, { type: 'undo' }, { type: 'undo' }, { type: 'undo' }, { type: 'undo' });
-  assert.deepEqual([s.foes, s.used, s.next, s.undos], [start.foes, [], null, []]);
+  assert.deepEqual([s.foes, s.used, s.waiting, s.undos], [start.foes, [], [], []]);
 });
 
 test('an advantage waits for the next fitting roll', () => {
   let s = run(freshState(adv), act('Ich rede mit dem Koch', 'Finn'), { type: 'roll', id: 'a1', n: 1 });
   s = run(s, { type: 'finish', id: 'a1', apply: true, note: 'n1' });
-  assert.equal(s.next?.mode, 2);
+  assert.equal(s.waiting[0]?.mode, 2);
   s = run(s, act('Ich überrede den Koch', 'Selma', 'a2'));
   assert.equal(s.action!.mode, 0);
   s = run(s, act('Ich überrede den Koch', 'Finn', 'a3'));
   assert.equal(s.action!.mode, 2);
-  assert.equal(s.next, null);
+  assert.deepEqual(s.waiting, []);
 });
 
 test('damage comes from the dice, a catch halves it', () => {
@@ -109,7 +110,7 @@ test('damage comes from the dice, a catch halves it', () => {
 test('a late answer of a helper never changes what is on screen', () => {
   const o = adv.scenes[0]!.examples[0]!;
   const outcomes = { k: o.k, h: o.h, s: o.s };
-  let s = run(freshState(adv), act('Ich hebe den Topf hoch'), { type: 'roll', id: 'a1', n: 20 });
+  let s = run(freshState(adv), act('Ich hebe den Topf hoch'), { type: 'roll', id: 'a1', n: 20, source: 'kit' });
   s = run(s, { type: 'aiAnswer', id: 'a1', by: 'KI', outcomes });
   assert.equal(s.action!.source, 'kit');
   assert.equal(s.action!.ai.status, 'ready');
@@ -120,7 +121,7 @@ test('a late answer of a helper never changes what is on screen', () => {
     freshState(adv),
     act('Ich hebe den Topf hoch'),
     { type: 'aiAnswer', id: 'a1', by: 'KI', outcomes },
-    { type: 'roll', id: 'a1', n: 20 },
+    { type: 'roll', id: 'a1', n: 20, source: 'ai' },
   );
   assert.equal(s.action!.source, 'ai');
   s = run(s, { type: 'ai', on: false });
@@ -161,4 +162,75 @@ test('a scene knows its own rolls, what works at once, and when it is over', () 
   assert.equal(sceneDone(own, s), null);
   scene.foes.forEach((_, foe) => (s = go(s, { type: 'foeHp', scene: 1, foe, by: -99 })));
   assert.ok(sceneDone(own, s));
+});
+
+test('healing works without a roll, with a potion or a spell, and can be taken back', () => {
+  let s = run(freshState(adv), { type: 'hp', who: 'Finn', by: -99 });
+  assert.equal(heroDown(adv, s)?.name, 'Finn');
+  s = run(s, act('Ich gebe Finn einen Heiltrank'));
+  assert.deepEqual([s.action!.sure, s.action!.heal], [true, 'Finn']);
+  s = run(s, { type: 'adjust', id: 'a1', patch: { damage: 5 } }, { type: 'finish', id: 'a1', apply: true, note: 'n1' });
+  assert.equal(s.hp.Finn, 5);
+  assert.equal(heroDown(adv, s), null);
+  assert.equal(run(s, { type: 'undo' }).hp.Finn, 0);
+  s = run(s, act('Ich verbinde die Wunde von Finn', 'Tilda', 'a2'));
+  assert.deepEqual([s.action!.sure, s.action!.skill, s.action!.target], [false, 'Heilkunde', 10]);
+});
+
+test('what waits for one hero does not push out what waits for another', () => {
+  const lose = (s: State, who: string, id: string) =>
+    run(s, act('Ich rede mit dem Koch', who, id), { type: 'roll', id, n: 1 }, { type: 'finish', id, apply: true, note: 'n' + id });
+  let s = lose(lose(freshState(adv), 'Finn', 'a1'), 'Selma', 'a2');
+  assert.deepEqual(s.waiting.map((n) => n.who).sort(), ['Finn', 'Selma']);
+  s = run(s, act('Ich überrede die Kinder', 'Finn', 'a3'));
+  assert.equal(s.action!.mode, 2);
+  s = run(s, { type: 'who', who: 'Tilda' });
+  assert.equal(s.action!.mode, 0, 'the other hero does not inherit it');
+  assert.equal(s.waiting.length, 2);
+});
+
+test('the roll takes the text the page showed, and never one of a helper that is switched off', () => {
+  const o = adv.scenes[0]!.examples[0]!;
+  const ready = run(freshState(adv), act('Ich hebe den Topf hoch'), {
+    type: 'aiAnswer',
+    id: 'a1',
+    by: 'KI',
+    outcomes: { k: o.k, h: o.h, s: o.s },
+  });
+  assert.equal(run(ready, { type: 'roll', id: 'a1', n: 20, source: 'kit' }).action!.source, 'kit');
+  assert.equal(run(ready, { type: 'roll', id: 'a1', n: 20, source: 'ai' }).action!.source, 'ai');
+  assert.equal(run(ready, { type: 'ai', on: false }, { type: 'roll', id: 'a1', n: 20, source: 'ai' }).action!.source, 'kit');
+});
+
+test('a repeated trick stays harder when the kind of roll changes, until it is called new', () => {
+  let s = run(freshState(adv), act('Ich hebe den Topf hoch'), { type: 'roll', id: 'a1', n: 1 });
+  s = run(s, { type: 'finish', id: 'a1', apply: false, note: 'n1' }, act('Ich hebe den Topf hoch', 'Tilda', 'a2'));
+  s = run(s, { type: 'adjust', id: 'a2', patch: { skill: 'Angriff' } }, { type: 'adjust', id: 'a2', patch: { skill: 'Athletik' } });
+  assert.equal(s.action!.target, 20);
+  s = run(s, { type: 'adjust', id: 'a2', patch: { tired: false } });
+  assert.equal(s.action!.target, 15);
+  s = run(
+    freshState(adv),
+    act('Ich rede mit dem Koch'),
+    { type: 'roll', id: 'a1', n: 9 },
+    { type: 'finish', id: 'a1', apply: false, note: 'n1' },
+  );
+  assert.equal(run(s, act('Ich rede mit dem Müller', 'Tilda', 'a2')).action!.tired, false, 'somebody else is a new try');
+});
+
+test('a wrong answer costs nothing, a right one ends the scene', () => {
+  const own = structuredClone(adv);
+  const scene = own.scenes[0]!;
+  const win = { ...scene.outcomes.k, effect: { done: true } };
+  scene.keys = [
+    { words: ['mitternacht'], win },
+    { words: ['antwort'], no: scene.outcomes.s },
+  ];
+  const go = (s: State, op: ServerOp) => reduce(own, s, op);
+  const wrong = go(freshState(own), act('Die Antwort ist Käse'));
+  assert.equal(outcomeOf(own, scene, wrong.action!)!.result, 's');
+  let s = go(go(wrong, { type: 'finish', id: 'a1', apply: false, note: 'n1' }), act('Mitternacht', 'Finn', 'a2'));
+  s = go(s, { type: 'finish', id: 'a2', apply: true, note: 'n2' });
+  assert.ok(sceneDone(own, s));
+  assert.equal(sceneDone(own, go(s, { type: 'undo' })), null);
 });

@@ -37,6 +37,11 @@ export class Table {
     for (const fn of [...this.watchers]) fn(op);
   }
 
+  /** Steps that are part of the state already; a page still waits for the receipt of some of them. */
+  lastSteps() {
+    return [...this.done.keys()].slice(-30);
+  }
+
   apply(op: ServerOp, key?: string): number {
     const known = key && this.done.get(key);
     if (known) return known;
@@ -61,7 +66,11 @@ export class Table {
     if ('error' in checked) return checked.error;
     const state = { ...freshState(checked.adventure), ai: this.state.ai };
     this.db.backupAdventure(JSON.stringify(this.adventure));
-    this.db.setAll({ adventure: JSON.stringify(checked.adventure), state: JSON.stringify(state) });
+    this.db.setAll({
+      state_before: JSON.stringify(this.state),
+      adventure: JSON.stringify(checked.adventure),
+      state: JSON.stringify(state),
+    });
     this.adventure = checked.adventure;
     this.state = state;
     this.rev++;
