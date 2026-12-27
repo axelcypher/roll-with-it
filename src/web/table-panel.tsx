@@ -1,0 +1,188 @@
+/** Who plays, how players and helpers get in, and which adventure is on the table. */
+import qrcode from 'qrcode-generator';
+import { useRef, useState } from 'preact/hooks';
+import type { Adventure, State } from '../shared/types.ts';
+import type { LeadView } from '../shared/views.ts';
+import { api, sayError } from './common.ts';
+import type { Store } from './store.ts';
+
+function Qr({ text }: { text: string }) {
+  const q = qrcode(0, 'M');
+  q.addData(text);
+  q.make();
+  const n = q.getModuleCount();
+  let d = '';
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`;
+  return (
+    <svg class="qr" viewBox={`-2 -2 ${n + 4} ${n + 4}`} role="img" aria-label="QR-Code zum Mitspielen" shape-rendering="crispEdges">
+      <rect x="-2" y="-2" width={n + 4} height={n + 4} fill="#fff" />
+      <path d={d} fill="#0a0f26" />
+    </svg>
+  );
+}
+
+export function TablePanel(p: { adv: Adventure; s: State; view: LeadView; store: Store; close: () => void; out: () => void }) {
+  const { adv, s, view, store } = p;
+  const [message, setMessage] = useState('');
+  const [pairing, setPairing] = useState('');
+  const [sure, setSure] = useState<'' | 'reset' | 'code' | 'load'>('');
+  const [loaded, setLoaded] = useState<Adventure | null>(null);
+  const file = useRef<HTMLInputElement>(null);
+  const base = view.join.url || location.origin;
+  const link = `${base}/?code=${view.join.code}`;
+  const attempt = async (fn: () => Promise<unknown>, done = '') => {
+    try {
+      await fn();
+      setMessage(done);
+    } catch (e) {
+      setMessage(sayError(e));
+    }
+    setSure('');
+  };
+  const read = async (f: File | undefined) => {
+    if (!f) return;
+    try {
+      setLoaded(JSON.parse(await f.text()));
+      setSure('load');
+      setMessage('');
+    } catch {
+      setMessage('Diese Datei ist kein gültiges JSON.');
+    }
+    if (file.current) file.current.value = '';
+  };
+  const save = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(adv, null, 1)], { type: 'application/json' }));
+    a.download = 'abenteuer.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  return (
+    <aside class="memo tisch" aria-label="Tisch einrichten">
+      <div class="kopfz">
+        <h2>Tisch einrichten</h2>
+        <button aria-label="Schließen" onClick={p.close}>
+          ×
+        </button>
+      </div>
+      {message && (
+        <p class="hin" role="status">
+          {message}
+        </p>
+      )}
+
+      <h3>Mitspielen</h3>
+      <div class="bei">
+        <Qr text={link} />
+        <div>
+          <p>Handy auf den Code halten, oder</p>
+          <p class="adr">{base.replace(/^https?:\/\//, '')}</p>
+          <p>öffnen und das hier eintippen:</p>
+          <p class="code">{view.join.code}</p>
+        </div>
+      </div>
+      <p>{view.players.length ? 'Am Handy dabei: ' + view.players.join(', ') : 'Noch ist niemand am Handy dabei.'}</p>
+      {sure === 'code' ? (
+        <p class="sicher">
+          Alle müssen dann neu beitreten.
+          <button class="mini" onClick={() => attempt(() => api('/api/lead/join-code', {}), 'Der neue Code gilt ab jetzt.')}>
+            Ja, neuer Code
+          </button>
+          <button class="mini" onClick={() => setSure('')}>
+            Nein
+          </button>
+        </p>
+      ) : (
+        <button class="mini" onClick={() => setSure('code')}>
+          Neuer Beitrittscode
+        </button>
+      )}
+
+      <h3>Wer spielt mit?</h3>
+      <div class="wer">
+        {adv.heroes.map((h) => {
+          const here = !s.away.includes(h.name);
+          return (
+            <button
+              key={h.name}
+              class={here ? 'mini da' : 'mini'}
+              aria-pressed={here}
+              onClick={() => store.do({ type: 'away', who: h.name, away: here })}
+            >
+              {h.name}
+            </button>
+          );
+        })}
+      </div>
+
+      <h3>Hilfe von der KI</h3>
+      <p>
+        {view.helpers.length ? 'Verbunden: ' + view.helpers.join(', ') + '.' : 'Gerade ist keine KI verbunden. Alles andere geht trotzdem.'}
+        {view.times.map((t) => (
+          <span key={t.helper} class="zeit">
+            {t.helper} braucht meist {Math.round(t.ms / 1000)} s ({t.count} {t.count === 1 ? 'Antwort' : 'Antworten'}).
+          </span>
+        ))}
+      </p>
+      {pairing ? (
+        <>
+          <p>Auf dem Laptop im Terminal, gilt 10 Minuten und nur einmal:</p>
+          <pre>{`curl -fsSO ${location.origin}/helfer.mjs\nnode helfer.mjs ${location.origin} ${pairing}`}</pre>
+        </>
+      ) : (
+        <button class="mini" onClick={() => attempt(async () => setPairing((await api<{ code: string }>('/api/lead/pairing', {})).code))}>
+          Laptop verbinden
+        </button>
+      )}
+      {view.ears === 'loading' && <p>Die Spracherkennung wird gerade geladen, das passiert nur einmal.</p>}
+      {view.ears === 'broken' && <p>Die Spracherkennung konnte nicht geladen werden. Ich versuche es alle 10 Minuten noch einmal.</p>}
+
+      <h3>{adv.title}</h3>
+      <input ref={file} type="file" accept=".json,application/json" hidden onChange={(e) => read(e.currentTarget.files?.[0])} />
+      {sure === 'load' ? (
+        <p class="sicher">
+          „{loaded?.title}“ laden? Der Abend beginnt dann von vorn.
+          <button class="mini" onClick={() => attempt(() => api('/api/lead/adventure', loaded), 'Das Abenteuer ist geladen.')}>
+            Ja, laden
+          </button>
+          <button class="mini" onClick={() => setSure('')}>
+            Nein
+          </button>
+        </p>
+      ) : sure === 'reset' ? (
+        <p class="sicher">
+          Trefferpunkte, Merkzettel und Szenen gehen auf Anfang.
+          <button
+            class="mini"
+            onClick={() => {
+              store.do({ type: 'reset' });
+              setSure('');
+              p.close();
+            }}
+          >
+            Ja, von vorn
+          </button>
+          <button class="mini" onClick={() => setSure('')}>
+            Nein
+          </button>
+        </p>
+      ) : (
+        <div class="wer">
+          <button class="mini" onClick={() => setSure('reset')}>
+            Abend von vorn beginnen
+          </button>
+          <button class="mini" onClick={() => file.current?.click()}>
+            Anderes Abenteuer laden
+          </button>
+          <button class="mini" onClick={save}>
+            Abenteuer sichern
+          </button>
+        </div>
+      )}
+      <button class="link" onClick={() => attempt(async () => (await api('/api/lead/logout', {}), p.out()))}>
+        Hier abmelden
+      </button>
+      <p class="ver">Version {view.version}</p>
+    </aside>
+  );
+}

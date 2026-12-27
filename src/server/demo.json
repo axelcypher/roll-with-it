@@ -1,0 +1,478 @@
+{
+  "version": 1,
+  "title": "Probeabend: Die verschwundene Suppe",
+  "playerArt": "village",
+  "notes": ["Das hier ist nur ein Beispiel zum Üben."],
+  "heroes": [
+    {
+      "name": "Tilda",
+      "pronoun": "sie",
+      "sub": "Zwergen-Kämpferin",
+      "portrait": "dwarf",
+      "armor": 16,
+      "hp": 12,
+      "initiative": 1,
+      "speed": "9 m",
+      "attack": 5,
+      "abilities": {
+        "Stärke": 3,
+        "Geschick": 1,
+        "Konstitution": 2,
+        "Intelligenz": -1,
+        "Weisheit": 1,
+        "Charisma": 0
+      },
+      "skills": {
+        "Athletik": 5,
+        "Wahrnehmung": 3
+      },
+      "weapons": [
+        {
+          "name": "Streitaxt",
+          "bonus": 5,
+          "dice": [1, 8],
+          "plus": 3
+        }
+      ],
+      "talents": [
+        {
+          "name": "Durchschnaufen",
+          "text": "Bonusaktion, heilt 1W10+1",
+          "uses": 2
+        }
+      ]
+    },
+    {
+      "name": "Finn",
+      "pronoun": "er",
+      "sub": "Halbling-Schurke",
+      "portrait": "halfling",
+      "armor": 14,
+      "hp": 9,
+      "initiative": 3,
+      "speed": "9 m",
+      "attack": 5,
+      "abilities": {
+        "Stärke": -1,
+        "Geschick": 3,
+        "Konstitution": 1,
+        "Intelligenz": 0,
+        "Weisheit": 1,
+        "Charisma": 2
+      },
+      "skills": {
+        "Heimlichkeit": 7,
+        "Fingerfertigkeit": 5,
+        "Täuschen": 4
+      },
+      "weapons": [
+        {
+          "name": "Kurzschwert",
+          "bonus": 5,
+          "dice": [1, 6],
+          "plus": 3
+        }
+      ],
+      "talents": [
+        {
+          "name": "Halblingsglück",
+          "text": "bei einer 1 auf dem W20 noch einmal würfeln",
+          "uses": 0
+        }
+      ]
+    },
+    {
+      "name": "Selma",
+      "pronoun": "sie",
+      "sub": "Elfen-Magierin",
+      "portrait": "elf",
+      "armor": 13,
+      "hp": 8,
+      "initiative": 2,
+      "speed": "9 m",
+      "attack": 5,
+      "abilities": {
+        "Stärke": -1,
+        "Geschick": 2,
+        "Konstitution": 1,
+        "Intelligenz": 3,
+        "Weisheit": 1,
+        "Charisma": 0
+      },
+      "skills": {
+        "Arkane Kunde": 5,
+        "Geschichte": 5
+      },
+      "weapons": [
+        {
+          "name": "Feuerpfeil",
+          "bonus": 5,
+          "dice": [1, 10],
+          "plus": 0,
+          "note": "Zauber, bis 36 m"
+        }
+      ],
+      "talents": [
+        {
+          "name": "Große Zauber",
+          "text": "Magisches Geschoss, Schlaf, Schild",
+          "uses": 2
+        }
+      ]
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Der leere Topf",
+      "start": "20:00",
+      "end": "20:30",
+      "art": "village",
+      "foes": [],
+      "foeArmor": 12,
+      "price": "schaut dich das ganze Dorf schief an",
+      "open": [
+        "Es schneit seit Stunden, und das ganze Dorf hat Hunger.",
+        "Der Koch hebt den Deckel vom großen Topf. Er schaut hinein. Er schaut noch einmal hinein.",
+        "„Heute Mittag“, sagt er, „war das noch Suppe.“"
+      ],
+      "facts": [
+        ["Spuren im Schnee finden", "Wahrnehmung 10"],
+        ["Dem Koch zuhören", "ohne Wurf"]
+      ],
+      "ideas": [
+        {
+          "lines": ["Ein Kind zupft an einem Ärmel und flüstert.", "„Die Suppe ist weggelaufen. Ich hab es gesehen.“"],
+          "question": "Was fragt ihr das Kind?"
+        },
+        {
+          "lines": ["Hinter der Küche klappert es.", "Ein Löffel rollt durch die Tür und bleibt vor euren Füßen liegen."],
+          "question": "Wer schaut nach?"
+        }
+      ],
+      "outcomes": {
+        "k": {
+          "lines": ["Im Dorf drehen sich alle Köpfe, und jemand fängt an zu klatschen."],
+          "question": "Was macht ihr daraus?",
+          "see": "alle Köpfe drehen sich",
+          "hear": "erst Stille, dann Applaus",
+          "one": "Es klappt, und jemand fängt an zu klatschen.",
+          "after": "Es klappt. Das Dorf hört euch jetzt zu."
+        },
+        "h": {
+          "lines": ["Dabei geht der letzte ganze Teller zu Bruch."],
+          "question": "Der Koch schaut {ihn} an. Was sagt {N}?",
+          "see": "ein zerbrochener Teller",
+          "hear": "Scherben auf Stein",
+          "one": "Es klappt, aber der letzte Teller ist hin.",
+          "after": "Beim nächsten Gespräch hat {N} Nachteil.",
+          "effect": {
+            "next": {
+              "self": true,
+              "talkOnly": true,
+              "mode": 2,
+              "why": "Nachteil von vorhin: der zerbrochene Teller."
+            }
+          }
+        },
+        "s": {
+          "lines": ["Alle schauen zu. Niemand sagt etwas. Der Koch seufzt."],
+          "question": "Was macht ihr stattdessen?",
+          "see": "alle schauen zu",
+          "hear": "ein langer Seufzer",
+          "one": "Es geht schief, und das ganze Dorf schaut zu.",
+          "after": "Beim nächsten Gespräch hat {N} Nachteil.",
+          "effect": {
+            "next": {
+              "self": true,
+              "talkOnly": true,
+              "mode": 2,
+              "why": "Nachteil von vorhin."
+            }
+          }
+        }
+      },
+      "examples": [
+        {
+          "who": "Finn",
+          "text": "Ich verkleide mich als Suppe und warte auf den Dieb.",
+          "skill": "Täuschen",
+          "target": 15,
+          "k": {
+            "lines": [
+              "Finn setzt sich in den Topf und zieht den Deckel zu.",
+              "Eine Weile passiert nichts.",
+              "Dann hebt jemand den Deckel an, ganz vorsichtig, mit einem Löffel in der Hand."
+            ],
+            "question": "Finn sitzt dem Dieb Auge in Auge gegenüber. Was sagt er?",
+            "see": "ein Löffel über dem Topfrand",
+            "hear": "der Deckel schabt",
+            "one": "Der Dieb hebt den Deckel an, und Finn schaut heraus.",
+            "after": "Der Dieb ist entdeckt."
+          },
+          "h": {
+            "lines": ["Finn passt genau in den Topf.", "Der Dieb kommt wirklich. Er schnuppert, nickt und streut Salz hinein."],
+            "question": "Finn hat Salz in den Augen. Was macht ihr?",
+            "see": "Salz rieselt in den Topf",
+            "hear": "zufriedenes Schnuppern",
+            "one": "Der Dieb kommt, aber er würzt erst einmal nach.",
+            "after": "Finn hat beim nächsten Wurf Nachteil.",
+            "effect": {
+              "next": {
+                "self": true,
+                "mode": 2,
+                "why": "Nachteil von vorhin: Salz in den Augen."
+              }
+            }
+          },
+          "s": {
+            "lines": ["Finn klettert in den Topf und macht sich ganz klein.", "Der Koch kommt herein und zündet das Feuer an."],
+            "question": "Es wird warm. Was macht Finn?",
+            "see": "ein Funke unter dem Topf",
+            "hear": "leises Knistern",
+            "one": "Der Koch zündet das Feuer unter Finn an.",
+            "after": "Finn verliert 1 TP.",
+            "effect": {
+              "self": -1
+            }
+          }
+        }
+      ],
+      "more": {
+        "k": [
+          {
+            "lines": ["Einer lacht, dann lachen alle."],
+            "question": "Die Stimmung ist gut. Was macht ihr daraus?",
+            "see": "lachende Gesichter",
+            "hear": "Gelächter",
+            "one": "Es klappt, und alle lachen mit.",
+            "after": "Es klappt. Das Dorf mag euch jetzt."
+          }
+        ]
+      },
+      "keys": [
+        {
+          "words": ["spur"],
+          "skill": "Wahrnehmung",
+          "target": 10
+        },
+        {
+          "words": ["frage koch", "koch zuhör"],
+          "win": {
+            "lines": ["Der Koch zeigt auf den Hügel. „Da oben hat es heute Nacht geklappert.“"],
+            "question": "Geht ihr nachsehen?",
+            "see": "der Koch zeigt auf den Hügel",
+            "hear": "„Da oben.“",
+            "one": "Der Koch schickt euch zum Hügel.",
+            "after": "Die Spur führt zum Hügel.",
+            "effect": {
+              "done": true
+            }
+          }
+        }
+      ],
+      "done": {
+        "lines": ["Der Weg zum Hügel ist kurz, und der Schnee knirscht unter den Stiefeln."],
+        "question": "Wer geht voran?"
+      }
+    },
+    {
+      "name": "Das Lager im Schnee",
+      "start": "20:30",
+      "end": "21:15",
+      "art": "campfire",
+      "foes": [
+        {
+          "name": "Knurps",
+          "hp": 7,
+          "portrait": "goblin"
+        },
+        {
+          "name": "Goblin 2",
+          "hp": 7,
+          "portrait": "goblin"
+        },
+        {
+          "name": "Goblin 3",
+          "hp": 7,
+          "portrait": "goblin"
+        }
+      ],
+      "foeWord": "goblin",
+      "foeIndex": 1,
+      "foeAny": "Einer der Goblins",
+      "foeArmor": 12,
+      "foe": {
+        "bonus": 4,
+        "dice": "1W4+2",
+        "damage": 4
+      },
+      "counter": {
+        "name": "Schüsseln gerettet",
+        "max": 3
+      },
+      "price": "liegst du im Schnee, und ein Goblin ist sofort über dir",
+      "softPrice": "ist ein Goblin beleidigt und stürmt auf dich los",
+      "open": [
+        "Hinter dem Hügel brennt ein kleines Feuer.",
+        "Drei Goblins sitzen darum herum. Jeder hat eine Schüssel. Keiner hat einen Löffel.",
+        "Sie sehen aus, als hätten sie gerade erst bemerkt, dass das ein Problem ist."
+      ],
+      "facts": [
+        ["Anschleichen", "Heimlichkeit 10"],
+        ["Löffel anbieten", "ohne Wurf"],
+        ["Hälfte besiegt", "der Rest gibt auf"]
+      ],
+      "ideas": [
+        {
+          "lines": ["Knurps hält sich seine Schüssel über den Kopf und trinkt.", "Das meiste landet auf seinem Bauch."],
+          "question": "Was macht ihr, solange er nichts sieht?"
+        },
+        {
+          "lines": ["Einer der Goblins niest, und das Feuer geht aus.", "Es ist auf einmal sehr dunkel."],
+          "question": "Wer bewegt sich zuerst?"
+        }
+      ],
+      "outcomes": {
+        "k": {
+          "lines": ["Am Feuer wird es still, und drei Goblins starren {ihn} an."],
+          "question": "Die Goblins sind durcheinander. Wer nutzt das?",
+          "see": "drei starrende Goblins",
+          "hear": "plötzliche Stille",
+          "one": "Es klappt, und die Goblins starren sprachlos.",
+          "after": "Der nächste Wurf hat Vorteil.",
+          "effect": {
+            "next": {
+              "mode": 1,
+              "scene": true,
+              "why": "Vorteil von vorhin."
+            }
+          }
+        },
+        "h": {
+          "lines": ["Alle Goblins schauen gleichzeitig zu {ihm} herüber."],
+          "question": "Was macht ihr, bevor sie da sind?",
+          "see": "drei Goblins schauen herüber",
+          "hear": "das Feuer knackt",
+          "one": "Es klappt, aber jetzt schauen alle zu {ihm}.",
+          "after": "Die Goblins greifen {ihn} als Erstes an."
+        },
+        "s": {
+          "lines": ["Über {ihm} taucht ein grünes Gesicht auf und grinst."],
+          "question": "Wer kommt zu Hilfe?",
+          "see": "ein grünes Gesicht",
+          "hear": "leises Kichern",
+          "one": "Es geht schief, und ein Goblin grinst.",
+          "after": "{N} verliert 2 TP.",
+          "effect": {
+            "self": -2
+          }
+        }
+      },
+      "examples": [
+        {
+          "who": "Tilda",
+          "text": "Ich schöpfe die Suppe mit meinem Helm zurück in den Topf.",
+          "skill": "Athletik",
+          "target": 12,
+          "k": {
+            "lines": [
+              "Tilda zieht den Helm ab und geht einfach mitten ins Lager.",
+              "Ein Schwung. Noch ein Schwung. Die Goblins schauen in ihre leeren Schüsseln.",
+              "Keiner hat daran gedacht, sie aufzuhalten."
+            ],
+            "question": "Tilda steht mit einem Helm voll Suppe da. Was macht ihr?",
+            "see": "ein Helm voll Suppe",
+            "hear": "es schwappt",
+            "one": "Tilda holt die Suppe mit dem Helm zurück.",
+            "after": "Eine Schüssel ist gerettet.",
+            "effect": {
+              "counter": 1
+            }
+          },
+          "h": {
+            "lines": ["Der Helm ist voll, und Tilda dreht um.", "Er war allerdings noch nie ganz dicht."],
+            "question": "Hinter Tilda zieht sich eine Spur durch den Schnee. Was macht ihr?",
+            "see": "eine dampfende Spur im Schnee",
+            "hear": "Tropfen für Tropfen",
+            "one": "Die Suppe ist im Helm, aber der Helm tropft.",
+            "after": "Eine Schüssel ist gerettet. Tilda verliert 1 TP, die Suppe ist heiß.",
+            "effect": {
+              "counter": 1,
+              "self": -1
+            }
+          },
+          "s": {
+            "lines": ["Tilda holt aus und schöpft mit aller Kraft.", "Es war die Glut."],
+            "question": "Der Helm raucht. Was macht Tilda?",
+            "see": "ein rauchender Helm",
+            "hear": "ein Zischen",
+            "one": "Tilda erwischt die Glut statt der Suppe.",
+            "after": "Tilda verliert 2 TP.",
+            "effect": {
+              "self": -2
+            }
+          }
+        }
+      ],
+      "done": {
+        "foesLeft": 1,
+        "lines": ["Der letzte Goblin stellt seine Schüssel in den Schnee und hebt die Hände."],
+        "question": "Was macht ihr mit ihm und der Suppe?"
+      },
+      "quiet": {
+        "k": {
+          "lines": ["Die Goblins schlürfen weiter. Keiner hat etwas gemerkt."],
+          "question": "Du bist ganz nah. Was machst du?",
+          "see": "drei Rücken",
+          "hear": "Schlürfen",
+          "one": "Es klappt, niemand hat etwas gemerkt.",
+          "after": "Der nächste Wurf hat Vorteil.",
+          "effect": {
+            "next": {
+              "mode": 1,
+              "scene": true,
+              "why": "Vorteil von vorhin."
+            }
+          }
+        },
+        "h": {
+          "lines": ["Fast geschafft. Dann knackt ein Zweig, und alle lauschen."],
+          "question": "Was machst du jetzt?",
+          "see": "gespitzte Ohren",
+          "hear": "ein Zweig knackt",
+          "one": "Es klappt, aber sie lauschen jetzt.",
+          "after": "Die Goblins sind misstrauisch."
+        },
+        "s": {
+          "lines": ["Ein Zweig knackt, dann der ganze Busch. Drei Goblins drehen sich um."],
+          "question": "Sie haben dich gesehen. Was jetzt?",
+          "see": "drei Gesichter",
+          "hear": "ein ganzer Busch",
+          "one": "Es geht schief, die Goblins haben {ihn} gesehen.",
+          "after": "Die Goblins wissen, dass ihr da seid."
+        }
+      },
+      "keys": [
+        {
+          "words": ["schleich"],
+          "skill": "Heimlichkeit",
+          "target": 10
+        },
+        {
+          "words": ["löffel geb", "löffel schenk", "löffel anbiet", "löffel biete"],
+          "win": {
+            "lines": ["Knurps schaut den Löffel an. Dann schaut er euch an, und seine Unterlippe zittert."],
+            "question": "Er rückt ein Stück zur Seite. Setzt ihr euch dazu?",
+            "see": "eine zitternde Unterlippe",
+            "hear": "ein gerührtes Schniefen",
+            "one": "Die Goblins sind gerührt und teilen die Suppe.",
+            "after": "Der Streit ist vorbei.",
+            "effect": {
+              "counter": 1
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

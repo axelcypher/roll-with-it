@@ -1,0 +1,138 @@
+import { createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
+import type { Db, TokenRow } from './db.ts';
+
+const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // nothing that looks like something else
+export const code = (n: number) => Array.from({ length: n }, () => LETTERS[randomInt(LETTERS.length)]).join('');
+export const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+export const same = (a: string, b: string) => timingSafeEqual(Buffer.from(sha(a)), Buffer.from(sha(b)));
+const clean = (s: unknown) =>
+  String(s ?? '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+
+/** Beside the other work, so that somebody who tries codes does not hold up the table. */
+const derive = promisify(scrypt) as (secret: string, salt: string, length: number) => Promise<Buffer>;
+
+export const JOIN_LENGTH = 6;
+const PAIR_MS = 10 * 60_000;
+
+export class Auth {
+  private pairing: { code: string; until: number } | null = null;
+  private db: Db;
+  /** Whoever knows this code may set the code of the game master: once at the start, or again when it is forgotten. */
+  readonly setupCode: string;
+  constructor(db: Db, setupCode = '') {
+    this.db = db;
+    this.setupCode = clean(setupCode) || db.get('setup') || code(12);
+    if (!setupCode) db.set('setup', this.setupCode);
+    if (setupCode && this.setupCode.length < 8) throw new Error('SETUP_CODE needs at least 8 letters (A to Z) or digits');
+    if (!db.get('join')) db.set('join', code(JOIN_LENGTH));
+    db.dropOldTokens(Date.now() - 120 * 86_400_000);
+  }
+
+  get isSetUp() {
+    return this.db.get('lead') != null;
+  }
+  isSetup(value: unknown) {
+    return same(clean(value), this.setupCode);
+  }
+  /** Sets the code and signs every other device out, the helpers too: they get to read the secrets of the scene. */
+  async setLead(secret: string) {
+    const salt = randomBytes(16).toString('hex');
+    const hash = await derive(secret, salt, 32);
+    for (const role of ['lead', 'helper', 'known'] as const) this.db.dropRole(role);
+    this.db.set('lead', salt + ':' + hash.toString('hex'));
+  }
+  async isLead(secret: string): Promise<boolean> {
+    const [salt, hash] = (this.db.get('lead') ?? '').split(':');
+    if (!salt || !hash) return false;
+    return timingSafeEqual(await derive(secret, salt, 32), Buffer.from(hash, 'hex'));
+  }
+
+  get joinCode() {
+    return this.db.get('join')!;
+  }
+  isJoin(value: unknown) {
+    return same(clean(value), this.joinCode);
+  }
+  /** A new join code; everybody who joined with the old one has to join again. */
+  newJoinCode() {
+    this.db.set('join', code(JOIN_LENGTH));
+    this.db.dropRole('player');
+  }
+
+  startPairing() {
+    this.pairing = { code: code(8), until: Date.now() + PAIR_MS };
+    return this.pairing.code;
+  }
+  pair(value: unknown): boolean {
+    if (!this.pairing || this.pairing.until < Date.now() || !same(clean(value), this.pairing.code)) return false;
+    this.pairing = null;
+    return true;
+  }
+
+  issue(role: TokenRow['role'], name = '') {
+    const token = randomBytes(32).toString('base64url');
+    this.db.addToken(sha(token), role, name);
+    return token;
+  }
+  nameOf(hash: string) {
+    return this.db.token(hash)?.name ?? '';
+  }
+  who(token: string | undefined): TokenRow | null {
+    return token ? this.db.token(sha(token)) : null;
+  }
+}
+
+const pad = (ip: string) => {
+  const [head = '', tail] = ip.split('%')[0]!.split('::');
+  const front = head ? head.split(':') : [];
+  const back = tail ? tail.split(':') : [];
+  const all = tail === undefined ? front : [...front, ...Array(Math.max(0, 8 - front.length - back.length)).fill('0'), ...back];
+  return all.map((x) => parseInt(x, 16).toString(16));
+};
+/** The address, and with IPv6 also its network: a device can pick any of 2^64 addresses there. */
+export const addressKeys = (ip: string): [device: string, net: string] => {
+  const v4 = /(\d+\.\d+\.\d+\.\d+)$/.exec(ip)?.[1];
+  if (v4) return [v4, v4];
+  const all = pad(ip);
+  return [all.join(':'), all.slice(0, 4).join(':') + '/64'];
+};
+
+/**
+ * Few wrong codes per device and more per network, so that one device can not use up the tries of all others at home.
+ * The short code of the players also has a limit for everybody together.
+ */
+const NET = 12;
+export class Limiter {
+  private fails = new Map<string, number[]>();
+  private each: number;
+  private all: number;
+  constructor(each = 8, all = Infinity) {
+    this.each = each;
+    this.all = all;
+  }
+  private recent(key: string) {
+    const list = (this.fails.get(key) ?? []).filter((t) => t > Date.now() - 5 * 60_000);
+    if (list.length) this.fails.set(key, list);
+    else this.fails.delete(key);
+    return list;
+  }
+  blocked([device, net]: [string, string]) {
+    return this.recent(device).length >= this.each || this.recent(net).length >= this.each * NET || this.recent('*').length >= this.all;
+  }
+  /** Counts a try and returns how to take it back. */
+  fail(address: [string, string]) {
+    const now = Date.now();
+    const keys = [...new Set([...address, '*'])];
+    for (const key of keys) this.fails.set(key, [...this.recent(key), now]);
+    return () => {
+      for (const key of keys) {
+        const list = this.recent(key);
+        const i = list.indexOf(now);
+        if (i >= 0) this.fails.set(key, list.toSpliced(i, 1));
+      }
+    };
+  }
+}

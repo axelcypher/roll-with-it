@@ -1,0 +1,87 @@
+/** The one table of this app: the adventure, the state, and everybody who watches it. */
+import { readFileSync } from 'node:fs';
+import { checkAdventure } from '../shared/adventure.ts';
+import { freshState, reduce } from '../shared/state.ts';
+import type { Adventure, ServerOp, State } from '../shared/types.ts';
+import type { Db } from './db.ts';
+
+const STEPS_KEPT = 200;
+const DEMO = new URL('./demo.json', import.meta.url);
+
+export class Table {
+  adventure!: Adventure;
+  state!: State;
+  rev: number; // grows across restarts
+  adventureRev: number; // the same after a restart: a page that waits with steps must not throw them away
+  private watchers = new Set<(op: ServerOp | null) => void>();
+  private done = new Map<string, number>(); // step -> revision, so that a repeated step counts once
+
+  private db: Db;
+  constructor(db: Db) {
+    this.db = db;
+    this.rev = Math.max(Date.now(), Number(db.get('rev') ?? 0) + 1);
+    this.adventureRev = Number(db.get('adventure_rev') ?? 0) || this.rev;
+    db.setAll({ rev: String(this.rev), adventure_rev: String(this.adventureRev) });
+    const saved = db.get('adventure');
+    const checked = checkAdventure(JSON.parse(saved ?? readFileSync(DEMO, 'utf8')));
+    if ('error' in checked) throw new Error('Das gespeicherte Abenteuer ist nicht lesbar: ' + checked.error);
+    this.adventure = checked.adventure;
+    const state = db.get('state');
+    this.done = new Map(JSON.parse(db.get('steps') ?? '[]'));
+    this.state = state ? { ...freshState(this.adventure), ...JSON.parse(state) } : freshState(this.adventure);
+  }
+
+  watch(fn: (op: ServerOp | null) => void) {
+    this.watchers.add(fn);
+    return () => this.watchers.delete(fn);
+  }
+  /** Tell everybody that something besides the state changed. */
+  touch(op: ServerOp | null = null) {
+    for (const fn of [...this.watchers]) fn(op);
+  }
+
+  /** Steps that are part of the state already; a page still waits for the receipt of some of them. */
+  lastSteps() {
+    return [...this.done.keys()].slice(-30);
+  }
+
+  apply(op: ServerOp, key?: string): number {
+    const known = key && this.done.get(key);
+    if (known) return known;
+    const next = reduce(this.adventure, this.state, op);
+    const rev = next === this.state ? this.rev : this.rev + 1;
+    const done = key ? new Map([...this.done, [key, rev] as const].slice(-STEPS_KEPT)) : this.done;
+    // first on disk: a step that could not be stored did not happen, and the page sends it again
+    this.db.setAll({
+      ...(next === this.state ? {} : { state: JSON.stringify(next), rev: String(rev) }),
+      ...(key ? { steps: JSON.stringify([...done]) } : {}),
+    });
+    this.state = next;
+    this.rev = rev;
+    this.done = done;
+    this.touch(op);
+    return this.rev;
+  }
+
+  /** Replaces the adventure and starts from the beginning. The old one is kept as a backup. */
+  load(raw: unknown): string | null {
+    const checked = checkAdventure(raw);
+    if ('error' in checked) return checked.error;
+    const state = { ...freshState(checked.adventure), ai: this.state.ai };
+    this.db.backupAdventure(JSON.stringify(this.adventure));
+    const rev = this.rev + 1;
+    this.db.setAll({
+      rev: String(rev),
+      adventure_rev: String(rev),
+      state_before: JSON.stringify(this.state),
+      adventure: JSON.stringify(checked.adventure),
+      state: JSON.stringify(state),
+    });
+    this.adventure = checked.adventure;
+    this.state = state;
+    this.rev = rev;
+    this.adventureRev = rev;
+    this.touch();
+    return null;
+  }
+}
