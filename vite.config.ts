@@ -6,7 +6,13 @@ export default defineConfig({
   build: {
     target: 'es2022',
     assetsInlineLimit: 0,
-    rolldownOptions: { input: { player: resolve(import.meta.dirname, 'index.html'), lead: resolve(import.meta.dirname, 'leitung.html') } },
+    rolldownOptions: {
+      input: {
+        player: resolve(import.meta.dirname, 'index.html'),
+        lead: resolve(import.meta.dirname, 'leitung.html'),
+        room: resolve(import.meta.dirname, 'uebung.html'),
+      },
+    },
   },
   server: { proxy: { '/api': 'http://127.0.0.1:8080', '/helfer.mjs': 'http://127.0.0.1:8080' } },
 });

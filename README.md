@@ -16,7 +16,7 @@ scene aloud. The interface is German.
 ## Run it
 
 ```bash
-docker run -d -p 8080:8080 -v roll-with-it:/data ghcr.io/axelcypher/roll-with-it:v0.3.0
+docker run -d -p 8080:8080 -v roll-with-it:/data ghcr.io/axelcypher/roll-with-it:v0.4.0
 ```
 
 Open `/leitung`, enter the setup code from the log (`docker logs`) and choose your game master code. The same setup code resets it later. Players
@@ -59,6 +59,17 @@ first none is chosen. It is asked when nobody else answered or nobody else is co
 at the latest, and never replaced by the other one. The highest possible price of a call is booked before it starts and
 corrected afterwards, so an evening never costs more than `PAID_LIMIT`. At the limit, with an empty credit or on any
 error the table simply goes on without it.
+
+## Practise with models as players
+
+`/uebung` is a chat room for a second screen. Models from the subscriptions on a connected computer (Claude Code and
+Codex, never an API key) play the heroes: they talk without being asked, interrupt each other, try absurd things and
+roll in the player app when it asks them. They get exactly what a phone shows and what was said in the chat. The game
+master types, speaks into the microphone or sends the text of the other page.
+
+The real evening is put aside at the start and comes back unchanged at the end. Three brakes protect the subscriptions:
+at most 200 answers per hour and 600 (Claude) or 200 (Codex) per day, silence after 8 minutes without the game master,
+and nobody says anything while the page is closed. The paid API is never asked during a rehearsal.
 
 ## The adventure
 

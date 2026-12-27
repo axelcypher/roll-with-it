@@ -13,6 +13,7 @@ export class Table {
   state!: State;
   rev: number; // grows across restarts
   adventureRev: number; // the same after a restart: a page that waits with steps must not throw them away
+  locked = ''; // why no other adventure can be loaded right now
   private watchers = new Set<(op: ServerOp | null) => void>();
   private done = new Map<string, number>(); // step -> revision, so that a repeated step counts once
 
@@ -63,25 +64,38 @@ export class Table {
     return this.rev;
   }
 
-  /** Replaces the adventure and starts from the beginning. The old one is kept as a backup. */
-  load(raw: unknown): string | null {
-    const checked = checkAdventure(raw);
-    if ('error' in checked) return checked.error;
-    const state = { ...freshState(checked.adventure), ai: this.state.ai };
-    this.db.backupAdventure(JSON.stringify(this.adventure));
+  /** Another adventure or another state on the table; `more` is stored in the same moment. */
+  replace(adventure: Adventure, state: State, more: Record<string, string> = {}) {
     const rev = this.rev + 1;
     this.db.setAll({
       rev: String(rev),
       adventure_rev: String(rev),
-      state_before: JSON.stringify(this.state),
-      adventure: JSON.stringify(checked.adventure),
+      adventure: JSON.stringify(adventure),
       state: JSON.stringify(state),
+      ...more,
     });
-    this.adventure = checked.adventure;
+    this.adventure = adventure;
     this.state = state;
     this.rev = rev;
     this.adventureRev = rev;
+  }
+
+  /** Loads an adventure and starts from the beginning. The old one is kept as a backup. */
+  load(raw: unknown): string | null {
+    if (this.locked) return this.locked;
+    const checked = checkAdventure(raw);
+    if ('error' in checked) return checked.error;
+    this.db.backupAdventure(JSON.stringify(this.adventure));
+    const state = { ...freshState(checked.adventure), ai: this.state.ai };
+    this.replace(checked.adventure, state, { state_before: JSON.stringify(this.state) });
     this.touch();
     return null;
   }
+}
+
+/** The small adventure that comes with the app. */
+export function demo(): Adventure {
+  const checked = checkAdventure(JSON.parse(readFileSync(DEMO, 'utf8')));
+  if ('error' in checked) throw new Error(checked.error);
+  return checked.adventure;
 }

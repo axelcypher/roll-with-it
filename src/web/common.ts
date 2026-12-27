@@ -3,15 +3,6 @@ import './fonts.css';
 
 export const uid = () =>
   crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
-/** A fair die. */
-export function dice(faces: number): number {
-  const limit = Math.floor(256 / faces) * faces;
-  const b = new Uint8Array(1);
-  do crypto.getRandomValues(b);
-  while (b[0]! >= limit);
-  return 1 + (b[0]! % faces);
-}
-
 export class ApiError extends Error {
   status: number;
   /** The app itself said no, not a proxy in front of it. */

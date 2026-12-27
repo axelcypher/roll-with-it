@@ -21,6 +21,7 @@ export interface LeadView {
   } | null;
   ears: 'off' | 'loading' | 'ready' | 'broken';
   version: string;
+  practice: boolean; // the table is only a rehearsal right now
 }
 /** What a player gets: the own sheet and nothing about scenes, foes or notes. */
 export interface PlayerView {
@@ -33,4 +34,42 @@ export interface PlayerView {
     uses: Record<string, number>;
     ask: { id: string; skill: string; mode: Mode; weapon: string | null } | null;
   } | null;
+}
+
+export type Pace = 'calm' | 'normal' | 'wild';
+export interface Said {
+  id: number;
+  at: number;
+  who: string; // a hero; empty = the game master
+  kind: 'say' | 'roll' | 'info';
+  text: string;
+  cut?: boolean; // somebody fell into the word
+  live?: { ms: number; gone: number }; // still being said: how long it takes, how much of it is over
+}
+/** The chat room of a rehearsal. Only the game master sees it. */
+export interface RoomView {
+  active: boolean;
+  paused: '' | 'hand' | 'silence' | 'limit' | 'trouble';
+  trouble: string;
+  pace: Pace;
+  own: boolean; // the own adventure, not the small one that comes with the app
+  titles: { own: string; demo: string };
+  art: Art;
+  can: ('claude' | 'codex')[]; // programs that are ready on a connected computer
+  players: {
+    name: string;
+    sub: string;
+    portrait: string;
+    hp: number;
+    max: number;
+    model: string;
+    character: string;
+    doing: '' | 'thinks' | 'talks';
+    ask: string | null;
+  }[];
+  messages: Said[];
+  reading: { id: string; text: string } | null; // what the page of the game master shows to read aloud
+  used: { claude: number; codex: number; claudeMax: number; codexMax: number };
+  ears: LeadView['ears'];
+  version: string;
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Lets Claude Code and Codex on this computer write for the table.
+ * Lets Claude Code and Codex on this computer write for the table, and play the heroes when the game master practises.
  *
  *   node helfer.mjs https://table.example CODE     connects this computer (code from "Tisch einrichten")
  *   node helfer.mjs                                goes on with the last table
@@ -14,9 +14,9 @@
  * run up a bill there. Neither program gets tools, files or settings of this computer. No packages needed, Node 18+.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 
@@ -47,15 +47,21 @@ if (env.CODEX_SANDBOX_NETWORK_DISABLED === '1' && !probe) {
 }
 for (const key of Object.keys(env))
   if (/^(CLAUDECODE|CLAUDE_CODE_(?!OAUTH_TOKEN$)\w+|CLAUDE_(EFFORT|PID)|CODEX_(?!HOME$)\w+)$/.test(key)) delete env[key];
+const WINDOWS = process.platform === 'win32';
 const dir = mkdtempSync(join(tmpdir(), 'roll-with-it-'));
 const store = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'roll-with-it');
 const file = join(store, 'helfer.json');
 const pidFile = join(store, 'helfer.pid');
 const logFile = join(store, 'helfer.log');
 /** When and as what a process was started; after a restart its number can belong to something else. */
-const about = (pid) =>
-  spawnSync('ps', ['-p', String(pid), '-o', 'lstart=,args='], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } }).stdout?.trim() ??
-  '';
+const about = (pid) => {
+  const ask = `Get-CimInstance Win32_Process -Filter 'ProcessId=${Number(pid)}' | ForEach-Object { "$($_.CreationDate.Ticks) $($_.CommandLine)" }`;
+  const [command, params] = WINDOWS
+    ? ['powershell', ['-NoProfile', '-NonInteractive', '-Command', ask]]
+    : ['ps', ['-p', String(pid), '-o', 'lstart=,args=']];
+  const { stdout } = spawnSync(command, params, { encoding: 'utf8', windowsHide: true, env: { ...process.env, LC_ALL: 'C' } });
+  return stdout?.trim() ?? '';
+};
 /** The helper that runs on this computer, or 0. */
 function runningPid() {
   try {
@@ -77,8 +83,20 @@ const quit = (n = 0) => {
 process.on('SIGINT', () => quit());
 process.on('SIGTERM', () => quit());
 
+/** npm installs only a .cmd on Windows, which can not be started without a shell; the script behind it can. */
+const SCRIPTS = { claude: '@anthropic-ai/claude-code/cli.js', codex: '@openai/codex/bin/codex.js' };
+function program(command) {
+  const paths = WINDOWS ? (env.PATH ?? env.Path ?? '').split(delimiter).filter(Boolean) : [];
+  for (const p of paths) {
+    if (existsSync(join(p, command + '.exe'))) break;
+    const script = join(p, 'node_modules', SCRIPTS[command]);
+    if (existsSync(join(p, command + '.cmd')) && existsSync(script)) return [process.execPath, script];
+  }
+  return [command];
+}
 function run(command, params) {
-  const child = spawn(command, params, { cwd: dir, env, stdio: ['pipe', 'pipe', 'pipe'] });
+  const [first, ...more] = program(command);
+  const child = spawn(first, [...more, ...params], { cwd: dir, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   children.add(child);
   child.on('close', () => children.delete(child));
   child.stdin.on('error', () => {});
@@ -90,15 +108,16 @@ class Unusable extends Error {}
 
 /** One warm conversation with Claude Code; only one question at a time. */
 class Claude {
-  constructor(system) {
+  constructor(system, name = model) {
     this.system = system;
+    this.model = name;
   }
   start() {
     this.answers = 0;
     this.trouble = '';
     const child = run('claude', [
       ...['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'],
-      ...['--model', model, '--effort', 'low', '--tools', '', '--strict-mcp-config', '--setting-sources', ''],
+      ...['--model', this.model, '--effort', 'low', '--tools', '', '--strict-mcp-config', '--setting-sources', ''],
       ...['--disable-slash-commands', '--no-session-persistence', '--system-prompt', this.system],
     ]);
     this.child = child;
@@ -155,7 +174,7 @@ class Claude {
         JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: question }] } }) + '\n',
       );
     }).then((text) => {
-      if (++this.answers >= RENEW_AFTER) {
+      if (++this.answers >= RENEW_AFTER && !this.long) {
         this.stop();
         this.start();
       }
@@ -208,14 +227,14 @@ const NO_TOOLS = ['shell_tool', 'unified_exec', 'apply_patch_freeform', 'view_im
 ]);
 
 /** Codex starts anew for every question, so it is only the second choice. */
-async function codex(system, question) {
+async function codex(system, question, name = codexModel) {
   await checkCodex();
   const out = join(dir, `antwort-${++files}.txt`);
   const child = run('codex', [
     ...['exec', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '--sandbox', 'read-only'],
     ...NO_TOOLS,
     ...['-c', 'web_search="disabled"', '-c', 'model_reasoning_effort="low"', '--output-last-message', out],
-    ...['--model', codexModel],
+    ...['--model', name],
     '-',
   ]);
   child.stdout.resume();
@@ -413,7 +432,12 @@ if (start) {
   }
   const log = openSync(logFile, 'w', 0o600);
   const rest = [...(model === 'sonnet' ? [] : ['--modell', model]), ...(only ? ['--nur', only] : [])];
-  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), ...rest], { detached: true, stdio: ['ignore', log, log], env });
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), ...rest], {
+    detached: true,
+    windowsHide: true,
+    stdio: ['ignore', log, log],
+    env,
+  });
   let over = null;
   child.on('exit', (n) => (over = n ?? 1));
   child.on('error', () => (over = 1));
@@ -458,6 +482,106 @@ await Promise.all(
     if (r) say(`${r.name} ist bereit, Probelauf in ${(r.ms / 1000).toFixed(1)} s.`);
   }),
 );
+
+// --- practice: the players of the chat room ---
+/** Only these; the slow one is wanted there on purpose and nowhere else. */
+const PLAYERS = {
+  claude: ['claude-sonnet-5-6', 'claude-opus-5-6', 'claude-haiku-5-5'],
+  codex: ['gpt-6.3-astra', 'gpt-6.2-sol'],
+};
+const TALK_LASTS = 15; // answers, then the conversation starts anew with what was said last
+const LEFT_MS = 10 * 60_000;
+const talks = new Map(); // conversation -> { claude, at: the last message it knows, busy, used }
+
+const playerRest = { claude: 0, codex: 0 };
+/** Programs that are installed, signed in and not resting. A missing one is looked for again now and then. */
+async function playersReady() {
+  const list = [];
+  for (const [p, name, check] of [
+    ['claude', 'Claude', checkClaude],
+    ['codex', 'Codex', checkCodex],
+  ]) {
+    if (!order.includes(name) || playerRest[p] > Date.now()) continue;
+    try {
+      if (!playerChecked.has(p)) await check();
+      playerChecked.add(p);
+      list.push(p);
+    } catch {
+      playerRest[p] = Date.now() + REST_MS;
+    }
+  }
+  return list;
+}
+const playerChecked = new Set();
+
+async function play(job) {
+  if (!PLAYERS[job.provider]?.includes(job.model)) throw new Error('Dieses Modell spielt nicht mit');
+  if (job.provider === 'codex') return codex(job.system, job.full, job.model);
+  let t = talks.get(job.talk);
+  if (t && (t.at !== job.from || t.claude.model !== job.model || t.claude.system !== job.system || t.claude.answers >= TALK_LASTS)) {
+    t.claude.stop();
+    t = null;
+  }
+  const known = !!t?.claude.child;
+  if (!t) {
+    t = { claude: new Claude(job.system, job.model) };
+    t.claude.long = true;
+    talks.set(job.talk, t);
+  }
+  t.used = Date.now();
+  try {
+    const text = await t.claude.ask(known ? job.news : job.full);
+    t.at = job.to;
+    return text;
+  } catch (e) {
+    t.claude.stop();
+    talks.delete(job.talk);
+    throw e;
+  }
+}
+setInterval(() => {
+  for (const [key, t] of talks) {
+    if (Date.now() - t.used < LEFT_MS) continue;
+    t.claude.stop();
+    talks.delete(key);
+  }
+}, 60_000).unref();
+
+async function players() {
+  let run = '';
+  for (;;) {
+    const can = await playersReady();
+    if (!can.length) {
+      await wait(5000);
+      continue;
+    }
+    let job;
+    try {
+      ({ job } = await call('/api/helper/play/next', { can }));
+    } catch (e) {
+      if (e instanceof Gone) return; // the other loop says it
+      await wait(5000); // also an app that does not know this yet
+      continue;
+    }
+    if (!job) continue;
+    const [now] = job.talk.split('.');
+    if (run !== now) say('Eine Übung läuft, ich spiele mit.');
+    run = now;
+    play(job)
+      .then(
+        (text) => ({ text }),
+        (e) => {
+          say(`${job.model} spielt gerade nicht mit: ${e.message}`);
+          if (e instanceof Unusable) playerChecked.delete(job.provider);
+          playerRest[job.provider] = Date.now() + 10_000;
+          return { error: e.message };
+        },
+      )
+      .then((result) => call('/api/helper/play/answer', { id: job.id, ...result }))
+      .catch((e) => say(`Eine Wortmeldung ging verloren: ${e.message}`));
+  }
+}
+players();
 
 let quiet = false;
 for (;;) {

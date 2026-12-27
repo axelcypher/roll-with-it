@@ -1,5 +1,6 @@
 import { render } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { dice } from '../shared/dice.ts';
 import { ASK, FAST, RESULT } from '../shared/words.ts';
 import {
   ALMOST,
@@ -22,7 +23,7 @@ import {
 import { waitingRoll } from '../shared/state.ts';
 import type { Action, Adventure, Mode, Result, Scene, State } from '../shared/types.ts';
 import { ABILITY_OF, isTrivial } from '../shared/words.ts';
-import { ApiError, api, dice, sayError, uid, useStored } from './common.ts';
+import { ApiError, api, sayError, uid, useStored } from './common.ts';
 import {
   D20Icon,
   AgainIcon,
@@ -779,6 +780,15 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
         </p>
       )}
       {!store.up && <p class="weg">Keine Verbindung zum Server. Du kannst weitermachen, es wird nachgetragen.</p>}
+
+      {view.practice && (
+        <p class="weg uebt">
+          Du übst gerade, dein richtiger Abend liegt sicher beiseite.{' '}
+          <a class="link" href="/uebung" target="uebung">
+            Zum Chatroom
+          </a>
+        </p>
+      )}
 
       {panel === 'notes' && (
         <aside class="memo">

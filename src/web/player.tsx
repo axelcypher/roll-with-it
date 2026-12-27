@@ -1,9 +1,10 @@
 import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { type Throw, dice, throwAsked, throwSkill, throwWeapon } from '../shared/dice.ts';
 import { bonusOf, signed } from '../shared/rules.ts';
-import type { Hero, Weapon } from '../shared/types.ts';
+import type { Hero } from '../shared/types.ts';
 import type { PlayerView } from '../shared/views.ts';
-import { ApiError, api, dice, live, sayError, uid, useStored } from './common.ts';
+import { ApiError, api, live, sayError, uid, useStored } from './common.ts';
 import { D20Icon, Logo, ThemeIcon } from './icons.tsx';
 import { PORTRAITS } from './paint/portraits.js';
 import './player.css';
@@ -14,7 +15,6 @@ interface Rolled {
   n: number;
   text: string;
 }
-const plus = (n: number, bonus: number) => `${n} ${bonus < 0 ? '−' : '+'} ${Math.abs(bonus)} = ${n + bonus}`;
 
 function Sheet({ view, light, setLight, bye }: { view: PlayerView; light: boolean; setLight: (v: boolean) => void; bye: () => void }) {
   const me = view.me!;
@@ -67,40 +67,15 @@ function Sheet({ view, light, setLight, bye }: { view: PlayerView; light: boolea
     setRolling({ n: r.n, from: performance.now(), ms: 1100 });
     timer.current = window.setTimeout(done, 1100);
   };
-  /** Two dice with advantage or disadvantage, but only for the roll that was asked for. */
-  const d20 = (forAsk: boolean) => {
-    const a = dice(20);
-    if (!forAsk || !ask?.mode) return { n: a };
-    const b = dice(20);
-    return { n: ask.mode === 1 ? Math.max(a, b) : Math.min(a, b), both: [a, b] as [number, number] };
-  };
-  const pair = (both?: [number, number]) =>
-    both ? `${both.join(' und ')}, es zählt die ${ask?.mode === 1 ? 'höhere' : 'niedrigere'}: ` : '';
-  const check = (skill: string) => {
-    const { n, both } = d20(ask?.skill === skill);
-    show({ title: skill, n, text: pair(both) + plus(n, bonusOf(hero, skill)) }, { label: skill, n, both });
-  };
-  const attack = (w: Weapon) => {
-    const { n, both } = d20(ask?.skill === 'Angriff');
-    let damage = w.plus;
-    for (let i = 0; i < w.dice[0] * (n === 20 ? 2 : 1); i++) damage += dice(w.dice[1]);
-    const text =
-      n === 20 ? `Volltreffer, ${damage} Schaden` : n === 1 ? 'Geht immer daneben' : `${plus(n, w.bonus)}, bei Treffer ${damage} Schaden`;
-    show({ title: w.name, n, text: pair(both) + text }, { label: w.name, n, both, damage });
-  };
+  const tell20 = ({ text, ...t }: Throw) => show({ title: t.label, n: t.n, text }, t);
   const plain = (faces: number) => {
     const n = dice(faces);
     show({ title: 'W' + faces, n, text: `Eine ${n} von ${faces}` });
   };
   const big = () => {
-    // with a belt or a table leg it is no weapon of the sheet
-    if (ask?.skill === 'Angriff')
-      attack(hero.weapons.find((w) => w.name === ask.weapon) ?? { name: 'Angriff', bonus: hero.attack, dice: [1, 4], plus: 0 });
-    else if (ask) check(ask.skill);
-    else {
-      const { n } = d20(false);
-      show({ title: 'W20', n, text: `Eine ${n}` }, { label: 'W20', n });
-    }
+    if (ask) return tell20(throwAsked(hero, ask));
+    const n = dice(20);
+    show({ title: 'W20', n, text: `Eine ${n}` }, { label: 'W20', n });
   };
   const change = (by: number) => {
     setHp(Math.max(0, Math.min(hero.hp, hp + by)));
@@ -181,7 +156,7 @@ function Sheet({ view, light, setLight, bye }: { view: PlayerView; light: boolea
       </div>
       {hero.weapons.length > 0 && <h2>Angreifen</h2>}
       {hero.weapons.map((w) => (
-        <button key={w.name} class="ro" onClick={() => attack(w)}>
+        <button key={w.name} class="ro" onClick={() => tell20(throwWeapon(hero, ask, w))}>
           <b>{signed(w.bonus)}</b>
           <span>
             {w.name}
@@ -196,7 +171,7 @@ function Sheet({ view, light, setLight, bye }: { view: PlayerView; light: boolea
       <h2>Etwas versuchen</h2>
       <div class="sks">
         {[...extra, ...skills].map((k) => (
-          <button key={k} class={ask?.skill === k ? 'sk dr' : 'sk'} onClick={() => check(k)}>
+          <button key={k} class={ask?.skill === k ? 'sk dr' : 'sk'} onClick={() => tell20(throwSkill(hero, ask, k))}>
             <span>{k}</span>
             <b>{signed(bonusOf(hero, k))}</b>
           </button>
