@@ -4,6 +4,8 @@
  *
  *   node helfer.mjs https://table.example CODE     connects this computer (code from "Tisch einrichten")
  *   node helfer.mjs                                goes on with the last table
+ *   node helfer.mjs --start [https://… CODE]       the same in the background; comes back when the helper is ready
+ *   node helfer.mjs --stopp                        ends the one in the background
  *   node helfer.mjs --probe                        measures how fast both answer, without a table
  *
  * Options: --modell NAME (Claude, default sonnet), --nur claude|codex
@@ -11,10 +13,11 @@
  * It only uses the sign-in of the two programs. API keys in the environment are not handed on, so nothing here can
  * run up a bill there. Neither program gets tools, files or settings of this computer. No packages needed, Node 18+.
  */
-import { spawn } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 
 const args = process.argv.slice(2);
@@ -26,6 +29,8 @@ const model = option('modell', 'sonnet');
 const codexModel = 'gpt-6.3-astra'; // fixed on purpose: older ones are not wanted at the table
 const only = option('nur');
 const probe = args.includes('--probe');
+const start = args.includes('--start');
+const stop = args.includes('--stopp');
 const [address, code] = args.filter((a) => !a.startsWith('--'));
 
 const ANSWER_MS = 45_000;
@@ -35,12 +40,34 @@ const RENEW_AFTER = 12; // answers per conversation, then a fresh one is started
 const env = { ...process.env };
 for (const key of Object.keys(env))
   if (/^(ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL)|OPENAI_(API_KEY|BASE_URL)|CODEX_API_KEY|CLAUDE_CODE_USE_\w+)$/.test(key)) delete env[key];
+// started by Claude Code or Codex itself: what they tell their own children must not reach the programs of the helper
+if (env.CODEX_SANDBOX_NETWORK_DISABLED === '1' && !probe) {
+  console.error('Codex hat diesen Befehl in seiner Sandbox ohne Netz gestartet. Bitte mit Freigabe außerhalb der Sandbox ausführen.');
+  process.exit(1);
+}
+for (const key of Object.keys(env))
+  if (/^(CLAUDECODE|CLAUDE_CODE_(?!OAUTH_TOKEN$)\w+|CLAUDE_(EFFORT|PID)|CODEX_(?!HOME$)\w+)$/.test(key)) delete env[key];
 const dir = mkdtempSync(join(tmpdir(), 'roll-with-it-'));
+const store = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'roll-with-it');
+const file = join(store, 'helfer.json');
+const pidFile = join(store, 'helfer.pid');
+const logFile = join(store, 'helfer.log');
+/** The helper that runs on this computer; after a restart the number can belong to something else. */
+function runningPid() {
+  try {
+    const pid = Number(readFileSync(pidFile, 'utf8'));
+    const { stdout } = spawnSync('ps', ['-p', String(pid), '-o', 'args='], { encoding: 'utf8' });
+    return pid > 0 && /helfer\.mjs/.test(stdout ?? '') ? pid : 0;
+  } catch {
+    return 0;
+  }
+}
 const children = new Set();
 const say = (text) => console.log(`${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}  ${text}`);
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 const quit = (n = 0) => {
   for (const c of children) c.kill();
+  if (runningPid() === process.pid) rmSync(pidFile, { force: true });
   rmSync(dir, { recursive: true, force: true });
   process.exit(n);
 };
@@ -287,8 +314,12 @@ if (probe) {
 }
 
 // --- the table ---
-const store = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'roll-with-it');
-const file = join(store, 'helfer.json');
+if (stop) {
+  const pid = runningPid();
+  if (pid) process.kill(pid);
+  say(pid ? 'Der Helfer ist beendet.' : 'Es läuft kein Helfer.');
+  quit();
+}
 let table = null;
 try {
   table = JSON.parse(readFileSync(file, 'utf8'));
@@ -310,17 +341,49 @@ async function call(path, body) {
   return data;
 }
 
-if (address && code) {
+/** The stored sign-in still counts: then a new code is not needed. */
+async function known(url) {
+  if (!table?.token || table.url !== url) return false;
   try {
-    table = { url: new URL(address).origin };
-    table.token = (await call('/api/helper/pair', { code, name: 'Laptop' })).token;
+    await call('/api/helper/guide');
+    return true;
+  } catch (e) {
+    return !(e instanceof Gone);
+  }
+}
+
+if (address && code) {
+  let url;
+  try {
+    url = new URL(address).origin;
+    const pid = runningPid();
+    if (await known(url)) {
+      if (pid) {
+        say(`Der Helfer läuft schon und ist mit ${url} verbunden.`);
+        quit();
+      }
+    } else {
+      const next = { url };
+      const before = table;
+      table = next;
+      try {
+        next.token = (await call('/api/helper/pair', { code, name: 'Laptop' })).token;
+      } catch (e) {
+        table = before;
+        throw e;
+      }
+      if (pid) process.kill(pid); // it belongs to another table, or is no longer let in
+      mkdirSync(store, { recursive: true, mode: 0o700 });
+      writeFileSync(file, JSON.stringify(table), { mode: 0o600 });
+      chmodSync(file, 0o600);
+    }
   } catch (e) {
     console.error(`Das Verbinden hat nicht geklappt: ${e.cause?.code ?? e.message}`);
     quit(1);
   }
-  mkdirSync(store, { recursive: true, mode: 0o700 });
-  writeFileSync(file, JSON.stringify(table), { mode: 0o600 });
-  chmodSync(file, 0o600);
+} else if (runningPid()) {
+  say('Der Helfer läuft schon.');
+  quit();
 }
 if (!table?.token) {
   console.error(
@@ -328,6 +391,27 @@ if (!table?.token) {
   );
   quit(1);
 }
+
+if (start) {
+  const log = openSync(logFile, 'w', 0o600);
+  const rest = [...(model === 'sonnet' ? [] : ['--modell', model]), ...(only ? ['--nur', only] : [])];
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), ...rest], { detached: true, stdio: ['ignore', log, log], env });
+  let over = false;
+  child.on('exit', () => (over = true));
+  child.on('error', () => (over = true));
+  const until = Date.now() + 110_000;
+  const text = () => readFileSync(logFile, 'utf8').trim();
+  while (!over && Date.now() < until && !/ist bereit|antwortet kein Programm/.test(text())) await wait(300);
+  console.log(text());
+  if (over) {
+    console.error('Der Helfer hat sich beendet.');
+    quit(1);
+  }
+  console.log(`Der Helfer läuft im Hintergrund weiter. Protokoll: ${logFile}, beenden: node ${fileURLToPath(import.meta.url)} --stopp`);
+  child.unref();
+  quit();
+}
+writeFileSync(pidFile, String(process.pid), { mode: 0o600 });
 
 let system = '';
 while (!system) {

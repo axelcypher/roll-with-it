@@ -1,0 +1,116 @@
+/** The helper of the laptop as a program of its own talks to Roll with It; Claude Code is a small stand-in. */
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { type TestContext, test } from 'node:test';
+import { createApp } from '../src/server/app.ts';
+import { Db } from '../src/server/db.ts';
+
+const CLAUDE = `#!/usr/bin/env node
+if (process.argv[2] === 'auth') {
+  console.log(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai' }));
+} else {
+  const inside = Object.keys(process.env).filter((k) => k.startsWith('CLAUDE') || k.startsWith('CODEX'));
+  if (inside.length) { console.error('inside another session: ' + inside); process.exit(1); }
+  process.stdin.on('data', () => console.log(JSON.stringify({ type: 'result', result: '{"ausgaenge":{}}' })));
+}
+`;
+
+async function start(t: TestContext) {
+  const db = new Db(':memory:');
+  const cfg = {
+    dist: '/nowhere',
+    version: 'test',
+    apiKey: 'key',
+    setupCode: 'SETUP-CODE',
+    publicUrl: '',
+    trustProxy: false,
+    modelDir: '',
+    threads: 1,
+    eventHelper: 'Bote',
+    clientHeader: 'x-mcp-agent',
+  };
+  const app = createApp(db, cfg);
+  await new Promise<void>((done) => app.server.listen(0, '127.0.0.1', done));
+  const url = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
+  const home = mkdtempSync(join(tmpdir(), 'rwi-home-'));
+  mkdirSync(join(home, 'bin'));
+  writeFileSync(join(home, 'bin/claude'), CLAUDE);
+  chmodSync(join(home, 'bin/claude'), 0o755);
+  const env = {
+    PATH: `${join(home, 'bin')}:${dirname(process.execPath)}:/usr/bin:/bin`,
+    HOME: home,
+    CLAUDECODE: '1',
+    CLAUDE_CODE_ENTRYPOINT: 'cli',
+  };
+  const sh = (command: string, more: object = {}) =>
+    new Promise<{ code: number | null; text: string }>((done) => {
+      const child = spawn('sh', ['-c', command], { env: { ...env, ...more } });
+      let text = '';
+      for (const out of [child.stdout, child.stderr]) out.on('data', (d) => (text += d));
+      child.on('close', (code) => done({ code, text }));
+    });
+  const stop = () => sh('node ~/.local/share/roll-with-it/helfer.mjs --stopp');
+  t.after(async () => {
+    await stop();
+    app.close();
+    db.close();
+    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+  const post = async (path: string, body: object, headers: Record<string, string> = {}) => {
+    const res = await fetch(url + path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+    });
+    return {
+      status: res.status,
+      body: (await res.json()) as Record<string, any>,
+      cookie: res.headers.get('set-cookie')?.split(';')[0] ?? '',
+    };
+  };
+  const connect = async () =>
+    (
+      await post(
+        '/mcp',
+        { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'verbinde_laptop', arguments: {} } },
+        { authorization: 'Bearer key' },
+      )
+    ).body.result.structuredContent as Record<string, string>;
+  return { cfg, url, home, sh, stop, post, connect };
+}
+
+test('one call gives a command that connects this computer and goes on in the background', async (t) => {
+  const { cfg, url, home, sh, stop, post, connect } = await start(t);
+  assert.equal((await connect()).status, 'nicht_eingerichtet', 'without a code of the game master the pairing would be lost');
+  const { cookie } = await post('/api/lead/setup', { setup: 'setup code', code: 'geheim' });
+  assert.equal((await connect()).status, 'nicht_eingerichtet', 'without PUBLIC_URL there is no address');
+  cfg.publicUrl = url;
+
+  const { code } = (await post('/api/lead/pairing', {}, { cookie })).body; // on the page at the same moment
+  const first = await connect();
+  const run = await sh(first.befehl!);
+  assert.equal(run.code, 0, run.text);
+  assert.match(run.text, /Claude ist bereit/);
+  const pid = readFileSync(join(home, '.config/roll-with-it/helfer.pid'), 'utf8');
+  assert.equal((await post('/api/helper/pair', { code })).status, 200, 'the code on the page still works');
+
+  const again = await sh((await connect()).befehl!);
+  assert.equal(again.code, 0);
+  assert.match(again.text, /läuft schon/);
+  assert.equal(readFileSync(join(home, '.config/roll-with-it/helfer.pid'), 'utf8'), pid, 'the running one is left alone');
+
+  assert.match((await stop()).text, /beendet/);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.ok(!existsSync(join(home, '.config/roll-with-it/helfer.pid')));
+  assert.match((await stop()).text, /kein Helfer/);
+
+  const sandbox = await sh((await connect()).befehl!, { CODEX_SANDBOX_NETWORK_DISABLED: '1' });
+  assert.equal(sandbox.code, 1);
+  assert.match(sandbox.text, /Sandbox/);
+  const old = await sh(`node ~/.local/share/roll-with-it/helfer.mjs --start ${url} FALSCH22`);
+  assert.equal(old.code, 0, 'the stored sign-in is enough, whatever the code is');
+});

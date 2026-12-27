@@ -15,10 +15,10 @@ const clean = (s: unknown) =>
 const derive = promisify(scrypt) as (secret: string, salt: string, length: number) => Promise<Buffer>;
 
 export const JOIN_LENGTH = 6;
-const PAIR_MS = 10 * 60_000;
+export const PAIR_MS = 10 * 60_000;
 
 export class Auth {
-  private pairing: { code: string; until: number } | null = null;
+  private pairings: { code: string; until: number }[] = [];
   private db: Db;
   /** Whoever knows this code may set the code of the game master: once at the start, or again when it is forgotten. */
   readonly setupCode: string;
@@ -63,13 +63,14 @@ export class Auth {
   }
 
   startPairing() {
-    this.pairing = { code: code(8), until: Date.now() + PAIR_MS };
-    return this.pairing.code;
+    // the codes from before stay valid: one may be on the page while a program fetches another one
+    this.pairings = [...this.pairings.filter((p) => p.until > Date.now()).slice(-4), { code: code(8), until: Date.now() + PAIR_MS }];
+    return this.pairings.at(-1)!.code;
   }
   pair(value: unknown): boolean {
-    if (!this.pairing || this.pairing.until < Date.now() || !same(clean(value), this.pairing.code)) return false;
-    this.pairing = null;
-    return true;
+    const hit = this.pairings.find((p) => p.until > Date.now() && same(clean(value), p.code));
+    this.pairings = this.pairings.filter((p) => p !== hit);
+    return !!hit;
   }
 
   issue(role: TokenRow['role'], name = '') {
