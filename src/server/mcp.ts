@@ -1,0 +1,212 @@
+/** MCP endpoint (Streamable HTTP, stateless): tools for helpers and the event for clients that can receive one. */
+import { sceneOf } from '../shared/rules.ts';
+import type { Broker } from './broker.ts';
+import { DeliveryError, EVENT, type Events, ParamError } from './events.ts';
+import { ACTION_SCHEMA, GUIDE, IDEA_SCHEMA } from './guide.ts';
+import type { Table } from './table.ts';
+
+const PROTOCOLS = ['2025-03-26', '2025-06-18', '2025-11-25'];
+const WAIT_MS = 50_000;
+const s = (description: string, more: object = {}) => ({ type: 'string', description, ...more });
+const object = (properties: object, required: string[] = []) => ({ type: 'object', additionalProperties: false, properties, required });
+
+const TOOLS = [
+  {
+    name: 'lies_tisch',
+    description:
+      'Zeigt Szene, Figuren mit Trefferpunkten, Gegner, Merkzettel, letzte Aktionen und die offene Anfrage. Enthält Geheimnisse der Spielleitung.',
+    inputSchema: object({}),
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'warte_auf_anfrage',
+    description:
+      'Wartet bis zu 50 Sekunden auf die nächste Anfrage der Spielleitung. Für Helfer, die keine Ereignisse empfangen. Beantworten mit antworte.',
+    inputSchema: object({ name: s('Name des Helfers, wie er am Tisch angezeigt wird', { maxLength: 30 }) }, ['name']),
+  },
+  {
+    name: 'antworte',
+    description: `Beantwortet eine Anfrage (Ereignis ${EVENT} oder warte_auf_anfrage). Bei art "aktion" nur ausgaenge, bei "einfall" nur einfall. Meldet angenommen, zusatz (kam spät, liegt bereit), bereits_beantwortet, abgeschlossen oder ungueltig mit Feld.\n\n${GUIDE}`,
+    inputSchema: object(
+      { anfrage: s('Kennung der Anfrage'), ausgaenge: ACTION_SCHEMA, einfall: IDEA_SCHEMA, name: s('Name des Helfers', { maxLength: 30 }) },
+      ['anfrage'],
+    ),
+  },
+  {
+    name: 'notiere',
+    description: 'Schreibt einen kurzen Eintrag auf den Merkzettel der Spielleitung.',
+    inputSchema: object({ text: s('Der Eintrag', { maxLength: 300 }) }, ['text']),
+  },
+  {
+    name: 'lies_abenteuer',
+    description: 'Gibt das geladene Abenteuer als JSON zurück (Figuren, Szenen, vorbereitete Texte). Voller Geheimnisse der Spielleitung.',
+    inputSchema: object({}),
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'lade_abenteuer',
+    description:
+      'Ersetzt das Abenteuer und beginnt den Abend von vorn. Nur auf ausdrücklichen Wunsch der Spielleitung. Das alte Abenteuer bleibt als Sicherung erhalten. Bei einem Fehler wird nichts geändert und das falsche Feld genannt.',
+    inputSchema: object(
+      {
+        abenteuer: { type: 'object', description: 'Das ganze Abenteuer, Aufbau wie bei lies_abenteuer' },
+        bestaetigt: { type: 'boolean', description: 'true, wenn die Spielleitung das wirklich will' },
+      },
+      ['abenteuer', 'bestaetigt'],
+    ),
+    annotations: { destructiveHint: true },
+  },
+];
+
+const EVENT_DEFINITION = {
+  name: EVENT,
+  description:
+    'Die Spielleitung braucht jetzt Text: Eine Figur versucht etwas (art "aktion"), oder ihr fällt nichts ein (art "einfall"). Mit antworte beantworten, die Runde wartet.',
+  delivery: ['webhook'],
+  inputSchema: object({}),
+  payloadSchema: {
+    type: 'object',
+    required: ['anfrage', 'art', 'frist_s', 'frist_bis', 'szene', 'gruppe', 'geheim', 'zuletzt'],
+    properties: {
+      anfrage: s('Kennung für antworte'),
+      art: s('aktion oder einfall', { enum: ['aktion', 'einfall'] }),
+      frist_s: { type: 'integer', description: 'Sekunden, in denen die Antwort noch gut kommt' },
+      frist_bis: s('Dasselbe als Zeitpunkt in UTC'),
+      figur: { type: 'object', description: 'Wer handelt, mit Zustand (nur bei aktion)' },
+      was: s('Was die Figur vorhat'),
+      womit: { type: ['string', 'null'], description: 'Gegenstand im Dativ' },
+      probe: s('Worauf gewürfelt wird'),
+      ziel: { type: 'integer', description: 'Zielzahl' },
+      ziel_id: { type: ['string', 'null'], description: 'Kennung des Gegners, gegen den es geht' },
+      wiederholt: { type: 'boolean', description: 'Diesen Trick gab es schon' },
+      wirkungen: { type: 'object', description: 'Erlaubte Wirkungen je Ausgang, die App rechnet sie selbst' },
+      szene: { type: 'object', description: 'Name, vorlesbarer Text, Gegner, Preis des Scheiterns' },
+      gruppe: { type: 'array', description: 'Alle Figuren' },
+      geheim: { type: 'object', description: 'Fakten und Merkzettel, nur für die Spielleitung' },
+      zuletzt: { type: 'array', description: 'Die letzten Aktionen' },
+    },
+  },
+};
+
+class RpcError extends Error {
+  code: number;
+  data?: object;
+  constructor(code: number, message: string, data?: object) {
+    super(message);
+    this.code = code;
+    this.data = data;
+  }
+}
+
+export class Mcp {
+  private table: Table;
+  private broker: Broker;
+  private events: Events;
+  private version: string;
+  constructor(table: Table, broker: Broker, events: Events, version: string) {
+    this.table = table;
+    this.broker = broker;
+    this.events = events;
+    this.version = version;
+  }
+
+  private readTable() {
+    const { adventure: adv, state: t } = this.table;
+    const scene = sceneOf(adv, t);
+    return {
+      szene: {
+        nummer: t.scene + 1,
+        von: adv.scenes.length,
+        name: scene.name,
+        zeit: `${scene.start} bis ${scene.end}`,
+        vorlesbar: scene.open,
+      },
+      figuren: adv.heroes.map((h) => ({ name: h.name, art: h.sub, tp: t.hp[h.name], tp_voll: h.hp, ruestung: h.armor })),
+      gegner: scene.foes.map((f, i) => ({ id: `g${i}`, name: f.name, tp: t.foes[t.scene]?.[i], tp_voll: f.hp })),
+      zaehler: scene.counter ? { name: scene.counter.name, stand: t.counters[t.scene], ziel: scene.counter.max } : null,
+      geheim: { fakten: scene.facts.map(([a, b]) => `${a}: ${b}`), merkzettel: t.notes.map((n) => n.text) },
+      zuletzt: t.used.slice(-10).map((u) => u.text),
+      offene_anfrage: this.broker.current()?.data ?? null,
+    };
+  }
+
+  private async call(client: string, name: string, a: Record<string, unknown>, signal: AbortSignal): Promise<object> {
+    const helper =
+      String(a.name ?? '')
+        .trim()
+        .slice(0, 30) || client;
+    switch (name) {
+      case 'lies_tisch':
+        return this.readTable();
+      case 'warte_auf_anfrage': {
+        const r = await this.broker.next(helper, WAIT_MS, signal);
+        return { anfrage: r?.data ?? null, ...(r ? { anleitung: GUIDE } : {}) };
+      }
+      case 'antworte':
+        return this.broker.answer(helper, a.anfrage, a);
+      case 'notiere': {
+        const text = String(a.text ?? '').trim();
+        if (!text) throw new RpcError(-32602, 'text fehlt');
+        this.table.apply({ type: 'note', id: 'n' + Date.now().toString(36), text });
+        return { status: 'notiert' };
+      }
+      case 'lies_abenteuer':
+        return { abenteuer: this.table.adventure };
+      case 'lade_abenteuer': {
+        if (a.bestaetigt !== true) throw new RpcError(-32602, 'bestaetigt muss true sein');
+        const error = this.table.load(a.abenteuer);
+        return error ? { status: 'ungueltig', grund: error } : { status: 'geladen', titel: this.table.adventure.title };
+      }
+    }
+    throw new RpcError(-32602, `unknown tool ${name.slice(0, 60)}`);
+  }
+
+  private async handle(client: string, method: string, p: Record<string, unknown>, signal: AbortSignal): Promise<object> {
+    switch (method) {
+      case 'initialize':
+        return {
+          protocolVersion: PROTOCOLS.includes(String(p.protocolVersion)) ? p.protocolVersion : '2025-06-18',
+          capabilities: { tools: {}, events: {} },
+          serverInfo: { name: 'roll-with-it', version: this.version },
+          instructions:
+            'Roll with It: schnelle Hilfe für eine Spielleitung am Tisch. Anfragen kommen als Ereignis oder über warte_auf_anfrage und werden mit antworte beantwortet.',
+        };
+      case 'ping':
+        return {};
+      case 'tools/list':
+        return { tools: TOOLS };
+      case 'events/list':
+        return { events: [EVENT_DEFINITION] };
+      case 'tools/call': {
+        const args = (p.arguments ?? {}) as Record<string, unknown>;
+        if (typeof args !== 'object' || Array.isArray(args)) throw new RpcError(-32602, 'arguments must be an object');
+        const result = await this.call(client, String(p.name ?? '').replace(/^rollwithit_/, ''), args, signal);
+        return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
+      }
+      case 'events/subscribe':
+        return this.events.subscribe(client, p);
+      case 'events/unsubscribe':
+        return this.events.unsubscribe(client, p);
+    }
+    throw new RpcError(-32601, `method not found: ${method.slice(0, 60)}`);
+  }
+
+  /** One JSON-RPC message; null means "accepted, nothing to say". */
+  async message(client: string, raw: unknown, signal: AbortSignal): Promise<object | null> {
+    const m = raw as { id?: unknown; method?: unknown; params?: unknown };
+    const id = m?.id ?? null;
+    if (!m || typeof m !== 'object' || typeof m.method !== 'string' || (m.params != null && typeof m.params !== 'object'))
+      return { jsonrpc: '2.0', id, error: { code: -32600, message: 'invalid request' } };
+    if (m.id === undefined) return null;
+    try {
+      return { jsonrpc: '2.0', id, result: await this.handle(client, m.method, (m.params ?? {}) as Record<string, unknown>, signal) };
+    } catch (e) {
+      if (e instanceof RpcError) return { jsonrpc: '2.0', id, error: { code: e.code, message: e.message, data: e.data } };
+      if (e instanceof ParamError) return { jsonrpc: '2.0', id, error: { code: -32602, message: e.message } };
+      if (e instanceof DeliveryError)
+        return { jsonrpc: '2.0', id, error: { code: -32015, message: 'CallbackEndpointError', data: { reason: e.reason } } };
+      console.error('mcp', m.method, e);
+      return { jsonrpc: '2.0', id, error: { code: -32603, message: 'internal error' } };
+    }
+  }
+}

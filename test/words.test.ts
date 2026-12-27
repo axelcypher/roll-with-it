@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Hero } from '../src/shared/types.ts';
+import { guessSkill, sameTrick, thirdPerson } from '../src/shared/words.ts';
+
+const she = { name: 'Tilda', pronoun: 'sie' } as Hero;
+const he = { name: 'Finn', pronoun: 'er' } as Hero;
+const tell = (t: string, hero = he) => thirdPerson(t, hero, ['Tilda', 'Finn']);
+
+test('plans become the third person', () => {
+  const cases: [string, string][] = [
+    ['Ich haue ihn mit meinem Gürtel', '{N} haut ihn mit seinem Gürtel.'],
+    ['Ich trete die Tür ein', '{N} tritt die Tür ein.'],
+    ['Kann ich den Goblin adoptieren?', '{N} will den Goblin adoptieren.'],
+    ['Ich würde gerne den Mond stehlen', '{N} will den Mond stehlen.'],
+    ['Ich binde mir eine Rakete um und fliege über das Lager', '{N} bindet sich eine Rakete um und fliegt über das Lager.'],
+    ['Ich kitzle die Tür, bis sie lacht', '{N} kitzelt die Tür, bis sie lacht.'],
+    ['Finn will tanzen', 'Finn will tanzen.'],
+  ];
+  for (const [plan, told] of cases) assert.equal(tell(plan), told);
+  assert.equal(tell('Ich nehme meine Axt', she), '{N} nimmt ihre Axt.');
+});
+
+test('anything unclear is quoted instead of bent', () => {
+  assert.equal(tell('Hose runter'), '{N} hat einen Plan: „Hose runter“.');
+  assert.equal(tell('Ich gehe hin. Dann haue ich ihn.'), '{N} hat einen Plan: „Ich gehe hin. Dann haue ich ihn“.');
+});
+
+test('the kind of roll is guessed from the plan', () => {
+  assert.equal(guessSkill('Ich werfe meinen Stiefel nach dem Goblin'), 'Angriff');
+  assert.equal(guessSkill('Ich bringe ihm ein Messer'), null);
+  assert.equal(guessSkill('Ich verstecke mich'), 'Heimlichkeit');
+  assert.equal(guessSkill('Ich verbrenne den Brief'), null);
+});
+
+test('the same trick is recognised', () => {
+  assert.ok(sameTrick('Ich trete die Tür ein', 'Ich trete nochmal gegen die Tür'));
+  assert.ok(!sameTrick('Ich trete die Tür ein', 'Ich singe ein Lied'));
+});

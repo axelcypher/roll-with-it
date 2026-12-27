@@ -1,0 +1,115 @@
+/** The table as the page sees it: the state of the server plus the own steps that are still on their way. */
+import { useEffect, useMemo, useState } from 'preact/hooks';
+import { reduce } from '../shared/state.ts';
+import type { Adventure, Op, State } from '../shared/types.ts';
+import type { LeadView } from '../shared/views.ts';
+import { ApiError, api, live, uid } from './common.ts';
+
+interface Pending {
+  key: string;
+  op: Op;
+  rev?: number; // the server has applied it in this revision
+}
+
+export class Store {
+  adventure: Adventure | null = null;
+  view: LeadView | null = null;
+  up = false;
+  private adventureRev = 0;
+  private pending: Pending[] = [];
+  private busy = false;
+  private listeners = new Set<() => void>();
+  private stop: () => void;
+
+  constructor(signedOut: () => void) {
+    this.stop = live<LeadView>('/api/lead/live', {
+      data: (v) => this.take(v),
+      up: (up) => {
+        this.up = up;
+        this.tell();
+        if (up) this.send();
+      },
+      bye: signedOut,
+    });
+    this.signedOut = signedOut;
+  }
+  private signedOut: () => void;
+  close() {
+    this.stop();
+  }
+  listen(fn: () => void) {
+    this.listeners.add(fn);
+    return () => void this.listeners.delete(fn);
+  }
+  private tell() {
+    for (const fn of [...this.listeners]) fn();
+  }
+
+  private async take(v: LeadView) {
+    if (v.adventureRev !== this.adventureRev) {
+      try {
+        const a = await api<{ rev: number; adventure: Adventure }>('/api/lead/adventure');
+        this.adventure = a.adventure;
+        this.adventureRev = a.rev;
+      } catch {
+        setTimeout(() => this.take(this.view && this.view.rev > v.rev ? this.view : v), 1000);
+        return;
+      }
+    }
+    if (this.view && v.rev < this.view.rev) return;
+    this.view = v;
+    this.pending = this.pending.filter((p) => p.rev == null || p.rev > v.rev);
+    this.tell();
+  }
+
+  get state(): State | null {
+    if (!this.view || !this.adventure) return null;
+    return this.pending.reduce((s, p) => reduce(this.adventure!, s, p.op), this.view.state);
+  }
+
+  do(op: Op) {
+    this.pending.push({ key: uid(), op });
+    this.tell();
+    this.send();
+  }
+
+  /** One step after the other, so that the order at the table is the order on the server. */
+  private async send() {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      for (;;) {
+        const p = this.pending.find((x) => x.rev == null);
+        if (!p) return;
+        try {
+          p.rev = (await api<{ rev: number }>('/api/lead/op', { key: p.key, op: p.op })).rev;
+          this.pending = this.pending.filter((x) => x.rev == null || x.rev > (this.view?.rev ?? 0));
+        } catch (e) {
+          const status = e instanceof ApiError ? e.status : 0;
+          if (status === 401) return this.signedOut();
+          if (status >= 400 && status < 500) this.pending = this.pending.filter((x) => x !== p);
+          else {
+            setTimeout(() => this.send(), 1500);
+            return;
+          }
+        }
+      }
+    } finally {
+      this.busy = false;
+    }
+  }
+}
+
+export function useStore(signedOut: () => void): Store {
+  const store = useMemo(() => new Store(signedOut), []);
+  const [, again] = useState(0);
+  useEffect(() => {
+    const off = store.listen(() => again((n) => n + 1));
+    again((n) => n + 1); // the first message may have come before this effect
+    return () => {
+      off();
+      store.close();
+    };
+  }, [store]);
+  return store;
+}

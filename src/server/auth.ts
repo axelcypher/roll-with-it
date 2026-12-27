@@ -1,0 +1,102 @@
+import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto';
+import type { Db, TokenRow } from './db.ts';
+
+const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // nothing that looks like something else
+export const code = (n: number) => Array.from({ length: n }, () => LETTERS[randomInt(LETTERS.length)]).join('');
+export const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+export const same = (a: string, b: string) => timingSafeEqual(Buffer.from(sha(a)), Buffer.from(sha(b)));
+const clean = (s: unknown) =>
+  String(s ?? '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+
+export const JOIN_LENGTH = 6;
+const PAIR_MS = 10 * 60_000;
+
+export class Auth {
+  private pairing: { code: string; until: number } | null = null;
+  private db: Db;
+  /** Whoever knows this code may set the code of the game master: once at the start, or again when it is forgotten. */
+  readonly setupCode: string;
+  constructor(db: Db, setupCode = '') {
+    this.db = db;
+    this.setupCode = clean(setupCode) || code(12);
+    if (!db.get('join')) db.set('join', code(JOIN_LENGTH));
+    db.dropOldTokens(Date.now() - 120 * 86_400_000);
+  }
+
+  get isSetUp() {
+    return this.db.get('lead') != null;
+  }
+  isSetup(value: unknown) {
+    return same(clean(value), this.setupCode);
+  }
+  /** Sets the code and signs every other device out. */
+  setLead(secret: string) {
+    this.db.dropRole('lead');
+    const salt = randomBytes(16).toString('hex');
+    this.db.set('lead', salt + ':' + scryptSync(secret, salt, 32).toString('hex'));
+  }
+  isLead(secret: string): boolean {
+    const [salt, hash] = (this.db.get('lead') ?? '').split(':');
+    if (!salt || !hash) return false;
+    return timingSafeEqual(scryptSync(secret, salt, 32), Buffer.from(hash, 'hex'));
+  }
+
+  get joinCode() {
+    return this.db.get('join')!;
+  }
+  isJoin(value: unknown) {
+    return same(clean(value), this.joinCode);
+  }
+  /** A new join code; everybody who joined with the old one has to join again. */
+  newJoinCode() {
+    this.db.set('join', code(JOIN_LENGTH));
+    this.db.dropRole('player');
+  }
+
+  startPairing() {
+    this.pairing = { code: code(8), until: Date.now() + PAIR_MS };
+    return this.pairing.code;
+  }
+  pair(value: unknown): boolean {
+    if (!this.pairing || this.pairing.until < Date.now() || !same(clean(value), this.pairing.code)) return false;
+    this.pairing = null;
+    return true;
+  }
+
+  issue(role: TokenRow['role'], name = '') {
+    const token = randomBytes(32).toString('base64url');
+    this.db.addToken(sha(token), role, name);
+    return token;
+  }
+  nameOf(hash: string) {
+    return this.db.token(hash)?.name ?? '';
+  }
+  who(token: string | undefined): TokenRow | null {
+    return token ? this.db.token(sha(token)) : null;
+  }
+}
+
+/** Few wrong codes per address, and a wider limit for everybody together. */
+export class Limiter {
+  private fails = new Map<string, number[]>();
+  private each: number;
+  private all: number;
+  constructor(each = 8, all = 60) {
+    this.each = each;
+    this.all = all;
+  }
+  private recent(key: string) {
+    const list = (this.fails.get(key) ?? []).filter((t) => t > Date.now() - 5 * 60_000);
+    if (list.length) this.fails.set(key, list);
+    else this.fails.delete(key);
+    return list;
+  }
+  blocked(address: string) {
+    return this.recent(address).length >= this.each || this.recent('*').length >= this.all;
+  }
+  fail(address: string) {
+    for (const key of [address, '*']) this.fails.set(key, [...this.recent(key), Date.now()]);
+  }
+}

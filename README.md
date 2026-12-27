@@ -1,0 +1,60 @@
+# Roll with It
+
+Live help for game masters. A player says something absurd, you type it (or let the microphone write it down), and the
+page tells you at once what to ask back, what to roll and against which number. Tap the number on the die and read the
+scene aloud. The interface is German.
+
+- **Works without AI.** Every outcome has a ready text. Helpers only add a second version that you can switch to; the
+  text on the screen never changes by itself, and nothing ever waits.
+- **Players join with a code** and get their sheet, their hit points and dice on the phone. They never see the game
+  master page: it has its own code, and all secrets stay on the server.
+- **Microphone as an option.** It listens only while it is switched on. The speech is recognised on your own server and
+  the sound is dropped right away.
+- **House rules:** up to 4 below the target works with a catch; the same trick again is 5 harder.
+
+## Run it
+
+```bash
+docker run -d -p 8080:8080 -v roll-with-it:/data -e SETUP_CODE=choose-a-long-one ghcr.io/axelcypher/roll-with-it:v0.1.0
+```
+
+Open `/leitung`, enter the setup code and choose your game master code. The same setup code resets it later. Players
+open `/`. Browsers allow the microphone only over https (or on localhost), so put a proxy with a certificate in front.
+
+| Variable | Meaning |
+| --- | --- |
+| `SETUP_CODE` | allows to set the game master code; without it one is generated and written to the log |
+| `API_KEY` | key of the MCP endpoint `/mcp`; empty switches it off |
+| `PUBLIC_URL` | address for the QR code and the link to join |
+| `TRUST_PROXY` | `1` behind a reverse proxy, so that wrong codes are counted per visitor |
+| `DATABASE_PATH` | SQLite file, default `/data/table.db` in the image |
+| `SPEECH_MODEL_DIR` | directory for the speech model (490 MB, fetched once); empty hides the microphone |
+| `SPEECH_THREADS` | processor threads for the speech recognition, default 4 |
+| `EVENT_HELPER_NAME` | how the helper behind the MCP event is called at the table |
+| `CLIENT_HEADER` | header in which a gateway names the calling client, default `x-mcp-agent` |
+
+`SETUP_CODE_FILE` and `API_KEY_FILE` read the value from a file.
+
+## Helpers
+
+**On a computer:** "Tisch einrichten", "Laptop verbinden" shows two commands. The helper keeps Claude Code warm and
+falls back to Codex. It uses the sign-in of these programs, never an API key, and gives them no tools and no files.
+`node helfer.mjs --probe` measures how fast they answer.
+
+**Over MCP:** `/mcp` offers `antworte`, `lies_tisch`, `warte_auf_anfrage` and more, and the event `tisch.anfrage` for
+clients that can receive one. A helper on the computer is asked first; after 20 seconds of silence the event goes out.
+
+## The adventure
+
+A small adventure to practise is built in. Your own one is a JSON file: save the current one under "Tisch einrichten"
+as a pattern, change it and load it again. Mistakes are named with the field. Loading starts the evening from the
+beginning; the last adventures are kept in the database.
+
+## Development
+
+Node 22.18 or newer. `npm ci`, `npm run check` (types, tests, build), `npm start`. `npm run dev` serves the pages with
+the API of a server on port 8080. State lives in one SQLite file, the rules in `src/shared` run on both sides.
+A new version in `package.json` on `main` creates the release and the image.
+
+Speech recognition: [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) with NVIDIA Parakeet TDT 0.6b v3 (CC-BY-4.0).
+Fonts: Fraunces and Figtree (OFL).

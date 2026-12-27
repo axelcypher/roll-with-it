@@ -1,0 +1,30 @@
+name: CI
+
+# PR -> checks and test build · push to main -> checks · new version in package.json on main -> tag, image and release
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write # creates the tag and the release
+  packages: write
+
+jobs:
+  ci:
+    uses: axelcypher/ci-workflows/.github/workflows/container.yml@v1
+    with:
+      runs-on: '"ubuntu-latest"'
+      release-on-main: true
+      check-command: npm ci && npm audit --omit=dev --audit-level=high && npm run check
+      node-version: '24'
+      smoke-command: bash scripts/smoke-test.sh
+    secrets: inherit

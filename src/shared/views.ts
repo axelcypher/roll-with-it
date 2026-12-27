@@ -1,0 +1,26 @@
+import type { Art, Hero, Mode, State } from './types.ts';
+
+/** What the page of the game master gets. */
+export interface LeadView {
+  rev: number;
+  adventureRev: number;
+  state: State;
+  helpers: string[];
+  times: { helper: string; count: number; ms: number }[];
+  players: string[];
+  join: { code: string; url: string };
+  ears: 'off' | 'loading' | 'ready' | 'broken';
+  version: string;
+}
+/** What a player gets: the own sheet and nothing about scenes, foes or notes. */
+export interface PlayerView {
+  rev: number;
+  art: Art;
+  heroes: { name: string; sub: string; portrait: string; taken: boolean }[];
+  me: {
+    hero: Hero;
+    hp: number;
+    uses: Record<string, number>;
+    ask: { id: string; skill: string; mode: Mode } | null;
+  } | null;
+}

@@ -1,0 +1,116 @@
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+export interface TokenRow {
+  hash: string;
+  role: 'lead' | 'player' | 'helper';
+  name: string;
+  created: number;
+  seen: number;
+}
+export interface SubRow {
+  id: string;
+  client: string;
+  url: string;
+  secret: string;
+  old_secret: string | null;
+  old_until: number | null;
+  until: number;
+  error: string | null;
+}
+
+export class Db {
+  private db: DatabaseSync;
+
+  constructor(file: string) {
+    if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
+    this.db = new DatabaseSync(file);
+    this.db.exec(`
+      PRAGMA journal_mode = WAL;
+      PRAGMA busy_timeout = 5000;
+      CREATE TABLE IF NOT EXISTS setting (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+      CREATE TABLE IF NOT EXISTS adventure_backup (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, json TEXT NOT NULL) STRICT;
+      CREATE TABLE IF NOT EXISTS token (
+        hash TEXT PRIMARY KEY, role TEXT NOT NULL, name TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER NOT NULL
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS subscription (
+        id TEXT PRIMARY KEY, client TEXT NOT NULL, url TEXT NOT NULL, secret TEXT NOT NULL,
+        old_secret TEXT, old_until INTEGER, until INTEGER NOT NULL, error TEXT
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS answer_time (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, helper TEXT NOT NULL, ms INTEGER NOT NULL) STRICT;
+    `);
+  }
+
+  close() {
+    this.db.close();
+  }
+
+  get(key: string): string | null {
+    const row = this.db.prepare('SELECT value FROM setting WHERE key = ?').get(key) as { value: string } | undefined;
+    return row?.value ?? null;
+  }
+  set(key: string, value: string) {
+    this.db.prepare('INSERT INTO setting VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
+  }
+  unset(key: string) {
+    this.db.prepare('DELETE FROM setting WHERE key = ?').run(key);
+  }
+
+  backupAdventure(json: string) {
+    this.db.prepare('INSERT INTO adventure_backup (at, json) VALUES (?, ?)').run(Date.now(), json);
+    this.db.exec('DELETE FROM adventure_backup WHERE id NOT IN (SELECT id FROM adventure_backup ORDER BY id DESC LIMIT 20)');
+  }
+
+  addToken(hash: string, role: TokenRow['role'], name = '') {
+    const now = Date.now();
+    this.db.prepare('INSERT INTO token VALUES (?, ?, ?, ?, ?)').run(hash, role, name, now, now);
+  }
+  token(hash: string): TokenRow | null {
+    const row = this.db.prepare('SELECT * FROM token WHERE hash = ?').get(hash) as TokenRow | undefined;
+    if (row && Date.now() - row.seen > 60_000) this.db.prepare('UPDATE token SET seen = ? WHERE hash = ?').run(Date.now(), hash);
+    return row ?? null;
+  }
+  nameToken(hash: string, name: string) {
+    this.db.prepare('UPDATE token SET name = ? WHERE hash = ?').run(name, hash);
+  }
+  dropToken(hash: string) {
+    this.db.prepare('DELETE FROM token WHERE hash = ?').run(hash);
+  }
+  dropRole(role: TokenRow['role'], except = '') {
+    this.db.prepare('DELETE FROM token WHERE role = ? AND hash <> ?').run(role, except);
+  }
+  dropOldTokens(before: number) {
+    this.db.prepare('DELETE FROM token WHERE seen < ?').run(before);
+  }
+
+  subs(): SubRow[] {
+    return this.db.prepare('SELECT * FROM subscription WHERE until > ? ORDER BY until DESC').all(Date.now()) as unknown as SubRow[];
+  }
+  sub(id: string): SubRow | null {
+    return (this.db.prepare('SELECT * FROM subscription WHERE id = ?').get(id) as SubRow | undefined) ?? null;
+  }
+  saveSub(s: SubRow) {
+    this.db
+      .prepare('INSERT OR REPLACE INTO subscription VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(s.id, s.client, s.url, s.secret, s.old_secret, s.old_until, s.until, s.error);
+  }
+  subError(id: string, error: string | null) {
+    this.db.prepare('UPDATE subscription SET error = ? WHERE id = ?').run(error, id);
+  }
+  dropSub(id: string) {
+    this.db.prepare('DELETE FROM subscription WHERE id = ?').run(id);
+  }
+
+  addTime(helper: string, ms: number) {
+    this.db.prepare('INSERT INTO answer_time (at, helper, ms) VALUES (?, ?, ?)').run(Date.now(), helper, Math.round(ms));
+    this.db.exec('DELETE FROM answer_time WHERE id NOT IN (SELECT id FROM answer_time ORDER BY id DESC LIMIT 500)');
+  }
+  /** Median of the last answers per helper. */
+  times(): { helper: string; count: number; ms: number }[] {
+    const rows = this.db.prepare('SELECT helper, ms FROM answer_time ORDER BY id DESC LIMIT 200').all() as { helper: string; ms: number }[];
+    const by = new Map<string, number[]>();
+    for (const r of rows) by.set(r.helper, [...(by.get(r.helper) ?? []), r.ms]);
+    return [...by].map(([helper, ms]) => ({ helper, count: ms.length, ms: ms.sort((a, b) => a - b)[ms.length >> 1]! }));
+  }
+}
