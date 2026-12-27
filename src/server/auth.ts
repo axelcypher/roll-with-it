@@ -43,6 +43,15 @@ export class Auth {
     const hash = await derive(secret, salt, 32);
     for (const role of ['lead', 'helper', 'known'] as const) this.db.dropRole(role);
     this.db.set('lead', salt + ':' + hash.toString('hex'));
+    this.db.unset('owner');
+  }
+  /** The account that the table belongs to: the first one that signs in, until the code is set anew. */
+  get owner() {
+    return this.db.get('owner');
+  }
+  claim(account: string): boolean {
+    if (!this.owner) this.db.set('owner', account);
+    return this.owner === account;
   }
   async isLead(secret: string): Promise<boolean> {
     const [salt, hash] = (this.db.get('lead') ?? '').split(':');

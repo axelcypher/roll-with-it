@@ -22,12 +22,33 @@ const paidVendors = (['anthropic', 'openai'] as const).flatMap((vendor) => {
     return [];
   }
 });
+const publicUrl = (env.PUBLIC_URL ?? '').replace(/\/$/, '');
+const oidc = () => {
+  if (!env.OIDC_ISSUER) return undefined;
+  try {
+    return {
+      issuer: env.OIDC_ISSUER,
+      clientId: secret('OIDC_CLIENT_ID'),
+      clientSecret: secret('OIDC_CLIENT_SECRET'),
+      redirect: publicUrl + '/api/lead/oidc/callback',
+      allowed: secret('OIDC_ALLOWED')
+        .split(',')
+        .map((a) => a.trim())
+        .filter(Boolean),
+      label: env.OIDC_LABEL || 'deinem Konto',
+    };
+  } catch (e) {
+    console.error('The sign-in with an account stays off:', e instanceof Error ? e.message : e);
+    return undefined;
+  }
+};
 const app = createApp(db, {
   dist: resolve(root, 'dist'),
   version: JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')).version,
   apiKey: secret('API_KEY'),
   setupCode: secret('SETUP_CODE'),
-  publicUrl: (env.PUBLIC_URL ?? '').replace(/\/$/, ''),
+  publicUrl,
+  oidc: oidc(),
   trustProxy: env.TRUST_PROXY === '1',
   modelDir: env.SPEECH_MODEL_DIR ?? '',
   threads: Number(env.SPEECH_THREADS) || 4,

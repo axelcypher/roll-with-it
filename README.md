@@ -16,7 +16,7 @@ scene aloud. The interface is German.
 ## Run it
 
 ```bash
-docker run -d -p 8080:8080 -v roll-with-it:/data ghcr.io/axelcypher/roll-with-it:v0.3.1
+docker run -d -p 8080:8080 -v roll-with-it:/data ghcr.io/axelcypher/roll-with-it:v0.3.2
 ```
 
 Open `/leitung`, enter the setup code from the log (`docker logs`) and choose your game master code. The same setup code resets it later. Players
@@ -37,9 +37,19 @@ open `/`. Browsers allow the microphone only over https (or on localhost), so pu
 | `PAID_LIMIT`           | the most both may cost together per evening (noon to noon UTC) in dollars, default 5                                                                        |
 | `PAID_ANTHROPIC_MODEL` | `claude-opus-5-6` (default) or `claude-sonnet-5-6`                                                                                                          |
 | `PAID_OPENAI_MODEL`    | `gpt-6.3-astra` (default, no other one is accepted)                                                                                                         |
+| `OIDC_ISSUER`          | issuer of an OpenID Connect provider; switches on the sign-in with an account                                                                               |
+| `OIDC_CLIENT_ID`       | client at this provider, callback `PUBLIC_URL/api/lead/oidc/callback`                                                                                       |
+| `OIDC_CLIENT_SECRET`   | its secret; empty for a public client                                                                                                                       |
+| `OIDC_ALLOWED`         | accounts that may sign in, separated by commas: `sub`, user name or confirmed email, or `*` for all. Must be set                                            |
+| `OIDC_LABEL`           | how the button names the provider: "Mit … anmelden"                                                                                                         |
 | `CLIENT_HEADER`        | header in which a gateway names the calling client, default `x-mcp-agent`                                                                                   |
 
-`SETUP_CODE_FILE`, `API_KEY_FILE`, `PAID_ANTHROPIC_KEY_FILE` and `PAID_OPENAI_KEY_FILE` read the value from a file.
+`SETUP_CODE`, `API_KEY`, the `PAID_…_KEY`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `OIDC_ALLOWED` can also come from a file:
+`SETUP_CODE_FILE` and so on.
+
+With an account no setup code is needed, not even on a new installation. The table then belongs to the first account that
+signs in; others are turned away. The codes go on working beside it, also when the provider is down. Setting the game
+master code anew with the setup code signs everybody out and lets go of the account.
 
 ## Helpers
 

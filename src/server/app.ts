@@ -14,6 +14,7 @@ import { Ears, MAX_SECONDS, SAMPLE_RATE } from './ears.ts';
 import { Events, type post } from './events.ts';
 import { ACTION_SCHEMA, GUIDE, IDEA_SCHEMA } from './guide.ts';
 import { Mcp } from './mcp.ts';
+import { Oidc, type OidcConfig, OidcError, SIGN_IN_MS } from './oidc.ts';
 import { Paid, type PaidConfig } from './paid.ts';
 import { readOp } from './ops.ts';
 import { Table } from './table.ts';
@@ -30,6 +31,7 @@ export interface Config {
   eventHelper: string; // how the helper behind the event is called at the table
   clientHeader: string;
   paid?: PaidConfig; // missing = no paid API
+  oidc?: OidcConfig; // missing = sign-in with the code only
   send?: typeof post;
 }
 
@@ -84,8 +86,14 @@ export function createApp(db: Db, cfg: Config) {
     console.error('The paid helper stays off:', e instanceof Error ? e.message : e); // the table works without it
   }
   if (paid?.state) broker.pushWays.push(paid);
+  let oidc: Oidc | null = null;
+  try {
+    if (cfg.oidc) oidc = new Oidc(cfg.oidc);
+  } catch (e) {
+    console.error('The sign-in with an account stays off:', e instanceof Error ? e.message : e); // the code still works
+  }
   const mcp = new Mcp(table, broker, events, cfg.version, () =>
-    auth.isSetUp ? { url: cfg.publicUrl, code: auth.startPairing('program') } : null,
+    auth.isSetUp || auth.owner ? { url: cfg.publicUrl, code: auth.startPairing('program') } : null,
   );
   const ears = new Ears(cfg.modelDir, cfg.threads, () => table.touch());
   // counted apart: a player who mistypes the join code must not lock out the game master in the same network
@@ -122,7 +130,7 @@ export function createApp(db: Db, cfg: Config) {
     Object.fromEntries((req.headers.cookie ?? '').split(/; */).map((c) => c.split('=') as [string, string]));
   const setCookie = (ctx: Ctx, name: string, value: string, days = COOKIE_DAYS) => {
     const secure = cfg.trustProxy && ctx.req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
-    return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${days * 86_400}${secure}`;
+    return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.round(days * 86_400)}${secure}`;
   };
   const need = (ctx: Ctx, role: TokenRow['role']): TokenRow => {
     const token = role === 'helper' ? ctx.req.headers.authorization?.replace(/^Bearer /, '') : cookies(ctx.req)['rwi_' + role];
@@ -140,12 +148,14 @@ export function createApp(db: Db, cfg: Config) {
     if (await right()) return undo();
     throw new Refused(403, message);
   };
-  const signIn = (c: Ctx) => {
+  const signIn = (c: Ctx, name = '') => {
     const known = auth.who(cookies(c.req).rwi_known)?.role === 'known';
-    const cookie = [setCookie(c, 'rwi_lead', auth.issue('lead'))];
+    const cookie = [setCookie(c, 'rwi_lead', auth.issue('lead', name))];
     if (!known) cookie.push(setCookie(c, 'rwi_known', auth.issue('known')));
-    json(c.res, 200, {}, { 'set-cookie': cookie });
+    return cookie;
   };
+  const go = (res: ServerResponse, to: string, cookie: string[]) =>
+    res.writeHead(303, { ...HEADERS, location: to, 'cache-control': 'no-store', 'set-cookie': cookie }).end();
   /** No phone needs more than a few steps per second. */
   const slowDown = (hash: string) => {
     const now = Date.now();
@@ -254,7 +264,11 @@ export function createApp(db: Db, cfg: Config) {
     // game master
     'GET /api/lead/status': (c) => {
       const row = auth.who(cookies(c.req).rwi_lead);
-      json(c.res, 200, { setUp: auth.isSetUp, in: row?.role === 'lead' });
+      json(c.res, 200, {
+        setUp: auth.isSetUp,
+        in: row?.role === 'lead',
+        account: oidc && { label: oidc.label, url: cfg.publicUrl + '/api/lead/oidc' },
+      });
     },
     'POST /api/lead/setup': async (c) => {
       const b = await readJson(c.req);
@@ -262,13 +276,36 @@ export function createApp(db: Db, cfg: Config) {
       const secret = String(b.code ?? '');
       if (secret.length < 6 || secret.length > 100) throw new Refused(400, 'Der Leitungscode braucht mindestens 6 Zeichen.');
       await auth.setLead(secret);
-      signIn(c);
+      json(c.res, 200, {}, { 'set-cookie': signIn(c) });
       table.touch();
     },
     'POST /api/lead/login': async (c) => {
       const b = await readJson(c.req);
       await guess(c, 'lead', () => auth.isLead(String(b.code ?? '').slice(0, 100)), 'Der Leitungscode stimmt nicht.');
-      signIn(c);
+      json(c.res, 200, {}, { 'set-cookie': signIn(c) });
+    },
+    'GET /api/lead/oidc': async (c) => {
+      if (!oidc) throw new Refused(404, 'Nicht gefunden');
+      try {
+        const { url, memo } = await oidc.begin();
+        go(c.res, url, [setCookie(c, 'rwi_oidc', memo, SIGN_IN_MS / 86_400_000)]);
+      } catch (e) {
+        console.error(e instanceof Error ? e.message : e);
+        go(c.res, '/leitung?anmeldung=fehler', []);
+      }
+    },
+    'GET /api/lead/oidc/callback': async (c) => {
+      if (!oidc) throw new Refused(404, 'Nicht gefunden');
+      const used = setCookie(c, 'rwi_oidc', '', 0);
+      try {
+        const { id } = await oidc.finish(c.url.searchParams, cookies(c.req).rwi_oidc ?? '');
+        // the table belongs to the first account; a list that is too wide must not open its secrets to others
+        if (!auth.claim(id)) throw new OidcError('nicht_erlaubt', 'sign-in: the table belongs to another account');
+        go(c.res, '/leitung', [used, ...signIn(c, id)]);
+      } catch (e) {
+        console.error(e instanceof Error ? e.message : e);
+        go(c.res, '/leitung?anmeldung=' + (e instanceof OidcError ? e.reason : 'fehler'), [used]);
+      }
     },
     'POST /api/lead/logout': async (c) => {
       const row = need(c, 'lead');
