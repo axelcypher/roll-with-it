@@ -1,6 +1,7 @@
 /** Neutral building blocks for telling an outcome without any AI. Names, tools and foes are filled in later. */
 import type { Kind, Outcome, Outcomes, Result } from './types.ts';
 
+export const PLAN = ['Der Plan ist einfach: ', 'Der Plan klingt gut: ', 'Das ist der Plan: '];
 export const RESULT_LINE: Record<Result, string[]> = {
   k: [
     'Und es klappt. Ganz genau so.',

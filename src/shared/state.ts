@@ -151,8 +151,8 @@ function isTired(s: State, scene: Scene, a: Pick<Action, 'who' | 'text' | 'sure'
   const mine = s.used.filter((u) => u.scene === s.scene && u.who === a.who);
   const special = a.key != null && !!scene.keys?.[a.key]?.outcomes;
   if (mine.some((u) => sameTrick(a.text, u.text, scene) || (special && findKey(u.text, scene) === a.key))) return true;
-  if (a.example != null || a.key != null) return false;
   const last = mine.at(-1);
+  if (a.example != null || a.key != null) return !!last && isAgain(a.text) && a.key != null && findKey(last.text, scene) === a.key;
   return !!last && isAgain(a.text) && !!guessSkill(a.text) && guessSkill(a.text) === guessSkill(last.text);
 }
 const spendOf = (s: State, hero: Hero, text: string, weapon: number | null) =>
@@ -199,9 +199,14 @@ function act(adv: Adventure, before: State, op: Extract<ServerOp, { type: 'act' 
   const attack = skill === 'Angriff';
   const foe = attack && plan.foe == null && scene.foes.length ? (scene.foeIndex ?? 0) : plan.foe;
   const weapon = attack ? findWeapon(aim, hero, plan.tool) : null;
-  const spends = example || idle ? null : spendOf(s, hero, aim, weapon);
+  const wanted = example || idle ? null : spendOf(s, hero, aim, weapon);
+  // a blow and a drink are two turns
+  const later = attack && !heal && /trank/i.test(wanted ?? '');
+  const spends = later ? null : wanted;
   const left = (hero.talents.find((t) => t.name === spends)?.uses ?? 0) - (s.uses[hero.name + '|' + spends] ?? 0);
-  const empty = !!spends && left < 1 && (talent || !!heal?.sure);
+  // a spell that is paid with something else does not work any more; a hit with an empty extra still does
+  const paid = !!spends && !aim.toLowerCase().includes(spends.toLowerCase().slice(0, 6));
+  const empty = !!spends && left < 1 && (talent || !!heal?.sure || paid);
   const up = standing(s.foes[s.scene] ?? [], foe);
   // the one who was named is down already
   const gone = attack && foe != null && up !== foe && text.includes(scene.foes[foe]!.name) ? scene.foes[foe]!.name : '';
@@ -213,6 +218,7 @@ function act(adv: Adventure, before: State, op: Extract<ServerOp, { type: 'act' 
     !!(key?.win ?? key?.no) ||
     !!heal?.sure ||
     talent ||
+    empty ||
     (!example && isTrivial(text)) ||
     (weapon != null && foe != null && !!hero.weapons[weapon]!.sure);
   const chosen = example ? number : null;
@@ -247,7 +253,9 @@ function act(adv: Adventure, before: State, op: Extract<ServerOp, { type: 'act' 
     tired,
     target: base + (tired ? REPEAT : 0) + rules.dc,
     mode: rules.mode,
-    why: [rules.why, gone && `${gone} liegt schon, jetzt trifft es ${next}.`].filter(Boolean).join(' '),
+    why: [rules.why, later && 'Den Trank danach als eigenen Zug eingeben.', gone && `${gone} liegt schon, jetzt trifft es ${next}.`]
+      .filter(Boolean)
+      .join(' '),
     guess: example || key || heal || sure ? 0 : guessed ? 1 : 2,
     free: !example && !guessed,
     example: chosen,

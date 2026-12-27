@@ -13,12 +13,13 @@ import {
   HITS,
   LEAD,
   LOOK,
+  PLAN,
   RESULT_LINE,
   TALENT,
   WITH,
 } from './kit.ts';
 import type { Action, Adventure, Hero, Outcome, Result, Scene, State } from './types.ts';
-import { ABILITY_OF, healDice, isTrivial, kindOf, namedTalent, thirdPerson } from './words.ts';
+import { ABILITY_OF, healDice, isAbout, isTrivial, kindOf, namedTalent, thirdPerson } from './words.ts';
 
 export const ALMOST = 4; // up to 4 below the target still works, but
 export const REPEAT = 5; // the same trick again is that much harder
@@ -149,13 +150,15 @@ function hitEffect(adv: Adventure, scene: Scene, a: Action, r: Result, base?: Ou
 }
 
 export const LOOKS = /^(Wahrnehmung|Nachforschungen|Geschichte|Naturkunde|Motiv erkennen)$/;
+const ASIDE = /^(Konstitution|Heimlichkeit|Akrobatik)$/;
 /** What the scene has to say about this result. */
 function baseOutcome(scene: Scene, a: Action, r: Result): Outcome {
   const known = a.key == null ? undefined : scene.keys?.[a.key]?.outcomes;
   if (a.friend) return FRIEND[r];
   if (known) return known[r];
-  // nobody knows what this plan is about, so it does not move the scene on
-  if ((a.free || a.skill === 'Konstitution') && (scene.outcomes.k.effect?.done || scene.outcomes.k.effect?.counter)) return CALM[r];
+  // a plan that has nothing to do with the scene does not move it on
+  if ((a.free || ASIDE.test(a.skill)) && (scene.outcomes.k.effect?.done || scene.outcomes.k.effect?.counter) && !isAbout(a.text, scene))
+    return CALM[r];
   if (a.calm) return CALM[r];
   if (LOOKS.test(a.skill)) return (scene.look ?? LOOK)[r];
   if (r === 's' && scene.softFail && isSoft(scene, a)) {
@@ -192,8 +195,7 @@ export function kitOutcome(adv: Adventure, scene: Scene, a: Action, r: Result): 
   if (a.sure && isTrivial(a.text)) return { ...EASY, lines: [plan || EASY.one, 'Keiner hat etwas dagegen.'] };
   const talent = a.sure && a.key == null && a.weapon == null ? namedTalent(a.text, heroOf(adv, a.who)) : null;
   if (talent) return { ...TALENT, after: `${talent.name}: ${talent.text}` };
-  if (plan)
-    lead.splice(0, 2, r === 'k' || quoted ? plan : 'Der Plan ist einfach: ' + plan, RESULT_LINE[r][a.variant % RESULT_LINE[r].length]!);
+  if (plan) lead.splice(0, 2, r === 'k' || quoted ? plan : PLAN[v]! + plan, RESULT_LINE[r][a.variant % RESULT_LINE[r].length]!);
   if (a.tool && !(plan && a.text.includes(a.tool.split(' ').pop()!))) lead[1] = WITH[r][v]!;
   if (!attacksFoe(scene, a) || r === 's') return { ...base, lines: [...lead, ...base.lines] };
   const hits = a.all ? ALL_HIT[r] : (scene.hits ?? HITS)[r];

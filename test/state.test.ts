@@ -416,3 +416,29 @@ test('a plan nobody understands does not move the scene on', () => {
   const s = reduce(own, reduce(own, freshState(own), act('Ich habe eine ganz komische Mütze')), { type: 'roll', id: 'a1', n: 20 });
   assert.equal(outcomeOf(own, sceneOf(own, s), s.action!)!.effect, undefined);
 });
+
+test('questions, tricks once more and spells that are used up', () => {
+  const go = (texts: string[], who: string, scene = 1) =>
+    texts.reduce(
+      ({ s, seen }, text, i) => {
+        const id = 'q' + i;
+        let next = run(s, act(text, who, id));
+        const a = next.action!;
+        if (!a.sure) next = run(next, { type: 'roll', id, n: 12 });
+        return { s: run(next, { type: 'finish', id, apply: true, note: 'n' + i }), seen: [...seen, a] };
+      },
+      { s: run(freshState(adv), { type: 'scene', scene }), seen: [] as NonNullable<State['action']>[] },
+    ).seen;
+  assert.equal(go(['Sind die Goblins betrunken?'], 'Finn')[0]!.skill, 'Wahrnehmung');
+  assert.equal(go(['Wollt ihr was essen?'], 'Finn')[0]!.skill, 'Überzeugen');
+  const own = structuredClone(adv);
+  delete own.scenes[1]!.counter; // where something is counted, the same thing again is wanted
+  let o = reduce(own, reduce(own, freshState(own), { type: 'scene', scene: 1 }), act('Ich schleiche mich an', 'Finn', 'q1'));
+  o = reduce(own, o, { type: 'roll', id: 'q1', n: 12 });
+  assert.equal(reduce(own, o, act('Ich schleich mich nochmal an', 'Finn', 'q2')).action!.tired, true);
+  assert.deepEqual(
+    go(['Schild', 'Ich wirke Schild', 'Ich caste Schild'], 'Selma').map((a) => a.empty),
+    [false, false, true],
+  );
+  assert.equal(go(['Ich lass die Goblins in Ruhe'], 'Finn')[0]!.sure, true);
+});
