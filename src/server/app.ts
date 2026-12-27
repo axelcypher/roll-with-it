@@ -183,7 +183,7 @@ export function createApp(db: Db, cfg: Config) {
     practice: practice.active,
   });
   const playerView = (hash: string): PlayerView =>
-    playerViewOf(auth.nameOf(hash), [
+    playerViewOf(practice.heroes.includes(auth.nameOf(hash)) ? '' : auth.nameOf(hash), [
       ...practice.heroes,
       ...[...streams.values()].filter((x) => x.role === 'player' && x.hash !== hash).map((x) => auth.nameOf(x.hash)),
     ]);
@@ -324,7 +324,8 @@ export function createApp(db: Db, cfg: Config) {
     'POST /api/room/end': async (c) => {
       need(c, 'lead');
       await readJson(c.req);
-      practice.end();
+      const error = practice.end();
+      if (error) throw new Refused(409, error);
       json(c.res, 200, {});
     },
     'POST /api/room/set': async (c) => {
@@ -397,6 +398,7 @@ export function createApp(db: Db, cfg: Config) {
       slowDown(row.hash);
       const name = b.name === null ? '' : String(b.name);
       if (name && !table.adventure.heroes.some((h) => h.name === name)) throw new Refused(400, 'Diese Figur gibt es nicht.');
+      if (practice.heroes.includes(name)) throw new Refused(409, 'Diese Figur spielt gerade eine KI.');
       db.nameToken(row.hash, name);
       table.touch();
       json(c.res, 200, {});
@@ -404,7 +406,7 @@ export function createApp(db: Db, cfg: Config) {
     'POST /api/play/do': async (c) => {
       const row = need(c, 'player');
       const hero = table.adventure.heroes.find((h) => h.name === row.name);
-      if (!hero) throw new Refused(409, 'Wähl zuerst eine Figur.');
+      if (!hero || practice.heroes.includes(hero.name)) throw new Refused(409, 'Wähl zuerst eine Figur.');
       slowDown(row.hash);
       const b = await readJson(c.req);
       if (typeof b.key !== 'string' || !/^[\w-]{6,64}$/.test(b.key)) throw new Refused(400, 'Unbekannter Schritt');

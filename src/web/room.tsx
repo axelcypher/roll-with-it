@@ -395,7 +395,8 @@ function Room({ out }: { out: () => void }) {
   };
   const take = async (m: Said) => {
     const op = { type: 'act', id: uid(), at: Date.now(), who: m.who, text: m.text.replace(/ –$/, '') };
-    if (await attempt(() => api('/api/lead/op', { key: uid(), op }))) setNote(`Liegt als Vorhaben von ${m.who} auf der Leitungsseite.`);
+    if (await attempt(() => api('/api/lead/op', { key: uid(), op, for: view.table })))
+      setNote(`Liegt als Vorhaben von ${m.who} auf der Leitungsseite.`);
   };
   const set = (body: object) => attempt(() => api('/api/room/set', body));
   return (
@@ -466,8 +467,10 @@ function Room({ out }: { out: () => void }) {
                 </p>
               ) : !view.can.length ? (
                 <p>Der Rechner mit den Spielern ist weg. Läuft der Helfer dort noch?</p>
+              ) : note ? (
+                <p>{note}</p>
               ) : (
-                note && <p>{note}</p>
+                view.saving && <p class="leise">Alle reden jetzt etwas weniger, damit dein Abo für diese Stunde reicht.</p>
               )}
             </div>
             <Composer view={view} attempt={attempt} />

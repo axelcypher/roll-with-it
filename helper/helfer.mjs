@@ -105,6 +105,8 @@ function run(command, params) {
 
 /** Not installed, or it would bill an API key instead of using the subscription: trying again does not help. */
 class Unusable extends Error {}
+/** Nobody needs this answer any more. */
+class Stopped extends Error {}
 
 /** One warm conversation with Claude Code; only one question at a time. */
 class Claude {
@@ -154,10 +156,14 @@ class Claude {
   stop() {
     const child = this.child;
     this.child = null;
+    this.pending?.fail(new Stopped());
     child?.kill();
   }
   async ask(question) {
-    await (claudeChecked ??= checkClaude());
+    await (claudeChecked ??= checkClaude().catch((e) => {
+      claudeChecked = null; // the next question looks again
+      throw e;
+    }));
     if (!this.child) this.start();
     return new Promise((done, fail) => {
       const end = (fn) => (v) => {
@@ -535,7 +541,7 @@ async function play(job) {
     return text;
   } catch (e) {
     t.claude.stop();
-    talks.delete(job.talk);
+    if (talks.get(job.talk) === t) talks.delete(job.talk);
     throw e;
   }
 }
@@ -571,6 +577,7 @@ async function players() {
       .then(
         (text) => ({ text }),
         (e) => {
+          if (e instanceof Stopped) return { error: 'beendet' };
           say(`${job.model} spielt gerade nicht mit: ${e.message}`);
           if (e instanceof Unusable) playerChecked.delete(job.provider);
           playerRest[job.provider] = Date.now() + 10_000;

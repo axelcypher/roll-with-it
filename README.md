@@ -68,7 +68,7 @@ roll in the player app when it asks them. They get exactly what a phone shows an
 master types, speaks into the microphone or sends the text of the other page.
 
 The real evening is put aside at the start and comes back unchanged at the end. Three brakes protect the subscriptions:
-at most 200 answers per hour and 600 (Claude) or 200 (Codex) per day, silence after 8 minutes without the game master,
+at most 300 answers per hour (everybody talks less when half of them are used) and 600 (Claude) or 250 (Codex) per day, silence after 8 minutes without the game master,
 and nobody says anything while the page is closed. The paid API is never asked during a rehearsal.
 
 ## The adventure

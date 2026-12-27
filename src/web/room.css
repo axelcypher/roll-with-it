@@ -234,6 +234,11 @@
   font-weight: 600;
 }
 
+.stand .leise {
+  color: var(--mut);
+  font-weight: 500;
+}
+
 .eingabe {
   display: grid;
   gap: 12px;

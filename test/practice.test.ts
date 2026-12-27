@@ -241,6 +241,7 @@ test('only the game master gets in, and only a paired computer plays', async (t)
   assert.equal((await post('/api/room/start', { own: true, pace: 'normal' }, { cookie })).status, 200);
   assert.equal((await post('/api/room/start', { own: true, pace: 'normal' }, { cookie })).status, 409);
   assert.equal((await post('/api/lead/adventure', app.table.adventure, { cookie })).status, 400);
+  assert.equal((await post('/api/play/hero', { name: 'Tilda' }, { cookie: player })).status, 409, 'a model plays this hero');
   const { code } = (await post('/api/lead/pairing', {}, { cookie })).body;
   const authorization = 'Bearer ' + (await post('/api/helper/pair', { code })).body.token;
   const live = await fetch(base + '/api/room/live', { headers: { cookie } });
@@ -272,4 +273,46 @@ test('a rehearsal never asks the paid way', async (t) => {
   app.table.apply({ type: 'act', id: 'act-2', at: Date.now(), who: 'Tilda', text: 'Ich werfe den Topf' });
   await new Promise((r) => setTimeout(r, 3200));
   assert.equal(pushed, 1);
+});
+
+test('two answers on their way still make one roll, and a changed roll is asked again', async (t) => {
+  const { p, table, asks, jobs, run } = room(t);
+  p.start(true, 'calm', []);
+  p.say('Tilda, würfel mal!');
+  while (!jobs.length) await run(250);
+  asks.set('Tilda', { id: 'a1', skill: 'Athletik', mode: 0, weapon: null });
+  table.touch();
+  p.answer(jobs[0]!.id, { text: says('Los!', 'Athletik') });
+  await run(60_000, () => says('Und los!', 'Athletik'));
+  const rolls = () => table.state.rolls.filter((r) => r.who === 'Tilda').map((r) => r.label);
+  assert.deepEqual(rolls(), ['Athletik']);
+  asks.set('Tilda', { id: 'a1', skill: 'Wahrnehmung', mode: 0, weapon: null });
+  table.touch();
+  await run(30_000, () => says('Dann eben so.', 'Wahrnehmung'));
+  assert.deepEqual(rolls(), ['Wahrnehmung', 'Athletik']);
+});
+
+test('an evening that can not be read is never thrown away', (t) => {
+  const { p, db } = room(t);
+  p.start(true, 'calm', []);
+  const kept = JSON.stringify({ ...JSON.parse(db.get('practice_before')!), adventure: { version: 9 } });
+  db.set('practice_before', kept);
+  assert.match(String(p.end()), /lässt sich aber nicht lesen/);
+  assert.ok(p.active);
+  assert.equal(db.get('practice_before'), kept);
+});
+
+test('the limit of the hour also counts what was used before a restart', async (t) => {
+  const { p, db, clock, make } = room(t);
+  p.start(true, 'wild', []);
+  const saved = JSON.parse(db.get('practice')!);
+  db.set('practice', JSON.stringify({ ...saved, hour: Array(MAX_HOUR).fill(clock.now) }));
+  p.stop();
+  const later = make();
+  t.after(() => later.stop());
+  later.watch();
+  later.say('Tilda?');
+  clock.now += 3000;
+  later.tick();
+  assert.equal(later.view('off', 'x').paused, 'limit');
 });

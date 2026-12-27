@@ -14,8 +14,8 @@ import type { Db } from './db.ts';
 import { type Table, demo } from './table.ts';
 
 // The brakes: the subscriptions are also needed for other things.
-export const MAX_DAY: Record<Provider, number> = { claude: 600, codex: 200 }; // Codex sends far more along with every answer
-export const MAX_HOUR = 200;
+export const MAX_DAY: Record<Provider, number> = { claude: 600, codex: 250 }; // Codex sends far more along with every answer
+export const MAX_HOUR = 300;
 export const SILENCE_MS = 8 * 60_000; // nothing from the game master for so long: everybody stops
 const UNWATCHED_MS = 20_000; // the page of the chat room is closed
 const JOB_MS = 60_000;
@@ -24,6 +24,7 @@ const SEEN_MS = 45_000;
 const REMIND_MS = 25_000;
 const STALE_MS = 20_000; // whoever could not get a word in for so long lets it be
 const MAX_TROUBLE = 5;
+const EAGER_MS = 90_000; // so long nobody rolls again without being asked
 const KEEP = 200;
 const TOLD = 40; // messages a player remembers at the start of a conversation
 
@@ -44,6 +45,7 @@ interface Saved {
   next: number;
   day: number;
   used: Record<Provider, number>;
+  hour: number[]; // when the last answers were asked for
 }
 interface Plan {
   at: number;
@@ -92,8 +94,9 @@ export class Practice {
   private lastLead = 0;
   private watched = 0; // when the page was seen last
   private watchers = 0;
-  private hour: number[] = [];
-  private asked = new Map<string, { id: string; at: number; times: number }>();
+  private asked = new Map<string, { id: string; at: number; times: number; rolled: boolean }>();
+  private eager = new Map<string, number>(); // hero -> the last roll that nobody had asked for
+  private lastCut = '';
   private heard = new Map<string, number>(); // hero -> the last message in their last question
   private waiting: { can: Provider[]; give: (j: Job | null) => void }[] = [];
   private computers = new Map<string, { can: Provider[]; at: number }>();
@@ -120,6 +123,7 @@ export class Practice {
       next: 1,
       day: 0,
       used: { claude: 0, codex: 0 },
+      hour: [],
     };
     this.s = { ...fresh, ...JSON.parse(db.get('practice') || '{}') };
     this.s.messages = this.s.messages.map(({ live: _, ...m }) => m);
@@ -197,18 +201,21 @@ export class Practice {
   }
 
   /** The evening from before comes back as it was. The conversation stays readable until the next rehearsal. */
-  end() {
-    if (!this.active) return;
-    this.clear();
+  end(): string | null {
+    if (!this.active) return null;
     const next = { ...this.s, active: false };
     const saved = JSON.parse(this.db.get('practice_before') || 'null') as { adventure: unknown; state: State } | null;
     const checked = saved && checkAdventure(saved.adventure);
-    const adventure: Adventure = checked && 'adventure' in checked ? checked.adventure : this.table.adventure;
-    const state = checked && 'adventure' in checked ? { ...freshState(adventure), ...saved.state } : freshState(adventure);
+    // never throw the evening away: it stays on the disk until it can be read
+    if (checked && 'error' in checked) return `Dein Abend liegt noch beiseite, lässt sich aber nicht lesen: ${checked.error}`;
+    this.clear();
+    const adventure: Adventure = checked ? checked.adventure : this.table.adventure;
+    const state = saved && checked ? { ...freshState(adventure), ...saved.state } : freshState(adventure);
     this.table.replace(adventure, state, { practice: JSON.stringify(next), practice_before: '' });
     this.s = next;
     this.lock();
     this.table.touch();
+    return null;
   }
 
   private clear() {
@@ -265,7 +272,7 @@ export class Practice {
     this.alone = 0;
     const named = this.named(text, '');
     for (const h of named) this.plan(h, { kind: 'named' }, [300, 1200]);
-    const { extra } = PACE[this.s.pace];
+    const { extra } = PACE[this.pace];
     const count = Math.max(named.length ? 0 : 1, Math.round(this.between(extra)));
     const later = named.length ? 1 : 0; // whoever is meant gets to answer first
     for (let i = later; i < count + later; i++) this.plan(this.pick(named), { kind: 'lead' }, [400 + i * 1500, 2000 + i * 3500]);
@@ -308,12 +315,14 @@ export class Practice {
     for (const hero of this.heroes) {
       const ask = this.sees(hero).me?.ask ?? null;
       const old = this.asked.get(hero);
+      // another kind of roll for the same plan is a new question
+      const id = ask && [ask.id, ask.skill, ask.mode, ask.weapon].join('|');
       if (!ask) {
         if (!old) continue;
         this.asked.delete(hero);
         if (this.plans.get(hero)?.why.kind === 'roll') this.plans.delete(hero);
-      } else if (old?.id !== ask.id) {
-        this.asked.set(hero, { id: ask.id, at: this.now(), times: 0 });
+      } else if (old?.id !== id) {
+        this.asked.set(hero, { id: id!, at: this.now(), times: 0, rolled: false });
         this.plan(hero, { kind: 'roll', again: false }, [500, 2000]);
       }
     }
@@ -337,11 +346,11 @@ export class Practice {
     if (!this.paused && now - this.watched < UNWATCHED_MS) {
       if (!this.floor) changed = this.speak() || changed;
       for (const [hero, a] of this.asked) {
-        if (now - a.at < REMIND_MS || a.times >= 2 || this.jobs.has(hero)) continue;
+        if (a.rolled || now - a.at < REMIND_MS || a.times >= 2 || this.jobs.has(hero)) continue;
         this.asked.set(hero, { ...a, at: now, times: a.times + 1 });
         this.plan(hero, { kind: 'roll', again: true }, [0, 500]);
       }
-      const { gap, alone } = PACE[this.s.pace];
+      const { gap, alone } = PACE[this.pace];
       const busy = this.floor || this.queue.length || this.jobs.size || this.plans.size;
       if (busy) this.quietUntil = now + this.between(gap);
       else if (now > this.quietUntil && this.alone < alone && this.s.messages.some((m) => !m.who && m.kind === 'say')) {
@@ -382,9 +391,9 @@ export class Practice {
     const ms = Math.max(1200, Math.min(12_000, speech.text.length * 50));
     const id = this.add({ who: speech.hero, kind: 'say', text: speech.text });
     this.floor = { speech, id, from: this.now(), until: this.now() + ms };
-    const cut = PACE[this.s.pace].cut;
+    const cut = PACE[this.pace].cut;
     // a longer speech: maybe somebody can not wait
-    if (speech.text.length > 80 && speech.why.kind !== 'cut') {
+    if (speech.text.length > 80 && !speech.roll && speech.why.kind !== 'cut' && this.lastCut !== speech.hero) {
       const other = this.pick([speech.hero], (h) => this.who(h).who.cut);
       if (other && this.chance() < this.who(other).who.cut * cut) {
         const words = speech.text.split(' ');
@@ -399,9 +408,11 @@ export class Practice {
     const f = this.floor!;
     this.floor = null;
     const { speech } = f;
+    this.lastCut = cut ? speech.hero : '';
     if (cut) {
       const words = speech.text.split(' ');
-      const part = (this.now() - f.from) / (f.until - f.from);
+      // enough to understand what it was about
+      const part = Math.max(0.5, (this.now() - f.from) / (f.until - f.from));
       const count = Math.max(2, Math.floor(words.length * part));
       if (count < words.length) {
         const text =
@@ -416,7 +427,7 @@ export class Practice {
     this.roll(speech);
     if (this.paused || cut || speech.why.kind === 'cut') return;
     // the others have an opinion as well
-    const { chain, react } = PACE[this.s.pace];
+    const { chain, react } = PACE[this.pace];
     if (this.chain >= chain) return;
     const named = this.named(speech.text, speech.hero).find((h) => !this.jobs.has(h));
     if (this.chance() > (named ? 0.85 : react)) return;
@@ -429,6 +440,12 @@ export class Practice {
     const me = roll && this.active ? this.sees(name).me : null;
     if (!me || !roll) return;
     const { hero, ask } = me;
+    const question = this.asked.get(name);
+    if (ask && question?.rolled) return; // two answers were on their way
+    if (!ask) {
+      if (this.now() - (this.eager.get(name) ?? 0) < EAGER_MS) return;
+      this.eager.set(name, this.now());
+    }
     const wanted = roll.toLowerCase();
     const weapon = hero.weapons.find((w) => w.name.toLowerCase() === wanted);
     const skill = [...Object.keys(hero.skills), ...Object.keys(hero.abilities)].find((k) => k.toLowerCase() === wanted);
@@ -439,7 +456,8 @@ export class Practice {
     else if (skill) t = throwSkill(hero, ask, skill);
     else return;
     const { text, ...rest } = t;
-    if (ask) this.asked.set(name, { id: ask.id, at: this.now(), times: 9 }); // no reminder for this one any more
+    if (question) this.asked.set(name, { ...question, rolled: true });
+    if (this.plans.get(name)?.why.kind === 'roll') this.plans.delete(name);
     this.add({ who: name, kind: 'roll', text: `${t.label}: ${text}` });
     this.table.apply({ type: 'phone', roll: { id: randomUUID(), who: name, at: Date.now(), ...rest } });
   }
@@ -468,13 +486,11 @@ export class Practice {
     const now = this.now();
     const { me } = this.sees(hero);
     if (!me) return false;
-    if (why.kind === 'roll' && !me.ask) return false;
+    if (why.kind === 'roll' && (!me.ask || this.asked.get(hero)?.rolled)) return false;
     // whoever was to be interrupted is done already
     if (why.kind === 'cut' && this.floor?.speech.hero !== why.who) return false;
     const m = this.modelOf(hero);
-    this.hour = this.hour.filter((t) => now - t < 3_600_000);
-    const { used } = this;
-    if (this.hour.length >= MAX_HOUR || used[m.provider] >= MAX_DAY[m.provider]) return this.halt('limit');
+    if (this.spent(m.provider)) return this.halt('limit');
     const from = this.heard.get(hero) ?? 0;
     const spoken = this.s.messages.filter((x) => x.kind !== 'info' && x.id !== this.floor?.id);
     const line = (x: Said) => (x.kind === 'roll' ? `(${x.who} würfelt ${x.text})` : `${x.who || 'Leitung'}: ${x.text}`);
@@ -509,17 +525,32 @@ export class Practice {
       if (job.sent) continue;
       const i = this.waiting.findIndex((w) => w.can.includes(job.provider));
       if (i < 0) continue;
+      const given = this.hand(job);
+      if (!given) return;
       const [w] = this.waiting.splice(i, 1);
-      w!.give(this.hand(job));
+      w!.give(given);
     }
   }
-  private hand(job: Open): Job {
+  private get hour() {
+    return this.s.hour.filter((t) => this.now() - t < 3_600_000);
+  }
+  private spent = (p: Provider) => this.hour.length >= MAX_HOUR || this.used[p] >= MAX_DAY[p];
+  /** The nearer the limit of the hour, the less they talk, so that a rehearsal does not end in the middle. */
+  private get pace(): Pace {
+    const part = this.hour.length / MAX_HOUR;
+    return part > 0.75 ? 'calm' : part > 0.5 && this.s.pace === 'wild' ? 'normal' : this.s.pace;
+  }
+  /** Counted here, where an answer is really asked for; null at the limit. */
+  private hand(job: Open): Job | null {
+    if (this.spent(job.provider)) {
+      this.halt('limit');
+      return null;
+    }
     job.sent = true;
     job.at = this.now();
-    this.hour.push(job.at);
     const used = { ...this.used };
     used[job.provider]++;
-    this.s = { ...this.s, day: this.day, used };
+    this.s = { ...this.s, day: this.day, used, hour: [...this.hour, job.at] };
     this.heard.set(job.hero, job.to);
     this.save();
     const { why: _, at: __, sent: ___, ...rest } = job;
@@ -586,6 +617,8 @@ export class Practice {
       paused: this.paused,
       trouble: this.trouble,
       pace: this.s.pace,
+      saving: this.active && this.pace !== this.s.pace,
+      table: this.table.adventureRev,
       own: this.s.own,
       titles: { own: own ?? adv.title, demo: (DEMO ??= demo().title) },
       art: sceneOf(adv, s).art,

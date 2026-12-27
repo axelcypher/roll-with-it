@@ -52,6 +52,8 @@ export interface RoomView {
   paused: '' | 'hand' | 'silence' | 'limit' | 'trouble';
   trouble: string;
   pace: Pace;
+  saving: boolean; // they talk less than wanted, because the limit of the hour is near
+  table: number; // the adventure the messages belong to
   own: boolean; // the own adventure, not the small one that comes with the app
   titles: { own: string; demo: string };
   art: Art;
