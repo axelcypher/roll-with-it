@@ -63,13 +63,36 @@ export function createApp(db: Db, cfg: Config) {
   }
   const games = new Map<string, Game>();
   const ears = new Ears(cfg.modelDir, cfg.threads, () => games.forEach((g) => g.table.touch()));
-  /** The game that every installation has. The API key, the event and the paid APIs belong to it alone. */
-  const main = createGame(db, cfg, ears, '', !!accounts);
+  const operatorRule = cfg.oidc?.operator ? sha([cfg.oidc.issuer, cfg.oidc.clientId, cfg.oidc.operator].join('\n')) : '';
+  const operator = () => accounts?.operator(operatorRule) ?? null;
+  const ownerOf = (id: string) => accounts?.games().find((r) => r.id === id)?.owner;
+  /** Where the helpers and the MCP endpoint of the installation lead: always to a game of the operator, else to the first one. */
+  const helped = (): Game => {
+    const account = operator();
+    const id = accounts?.helping ?? '';
+    return (account && ownerOf(id) === account && games.get(id)) || main;
+  };
+  const seen = new Map<string, string>();
+  const helpElsewhere = (id: string) => () => (helped().id === id ? null : helped().table.adventure.title);
+  /**
+   * The game that every installation has. The API key, the event, the paid APIs and the helpers that were connected in it
+   * belong to it alone, or to all games of the operator when OIDC_OPERATOR names one.
+   */
+  const main = createGame(db, cfg, ears, '', !!accounts, { seen, helpElsewhere: helpElsewhere('') });
   games.set('', main);
   const rules = oidc && cfg.oidc ? sha([cfg.oidc.issuer, cfg.oidc.clientId, ...cfg.oidc.allowed].join('\n')) : '';
   main.auth.accountRules(rules);
   const open = (id: string) => {
-    const game = createGame(accounts!.db(id), { ...cfg, apiKey: '', setupCode: '', paid: undefined }, ears, id, true);
+    const account = operator();
+    const game =
+      account && ownerOf(id) === account
+        ? createGame(accounts!.db(id), { ...cfg, setupCode: '' }, ears, id, true, {
+            db,
+            auth: main.auth,
+            seen,
+            helpElsewhere: helpElsewhere(id),
+          })
+        : createGame(accounts!.db(id), { ...cfg, apiKey: '', setupCode: '', paid: undefined }, ears, id, true);
     game.auth.accountRules(rules);
     games.set(id, game);
     return game;
@@ -81,6 +104,35 @@ export function createApp(db: Db, cfg: Config) {
     } catch (e) {
       console.error(`The game ${id} stays closed:`, e instanceof Error ? e.message : e); // the others go on
     }
+
+  const helpIn = (game: Game) => {
+    const before = helped();
+    if (!accounts || before === game) return;
+    accounts.helping = game.id;
+    if (helped() === before) return; // not one of the operator
+    before.release();
+    game.table.touch();
+  };
+  /** Says whether the account is the operator from now on, and gives what it has the means of the installation. */
+  const welcome = (account: string): boolean => {
+    if (operator() === account) return main.auth.claim(account);
+    // a name can change hands: the first game stays with the account that has it
+    if (!main.auth.claim(account)) {
+      console.error('OIDC_OPERATOR names an account, but the first game belongs to another one');
+      return false;
+    }
+    const all = operator();
+    accounts!.setOperator(operatorRule, account);
+    for (const { id, owner } of accounts!.games()) {
+      const game = games.get(id);
+      if (!game || (owner !== account && owner !== all)) continue;
+      game.close();
+      game.db.close();
+      open(id); // with other rights
+    }
+    main.table.touch();
+    return true;
+  };
 
   // counted apart: a player who mistypes the join code must not lock out the game master in the same network
   const wrong = { lead: new Limiter(), setup: new Limiter(), join: new Limiter(8, 600), pair: new Limiter(), oidc: new Limiter(40) };
@@ -119,6 +171,8 @@ export function createApp(db: Db, cfg: Config) {
   const enter = (c: Ctx, game: Game, account = '') => {
     const before = leads(c);
     if (before) leave(before); // one game per browser: another tab must not go on in the old one
+    // the helpers come along, but a game opened by mistake must not take them away from the table where somebody plays
+    if ((game === main || (account && account === operator())) && !helped().led) helpIn(game);
     return setCookie(c, 'rwi_lead', game.auth.issue('lead', account), COOKIE_DAYS, !!account && https);
   };
   const byCode = (c: Ctx) => {
@@ -171,7 +225,7 @@ export function createApp(db: Db, cfg: Config) {
               open: leads(c)?.game.id === id,
             }))
           : null,
-        free: !!account && main.auth.isSetUp && !main.auth.owner,
+        free: !!account && !operatorRule && main.auth.isSetUp && !main.auth.owner,
       };
       json(c.res, 200, entry);
     },
@@ -188,6 +242,30 @@ export function createApp(db: Db, cfg: Config) {
       const b = await readJson(c.req);
       await guess(c, 'lead', () => main.auth.isLead(String(b.code ?? '').slice(0, 100)), 'Der Leitungscode stimmt nicht.');
       json(c.res, 200, {}, { 'set-cookie': byCode(c) });
+    },
+    /** Unlike the setup code it leaves the account, the helpers and the players of the game alone. */
+    'POST /api/lead/code': async (c) => {
+      const b = await readJson(c.req);
+      const now = leads(c);
+      if (!now) throw new Refused(401, 'Bitte neu anmelden.');
+      const may = now.game.newCode(now.row);
+      if (may === 'no') throw new Refused(403, 'Den Leitungscode ändert nur das Konto, dem das Spiel gehört.');
+      const secret = String(b.code ?? '');
+      if (secret.length < 8 || secret.length > 100) throw new Refused(400, 'Der neue Leitungscode braucht mindestens 8 Zeichen.');
+      if (may === 'old')
+        await guess(c, 'lead', () => main.auth.isLead(String(b.old ?? '').slice(0, 100)), 'Der bisherige Leitungscode stimmt nicht.');
+      await main.auth.changeLead(secret, now.row.hash);
+      json(c.res, 200, {});
+      main.table.touch();
+    },
+    /** The helpers of the operator are in one game at a time. */
+    'POST /api/lead/help-here': async (c) => {
+      await readJson(c.req);
+      const now = leads(c);
+      if (!now) throw new Refused(401, 'Bitte neu anmelden.');
+      if (now.game !== main && ownerOf(now.game.id) !== operator()) throw new Refused(403, 'Das geht in diesem Spiel nicht.');
+      helpIn(now.game);
+      json(c.res, 200, {});
     },
     'GET /api/lead/oidc': async (c) => {
       if (!oidc) throw new Refused(404, 'Nicht gefunden');
@@ -207,10 +285,11 @@ export function createApp(db: Db, cfg: Config) {
       try {
         if (wrong.oidc.blocked(addressKeys(c.ip))) throw new OidcError('fehler', 'sign-in: too many tries');
         const undo = wrong.oidc.fail(addressKeys(c.ip));
-        const { id } = await oidc.finish(c.url.searchParams, cookies(c.req)[MEMO] ?? '');
+        const { id, operator: named } = await oidc.finish(c.url.searchParams, cookies(c.req)[MEMO] ?? '');
         undo();
-        // the first game goes to the first account, but one that is in use only to somebody who is in it already
-        if (!main.auth.owner && (!main.auth.isSetUp || leads(c)?.game === main)) main.auth.claim(id);
+        if (named) welcome(id);
+        // without a named operator the first game goes to the first account, but one that is in use only to somebody who is in it already
+        if (!operatorRule && !main.auth.owner && (!main.auth.isSetUp || leads(c)?.game === main)) main.auth.claim(id);
         const mine = gamesOf(id);
         const cookie = [used, setCookie(c, 'rwi_account', accounts!.issue(id), COOKIE_DAYS, https)];
         // on a shared browser nobody goes on in the game of the account before
@@ -271,6 +350,7 @@ export function createApp(db: Db, cfg: Config) {
     'POST /api/account/claim': async (c) => {
       const { account } = needAccount(c);
       const b = await readJson(c.req);
+      if (operatorRule) throw new Refused(409, 'Dieses Spiel gehört dem Betreiber der App.');
       if (main.auth.owner) throw new Refused(409, 'Dieses Spiel gehört schon zu einem Konto.');
       await guess(c, 'lead', () => main.auth.isLead(String(b.code ?? '').slice(0, 100)), 'Der Leitungscode stimmt nicht.');
       if (!main.auth.claim(account)) throw new Refused(409, 'Dieses Spiel gehört schon zu einem Konto.');
@@ -308,9 +388,12 @@ export function createApp(db: Db, cfg: Config) {
   const routeOf = (c: Ctx, name: string): Handler | undefined => {
     if (Object.hasOwn(routes, name)) return routes[name];
     if (!Object.hasOwn(main.routes, name)) return;
-    if (c.url.pathname === '/mcp') return main.routes[name];
+    if (c.url.pathname === '/mcp') return helped().routes[name];
     const token = TOKEN.find(([path]) => path.test(c.url.pathname))?.[1](c);
-    const game = gameOf(token);
+    const from = gameOf(token);
+    // a helper from before could carry something from one game into the other, so it stays in the first one
+    const moves = c.url.pathname.startsWith('/api/helper/') && c.req.headers['x-rwi-helper'] !== undefined;
+    const game = from === main && moves ? helped() : from;
     const meant = c.req.headers['x-rwi-game'];
     if (meant !== undefined && meant !== game.id) throw new Refused(400, 'In diesem Browser ist inzwischen ein anderes Spiel offen.');
     return game.routes[name];

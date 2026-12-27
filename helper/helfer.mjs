@@ -14,6 +14,7 @@
  * run up a bill there. Neither program gets tools, files or settings of this computer. No packages needed, Node 18+.
  */
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   accessSync,
   appendFileSync,
@@ -63,6 +64,10 @@ env.RWI_CLAUDE ??= env.CLAUDE_CODE_EXECPATH ?? '';
 for (const key of Object.keys(env))
   if (/^(CLAUDECODE|CLAUDE_CODE_(?!(?:OAUTH_TOKEN|GIT_BASH_PATH)$)\w+|CLAUDE_(EFFORT|PID)|CODEX_(?!HOME$)\w+)$/.test(key)) delete env[key];
 const STARTED = Date.now();
+const VERSION = createHash('sha256')
+  .update(readFileSync(fileURLToPath(import.meta.url)))
+  .digest('hex')
+  .slice(0, 16);
 const WINDOWS = process.platform === 'win32';
 const dir = mkdtempSync(join(tmpdir(), 'roll-with-it-'));
 const store = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'roll-with-it');
@@ -95,12 +100,14 @@ const about = (pid) =>
       }).stdout?.trim() ?? '');
 const written = () => {
   try {
-    const [pid, what, folder] = readFileSync(pidFile, 'utf8').split('\n');
-    return { pid: Number(pid), what, folder };
+    const [pid, what, folder, version] = readFileSync(pidFile, 'utf8').split('\n');
+    return { pid: Number(pid), what, folder, version };
   } catch {
     return { pid: 0 };
   }
 };
+/** The helper that runs is another one than this file. */
+const outdated = () => written().version !== VERSION;
 /** The helper that runs on this computer, or 0. */
 function runningPid() {
   const { pid, what } = written();
@@ -202,6 +209,7 @@ class Claude {
   }
   start() {
     this.answers = 0;
+    this.evening = undefined;
     this.trouble = '';
     const child = run('claude', [
       ...['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'],
@@ -245,12 +253,15 @@ class Claude {
     this.pending?.fail(new Stopped());
     if (child?.pid && children.has(child)) kill(child.pid);
   }
-  async ask(question) {
+  /** `evening`: what was said in another one must not be known here. */
+  async ask(question, evening) {
     await (claudeChecked ??= checkClaude().catch((e) => {
       claudeChecked = null; // the next question looks again
       throw e;
     }));
+    if (this.child && this.evening !== undefined && this.evening !== evening) this.stop();
     if (!this.child) this.start();
+    this.evening = evening;
     return new Promise((done, fail) => {
       const end = (fn) => (v) => {
         clearTimeout(timer);
@@ -373,7 +384,9 @@ async function write(worker, request, names = order) {
     if (restUntil[name] > Date.now()) continue;
     const from = Date.now();
     try {
-      const text = await (name === 'Claude' ? worker.claude.ask(JSON.stringify(request)) : codex(worker.system, JSON.stringify(request)));
+      const text = await (name === 'Claude'
+        ? worker.claude.ask(JSON.stringify(request), request.abend)
+        : codex(worker.system, JSON.stringify(request)));
       return { name, ms: Date.now() - from, answer: readAnswer(text) };
     } catch (e) {
       // a broken text can happen once, everything else means the program needs a rest
@@ -450,7 +463,12 @@ class Gone extends Error {}
 async function call(path, body) {
   const res = await fetch(table.url + path, {
     method: body ? 'POST' : 'GET',
-    headers: { 'content-type': 'application/json', ...(table.token ? { authorization: 'Bearer ' + table.token } : {}) },
+    // the app lets only a helper that keeps the games apart go from one to another
+    headers: {
+      'content-type': 'application/json',
+      'x-rwi-helper': '2',
+      ...(table.token ? { authorization: 'Bearer ' + table.token } : {}),
+    },
     body: body && JSON.stringify(body),
     signal: AbortSignal.timeout(40_000),
   });
@@ -491,7 +509,10 @@ if (address && code) {
       if (e instanceof Gone) say('Dieser Code gilt nicht mehr. Es bleibt bei dem Spiel, mit dem dieser Rechner schon verbunden ist.');
     }
     if (!answer.token) {
-      if (pid) {
+      if (pid && outdated()) {
+        say('Der Helfer lief noch in einer anderen Fassung und wird ersetzt.');
+        if (!end(pid)) throw new Unusable(STUCK);
+      } else if (pid) {
         say(`Der Helfer läuft schon und ist mit ${url} verbunden.`);
         quit();
       }
@@ -577,7 +598,7 @@ $how = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ 
   quit();
 }
 try {
-  const me = [process.pid, about(process.pid), dir].join('\n');
+  const me = [process.pid, about(process.pid), dir, VERSION].join('\n');
   const { what } = written();
   if (!runningPid() && written().what === what) rmSync(pidFile, { force: true });
   writeFileSync(pidFile, me, { mode: 0o600, flag: 'wx' });

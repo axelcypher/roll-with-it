@@ -7,6 +7,8 @@ export interface LeadView {
   state: State;
   steps: string[]; // keys of the last steps that are in this state
   helpers: string[];
+  helpElsewhere: string | null; // title of the game where the helpers of the installation are, if not in this one
+  newCode: 'yes' | 'old' | 'no'; // may this page set the code of the game master; `old`: together with the old one
   times: { helper: string; count: number; ms: number }[];
   players: string[];
   join: { code: string; url: string };

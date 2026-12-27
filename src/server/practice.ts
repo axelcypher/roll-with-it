@@ -167,6 +167,12 @@ export class Practice {
     for (const w of this.waiting.splice(0)) w.give(null);
   }
 
+  /** The computers go to another game. */
+  release() {
+    for (const w of this.waiting.splice(0)) w.give(null);
+    this.computers.clear();
+  }
+
   get active() {
     return this.s.active;
   }

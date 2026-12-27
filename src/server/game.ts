@@ -23,18 +23,36 @@ const MAX_STREAMS = 10; // of one signed-in device
 
 export type Game = ReturnType<typeof createGame>;
 
+/** What the games of the operator share: helpers, the MCP endpoint with its event, and the paid APIs with their limit. */
+export interface House {
+  db?: Db; // of the first game; missing = this is the first one
+  auth?: Auth;
+  /** Which evening a client of the MCP endpoint saw last. */
+  seen: Map<string, string>;
+  /** Null: the helpers are in this game. Otherwise the title of the one where they are. */
+  helpElsewhere(): string | null;
+}
+
 /** `id` is empty for the first game, the one that every installation has. */
-export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = false) {
-  const table = new Table(db);
+export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = false, house?: House) {
+  const table = new Table(db, id);
   const auth = new Auth(db, cfg.setupCode, id);
   const broker = new Broker(table, db);
-  const events = new Events(db, cfg.eventHelper, cfg.send);
-  broker.pushWays.push(events);
+  const homeDb = house?.db ?? db;
+  const homeAuth = house?.auth ?? auth;
+  const elsewhere = () => house?.helpElsewhere() ?? null;
+  const events = new Events(homeDb, cfg.eventHelper, cfg.send);
+  // the answer comes over the MCP endpoint, which leads to one game only
+  broker.pushWays.push({
+    name: events.name,
+    ready: () => elsewhere() === null && events.ready(),
+    push: (r) => (mcp.saw(events.name), events.push(r)),
+  });
   let paid: Paid | null = null;
   try {
     if (cfg.paid)
       paid = new Paid(
-        db,
+        homeDb, // one choice and one limit for all of them
         cfg.paid,
         (name, id, raw) => broker.answer(name, id, raw),
         () => table.touch(),
@@ -45,15 +63,20 @@ export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = 
   if (paid?.state) broker.pushWays.push(paid);
   const practice = new Practice(table, db, (hero) => playerViewOf(hero));
   broker.freeOnly = () => practice.active; // a rehearsal never costs money
-  const mcp = new Mcp(table, broker, events, cfg.version, () =>
-    auth.isSetUp || auth.owner ? { url: cfg.publicUrl, code: auth.startPairing('program') } : null,
+  const mcp = new Mcp(
+    table,
+    broker,
+    events,
+    cfg.version,
+    () => (homeAuth.isSetUp || homeAuth.owner ? { url: cfg.publicUrl, code: homeAuth.startPairing('program') } : null),
+    house?.seen ?? new Map(),
   );
   const pace = new Map<string, { from: number; count: number }>();
   const streams = new Map<ServerResponse, { role: 'lead' | 'player'; hash: string; send: () => void; end: () => void }>();
 
   const need = (ctx: Ctx, role: TokenRow['role']): TokenRow => {
     const token = role === 'helper' ? ctx.req.headers.authorization?.replace(/^Bearer /, '') : cookies(ctx.req)['rwi_' + role];
-    const row = auth.who(token);
+    const row = auth.who(token) ?? (role === 'helper' ? homeAuth.who(token) : null);
     if (row?.role !== role) throw new Refused(401, role === 'lead' ? 'Bitte mit dem Leitungscode anmelden.' : 'Bitte neu anmelden.');
     return row;
   };
@@ -68,12 +91,17 @@ export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = 
   };
 
   // --- what each side may see ---
-  const leadView = (): LeadView => ({
+  /** Only the first game has a code. Whoever came in with it must not lock out the account that the game belongs to. */
+  const newCode = (row: TokenRow): LeadView['newCode'] =>
+    id ? 'no' : auth.owner ? (row.name === auth.owner ? 'yes' : 'no') : row.name ? 'no' : 'old';
+  const leadView = (row: TokenRow): LeadView => ({
     rev: table.rev,
     adventureRev: table.adventureRev,
     state: table.state,
     steps: table.lastSteps(),
     helpers: broker.helpers(),
+    helpElsewhere: elsewhere(),
+    newCode: newCode(row),
     times: db.times(),
     players: [
       ...new Set(
@@ -163,7 +191,10 @@ export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = 
 
   // --- routes ---
   const routes: Record<string, Handler> = {
-    'GET /api/lead/live': (c) => stream(c, 'lead', need(c, 'lead').hash, leadView),
+    'GET /api/lead/live': (c) => {
+      const row = need(c, 'lead');
+      stream(c, 'lead', row.hash, () => leadView(row));
+    },
     'GET /api/lead/adventure': (c) => {
       need(c, 'lead');
       json(c.res, 200, { rev: table.adventureRev, adventure: table.adventure });
@@ -237,7 +268,7 @@ export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = 
     'POST /api/lead/pairing': async (c) => {
       need(c, 'lead');
       await readJson(c.req);
-      json(c.res, 200, { code: auth.startPairing() });
+      json(c.res, 200, { code: homeAuth.startPairing() });
     },
     'POST /api/lead/hear-soon': async (c) => {
       need(c, 'lead');
@@ -376,6 +407,17 @@ export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = 
     broker,
     practice,
     routes,
+    newCode,
+    /** A page of the game master is open. */
+    get led() {
+      return [...streams.values()].some((s) => s.role === 'lead');
+    },
+    /** The helpers go to another game. */
+    release() {
+      broker.release();
+      practice.release();
+      table.touch();
+    },
     close() {
       broker.stop();
       practice.stop();

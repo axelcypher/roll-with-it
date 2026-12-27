@@ -8,11 +8,13 @@ export interface OidcConfig {
   clientSecret: string; // empty = public client
   redirect: string; // address of the callback
   allowed: string[]; // "sub:…", user name or confirmed email (with @); "*" = whoever the provider lets in
+  operator?: string; // the account whose games use the helpers, keys and MCP endpoint of the installation; written like one in `allowed`
   label: string; // how the button names the provider
 }
 export interface Person {
   /** Issuer and sub: the only pair that names an account for good. Names and addresses can change hands. */
   id: string;
+  operator: boolean;
 }
 /** What went wrong in the sign-in; `reason` is one of the short words that the page explains. */
 export class OidcError extends Error {
@@ -45,6 +47,7 @@ export class Oidc {
   constructor(cfg: OidcConfig) {
     if (!cfg.clientId) throw new Error('OIDC_CLIENT_ID is missing');
     if (!cfg.allowed.length) throw new Error('OIDC_ALLOWED is missing: accounts that may sign in, or * for all');
+    if (cfg.operator === '*') throw new Error('OIDC_OPERATOR must name one account');
     if (!/^https?:/.test(cfg.redirect)) throw new Error('PUBLIC_URL is missing');
     safe(cfg.issuer);
     safe(cfg.redirect);
@@ -129,11 +132,10 @@ export class Oidc {
     // each kind for itself: whoever may choose a user name must not pass with the address or sub of somebody else
     const name = lower(text(claims.preferred_username));
     const email = claims.email_verified === true ? lower(text(claims.email)) : '';
-    const allowed = this.cfg.allowed.some((a) =>
-      a === '*' ? true : a.startsWith('sub:') ? a === 'sub:' + claims.sub : a.includes('@') ? lower(a) === email : lower(a) === name,
-    );
-    if (!allowed) throw new OidcError('nicht_erlaubt', 'sign-in: this account is not in OIDC_ALLOWED');
-    return { id: `${provider.issuer}#${text(claims.sub)}` };
+    const fits = (a: string) =>
+      a === '*' ? true : a.startsWith('sub:') ? a === 'sub:' + claims.sub : a.includes('@') ? lower(a) === email : lower(a) === name;
+    if (!this.cfg.allowed.some(fits)) throw new OidcError('nicht_erlaubt', 'sign-in: this account is not in OIDC_ALLOWED');
+    return { id: `${provider.issuer}#${text(claims.sub)}`, operator: !!this.cfg.operator && fits(this.cfg.operator) };
   }
 
   /**

@@ -36,6 +36,7 @@ const oidc = () => {
         .split(',')
         .map((a) => a.trim())
         .filter(Boolean),
+      operator: secret('OIDC_OPERATOR'),
       label: env.OIDC_LABEL || 'deinem Konto',
     };
   } catch (e) {

@@ -12,6 +12,7 @@ const WAIT_MS = 50_000;
 const s = (description: string, more: object = {}) => ({ type: 'string', description, ...more });
 const object = (properties: object, required: string[] = []) => ({ type: 'object', additionalProperties: false, properties, required });
 
+const EVENING = 'Kennung abend aus lies_tisch oder der Anfrage, damit nichts in einem anderen Spiel landet';
 const TOOLS = [
   {
     name: 'lies_tisch',
@@ -43,7 +44,7 @@ const TOOLS = [
   {
     name: 'notiere',
     description: 'Schreibt einen kurzen Eintrag auf den Merkzettel der Spielleitung.',
-    inputSchema: object({ text: s('Der Eintrag', { maxLength: 300 }) }, ['text']),
+    inputSchema: object({ text: s('Der Eintrag', { maxLength: 300 }), abend: s(EVENING) }, ['text']),
   },
   {
     name: 'lies_abenteuer',
@@ -58,6 +59,7 @@ const TOOLS = [
     inputSchema: object(
       {
         abenteuer: { type: 'object', description: 'Das ganze Abenteuer, Aufbau wie bei lies_abenteuer' },
+        abend: s(EVENING),
         bestaetigt: { type: 'boolean', description: 'true, wenn die Spielleitung das wirklich will' },
       },
       ['abenteuer', 'bestaetigt'],
@@ -77,6 +79,8 @@ const EVENT_DEFINITION = {
     required: ['anfrage', 'art', 'frist_s', 'frist_bis', 'szene', 'gruppe', 'geheim', 'zuletzt'],
     properties: {
       anfrage: s('Kennung für antworte'),
+      spiel: s('Titel des Abenteuers'),
+      abend: s('Wechselt mit jedem Spiel und jedem neuen Anfang. Bei einer anderen Kennung gilt nichts mehr von früher'),
       art: s('aktion oder einfall', { enum: ['aktion', 'einfall'] }),
       frist_s: { type: 'integer', description: 'Sekunden, in denen die Antwort noch gut kommt' },
       frist_bis: s('Dasselbe als Zeitpunkt in UTC'),
@@ -122,7 +126,10 @@ export class Mcp {
   private events: Events;
   private version: string;
   private pairing: () => { url: string; code: string } | null;
-  constructor(table: Table, broker: Broker, events: Events, version: string, pairing: Mcp['pairing']) {
+  /** Client -> the evening that it saw last, in whichever game that was. */
+  private seen: Map<string, string>;
+  constructor(table: Table, broker: Broker, events: Events, version: string, pairing: Mcp['pairing'], seen: Mcp['seen']) {
+    this.seen = seen;
     this.table = table;
     this.broker = broker;
     this.events = events;
@@ -134,6 +141,8 @@ export class Mcp {
     const { adventure: adv, state: t } = this.table;
     const scene = sceneOf(adv, t);
     return {
+      spiel: adv.title,
+      abend: this.table.evening,
       szene: {
         nummer: t.scene + 1,
         von: adv.scenes.length,
@@ -150,6 +159,21 @@ export class Mcp {
     };
   }
 
+  /** The client knows what is on this table now. */
+  saw(client: string) {
+    if (this.seen.size > 200) this.seen.clear();
+    this.seen.set(client, this.table.evening);
+  }
+  /** Meant for another game, or for the evening before. */
+  private astray(client: string, evening: unknown) {
+    const meant = typeof evening === 'string' ? evening : (this.seen.get(client) ?? this.table.evening);
+    if (meant === this.table.evening) return null;
+    return {
+      status: 'anderer_abend',
+      grund: 'Inzwischen ist ein anderes Spiel oder ein neuer Abend offen. Lies zuerst mit lies_tisch nach.',
+    };
+  }
+
   private async call(client: string, name: string, a: Record<string, unknown>, signal: AbortSignal): Promise<object> {
     const helper =
       String(a.name ?? '')
@@ -159,9 +183,11 @@ export class Mcp {
       return { status: 'abgeschaltet', grund: 'Die Spielleitung hat die Hilfe von der KI gerade ausgeschaltet.' };
     switch (name) {
       case 'lies_tisch':
+        this.saw(client);
         return this.readTable();
       case 'warte_auf_anfrage': {
         const r = await this.broker.next(helper, WAIT_MS, signal);
+        if (r) this.saw(client);
         return { anfrage: r?.data ?? null, ...(r ? { anleitung: GUIDE } : {}) };
       }
       case 'antworte':
@@ -181,19 +207,25 @@ export class Mcp {
       case 'notiere': {
         const text = String(a.text ?? '').trim();
         if (!text) throw new RpcError(-32602, 'text fehlt');
+        const astray = this.astray(client, a.abend);
+        if (astray) return astray;
         if (this.table.locked) return { status: 'uebung', grund: 'Gerade läuft eine Übung, die Notiz ginge danach verloren.' };
         if (this.table.state.notes.some((n) => n.text === text)) return { status: 'notiert' }; // sent twice
         this.table.apply({ type: 'note', id: 'n' + Date.now().toString(36), text });
         return { status: 'notiert' };
       }
       case 'lies_abenteuer':
-        return { abenteuer: this.table.adventure };
+        this.saw(client);
+        return { spiel: this.table.adventure.title, abend: this.table.evening, abenteuer: this.table.adventure };
       case 'lade_abenteuer': {
         if (a.bestaetigt !== true) throw new RpcError(-32602, 'bestaetigt muss true sein');
         // the same call again must not throw away an evening that has begun
         if (JSON.stringify(a.abenteuer) === JSON.stringify(this.table.adventure))
           return { status: 'geladen', titel: this.table.adventure.title };
+        const astray = this.astray(client, a.abend);
+        if (astray) return astray;
         const error = this.table.load(a.abenteuer);
+        if (!error) this.saw(client);
         return error ? { status: 'ungueltig', grund: error } : { status: 'geladen', titel: this.table.adventure.title };
       }
     }

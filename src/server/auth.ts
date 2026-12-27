@@ -52,6 +52,14 @@ export class Auth {
     this.db.set('lead', salt + ':' + hash.toString('hex'));
     this.db.unset('owner');
   }
+  /** Changes the code while everything goes on: only who came in with the old one is signed out, except `keep`. */
+  async changeLead(secret: string, keep: string) {
+    const salt = randomBytes(16).toString('hex');
+    const hash = await derive(secret, salt, 32);
+    this.db.dropCodeLeads(keep);
+    this.db.dropRole('known');
+    this.db.set('lead', salt + ':' + hash.toString('hex'));
+  }
   /** The account that the table belongs to: the first one that signs in, until the code is set anew. */
   get owner() {
     return this.db.get('owner');

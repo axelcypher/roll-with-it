@@ -337,3 +337,242 @@ test('the account before does not stay signed in on a shared browser', async (t)
   await get(`/api/lead/oidc/callback?code=good&state=${to.searchParams.get('state')}`, `${memo}; ${one.cookie}`);
   assert.equal(app.auth.who(one.cookie.split('=')[1]), null);
 });
+
+const bearer = (x: string) => ({ authorization: 'Bearer ' + x });
+/** A helper that keeps the games apart says so. */
+const pc = (x: string) => ({ ...bearer(x), 'x-rwi-helper': '2' });
+const tool = (name: string) => ({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: {} } });
+
+test('the operator has helpers, MCP and paid APIs in every own game, nobody else has', async (t) => {
+  const { app, db, cfg, dir, get, signIn, post } = await start(t, ['*'], { operator: 'sub:boss' });
+  cfg.paid = { cap: 10, vendors: [{ vendor: 'anthropic', key: 'k', model: 'claude-opus-5-6' }] };
+  // the first game had a code and a helper before
+  const code = (await cookieOf(await post('/api/lead/setup', { setup: 'setup code', code: 'geheim' }))).cookie!;
+  const { token } = (await (await post('/api/helper/pair', { code: app.auth.startPairing(), name: 'PC' })).json()) as any;
+
+  // somebody else is first, and gets nothing of the installation, not even with the code
+  const other = await signIn({ sub: 'two' });
+  assert.equal(other.cookie, '');
+  assert.equal(((await (await get('/api/lead/status', other.account)).json()) as any).free, false);
+  assert.equal((await post('/api/account/claim', { code: 'geheim' }, { cookie: other.account })).status, 409);
+  const theirs = (await cookieOf(await post('/api/account/new', {}, { cookie: other.account }))).cookie!;
+  const idOf = (cookie: string) => cookie.split('=')[1]!.split('.')[0]!;
+
+  const spiel = async () => {
+    const res = (await (await post('/mcp', tool('lies_tisch'), bearer('key'))).json()) as any;
+    return res.result.structuredContent.spiel as string;
+  };
+  const rename = (id: string, title: string) => app.games.get(id)!.table.load({ ...structuredClone(app.table.adventure), title });
+  rename('', 'Erstes');
+  rename(idOf(theirs), 'Fremdes');
+  assert.equal(await spiel(), 'Erstes');
+
+  // the operator needs no code
+  const boss = await signIn({ sub: 'boss' });
+  assert.match(db.get('owner')!, /#boss$/);
+  assert.equal(boss.at, '/leitung');
+  const waiting = post('/api/helper/next', { name: 'PC' }, pc(token));
+  await new Promise((done) => setTimeout(done, 50));
+  assert.deepEqual(app.broker.helpers(), ['PC']);
+  const second = (await cookieOf(await post('/api/account/new', {}, { cookie: boss.account + '; ' + boss.cookie }))).cookie!;
+  const mine = app.games.get(idOf(second))!;
+  rename(mine.id, 'Zweites');
+  assert.equal(((await (await waiting).json()) as any).request, null, 'the helper asks again at once');
+  assert.deepEqual(app.broker.helpers(), []);
+  assert.equal(await spiel(), 'Zweites');
+
+  // the helper from before answers there, without being connected again
+  const act = { type: 'act', id: 'act-1', at: 1, who: 'Tilda', text: 'Ich klettere auf das Dach' };
+  assert.equal((await post('/api/lead/op', { key: 'key-one-1', op: act }, { cookie: second })).status, 200);
+  const { request } = (await (await post('/api/helper/next', { name: 'PC' }, pc(token))).json()) as any;
+  assert.equal(request.was, act.text);
+  assert.equal(app.games.get(idOf(theirs))!.broker.current(), null);
+  // a pairing code from any of these games leads to the same place
+  const pairing = (await (await post('/api/lead/pairing', {}, { cookie: second })).json()) as any;
+  assert.deepEqual(await (await post('/api/helper/pair', { code: pairing.code }, pc(token))).json(), { same: true });
+
+  // the other account can not take them over
+  const steal = (path: string) => post(path, {}, { cookie: theirs });
+  assert.equal((await steal('/api/lead/help-here')).status, 403);
+  await post('/api/account/open', { id: idOf(theirs) }, { cookie: other.account });
+  assert.equal(await spiel(), 'Zweites');
+  const again = (await cookieOf(await post('/api/account/open', { id: idOf(theirs) }, { cookie: other.account }))).cookie!;
+  assert.equal((await post('/api/lead/paid', { name: null }, { cookie: again })).status, 400);
+  assert.equal((await post('/api/helper/answer', { anfrage: 'x' }, pc(idOf(theirs) + '.' + token))).status, 401);
+
+  // while a page is open in the game with the helpers, opening another one leaves them there
+  const gone = new AbortController();
+  const live = await fetch(new URL('/api/lead/live', (await get('/health')).url), { headers: { cookie: second }, signal: gone.signal });
+  const first = (await cookieOf(await post('/api/account/open', { id: '' }, { cookie: boss.account }))).cookie!;
+  assert.equal(await spiel(), 'Zweites');
+  assert.equal((await post('/api/lead/help-here', {}, { cookie: first })).status, 200);
+  assert.equal(await spiel(), 'Erstes');
+  gone.abort();
+  await live.body?.cancel().catch(() => {});
+
+  // the same after a restart, with one limit for all; another setting ends it
+  await post('/api/lead/help-here', {}, { cookie: second });
+  app.close();
+  db.set('paid_choice', 'Claude API');
+  db.set('paid_spent', `${new Date(Date.now() - 12 * 3_600_000).toISOString().slice(0, 10)} 4`);
+  const run = async (over: object, fn: (at: string, app: ReturnType<typeof createApp>) => Promise<void>) => {
+    const next = createApp(db, { ...cfg, oidc: { ...cfg.oidc!, ...over } });
+    await new Promise<void>((done) => next.server.listen(0, '127.0.0.1', done));
+    await fn(`http://127.0.0.1:${(next.server.address() as AddressInfo).port}`, next);
+    next.close();
+  };
+  const view = async (at: string, cookie: string) => {
+    const stop = new AbortController();
+    const res = await fetch(at + '/api/lead/live', { headers: { cookie }, signal: stop.signal });
+    const { value } = await res.body!.getReader().read();
+    stop.abort();
+    return JSON.parse(new TextDecoder().decode(value).split('data: ')[1]!);
+  };
+  await run({}, async (at) => {
+    const v = await view(at, second);
+    assert.deepEqual([v.helpElsewhere, v.paid.spent, v.paid.chosen, v.newCode], [null, 4, 'Claude API', 'no']);
+    const f = await view(at, first);
+    assert.deepEqual([f.helpElsewhere, f.paid.spent, f.newCode], ['Zweites', 4, 'yes']);
+    const o = await view(at, again);
+    assert.deepEqual([o.helpElsewhere, o.paid, o.helpers], [null, null, []]);
+  });
+  await run({ operator: 'sub:two' }, async (at, next) => {
+    assert.equal(next.accounts!.helping, mine.id);
+    const res = await fetch(at + '/mcp', {
+      method: 'POST',
+      headers: { ...bearer('key'), 'content-type': 'application/json' },
+      body: JSON.stringify(tool('lies_tisch')),
+    });
+    assert.equal(((await res.json()) as any).result.structuredContent.spiel, 'Erstes', 'the first game until the new one signs in');
+    assert.equal((await view(at, second)).paid, null);
+  });
+  assert.ok(existsSync(join(dir, mine.id + '.db')));
+  assert.ok(code);
+});
+
+test('an operator does not get the first game of somebody else', async (t) => {
+  const { app, db, signIn, post } = await start(t, ['*'], { operator: 'boss' });
+  db.set('owner', 'x#one');
+  const boss = await signIn({ sub: 'b', preferred_username: 'boss' });
+  assert.equal(boss.at, '/leitung?spiele');
+  assert.equal(db.get('owner'), 'x#one');
+  const made = (await cookieOf(await post('/api/account/new', {}, { cookie: boss.account }))).cookie!;
+  assert.equal((await post('/api/lead/help-here', {}, { cookie: made })).status, 403);
+  assert.equal(app.accounts!.helping, '');
+});
+
+test('a new game master code signs out who only knew the old one', async (t) => {
+  const { app, db, signIn, post } = await start(t, ['*']);
+  const mine = (await cookieOf(await post('/api/lead/setup', { setup: 'setup code', code: 'geheim' }))).cookie!;
+  const guest = (await cookieOf(await post('/api/lead/login', { code: 'geheim' }))).cookie!;
+  const { token } = (await (await post('/api/helper/pair', { code: app.auth.startPairing() })).json()) as any;
+  const change = (body: object, cookie: string) => post('/api/lead/code', body, { cookie });
+  assert.equal((await change({ code: 'viel besser' }, mine)).status, 403, 'without an account the old code is needed');
+  assert.equal((await change({ code: 'viel besser', old: 'falsch' }, mine)).status, 403);
+  assert.equal((await change({ code: 'kurz', old: 'geheim' }, mine)).status, 400);
+  assert.equal((await change({ code: 'viel besser', old: 'geheim' }, mine)).status, 200);
+  assert.equal((await post('/api/lead/pairing', {}, { cookie: guest })).status, 401);
+  assert.equal((await post('/api/lead/pairing', {}, { cookie: mine })).status, 200);
+  assert.equal((await post('/api/lead/login', { code: 'geheim' })).status, 403);
+  assert.equal(app.auth.who(token)?.role, 'helper');
+
+  // with an account only this account may
+  const { account } = await signIn();
+  const owner = (await cookieOf(await post('/api/account/claim', { code: 'viel besser' }, { cookie: account }))).cookie!;
+  assert.equal((await change({ code: 'noch besser', old: 'viel besser' }, mine)).status, 403);
+  assert.equal((await change({ code: 'noch besser' }, owner)).status, 200);
+  assert.equal((await post('/api/lead/pairing', {}, { cookie: mine })).status, 401);
+  assert.match(db.get('owner')!, /#one$/);
+  assert.equal((await post('/api/lead/login', { code: 'noch besser' })).status, 200);
+  // another game has no code
+  const second = (await cookieOf(await post('/api/account/new', {}, { cookie: account }))).cookie!;
+  assert.equal((await change({ code: 'noch besser' }, second)).status, 403);
+});
+
+test('nothing of one game gets into another, however fast the operator changes', async (t) => {
+  const { app, signIn, post } = await start(t, ['*'], { operator: 'sub:boss' });
+  const boss = await signIn({ sub: 'boss' });
+  const { token } = (await (await post('/api/helper/pair', { code: app.auth.startPairing() })).json()) as any;
+  let lead = boss.cookie;
+  /** As the page does it: the same browser goes on in another game. */
+  const open = async (id: string | null) => {
+    const res = await post(id === null ? '/api/account/new' : '/api/account/open', { id }, { cookie: boss.account + '; ' + lead });
+    lead = (await cookieOf(res)).cookie!;
+    return lead.includes('.') ? lead.split('=')[1]!.split('.')[0]! : '';
+  };
+  const b = await open(null);
+  const other = app.games.get(b)!;
+  other.table.load({ ...structuredClone(app.table.adventure), title: 'Zweites' });
+  let n = 0;
+  const act = (text: string) =>
+    post('/api/lead/op', { key: 'key-' + ++n + '-abc', op: { type: 'act', id: 'act-' + n, at: n, who: 'Tilda', text } }, { cookie: lead });
+  const next = async (headers: Record<string, string>) =>
+    ((await (await post('/api/helper/next', { name: 'PC' }, headers)).json()) as any).request;
+  const line = { vorlesen: ['AUS DEM ZWEITEN'], frage: 'Und nun?' };
+  const answer = async (anfrage: string, headers: Record<string, string>) => {
+    const body = { name: 'PC', anfrage, ausgaenge: { klappt: line, haken: line, scheitert: line } };
+    return ((await (await post('/api/helper/answer', body, headers)).json()) as any).status;
+  };
+  const everything = (g: { table: { state: unknown; adventure: unknown } }) => JSON.stringify([g.table.state, g.table.adventure]);
+
+  // a question from the second game, and its answer comes after the change
+  await act('GEHEIM im zweiten');
+  const late = await next(pc(token));
+  assert.equal(late.spiel, 'Zweites');
+  for (const id of ['', b, '', b, '']) await open(id);
+  assert.equal(await answer(late.anfrage, pc(token)), 'abgeschlossen');
+  assert.ok(!everything(app).includes('ZWEITEN'));
+
+  // the next question knows nothing of the other game and carries another mark
+  await act('Ich hole Holz');
+  const now = await next(pc(token));
+  assert.equal(now.was, 'Ich hole Holz');
+  assert.ok(!JSON.stringify(now).includes('GEHEIM') && !JSON.stringify(now).includes('Zweites'));
+  assert.notEqual(now.abend, late.abend);
+  assert.equal(await answer(now.anfrage, pc(token)), 'angenommen');
+  assert.ok(!everything(other).includes('AUS DEM'));
+
+  // a helper from before the change can carry something along, so it does not come with the operator
+  await open(b);
+  await act('GEHEIM noch einmal');
+  assert.equal(await answer(now.anfrage, bearer(token)), 'bereits_beantwortet', 'it is still in the first game');
+  const waits = post('/api/helper/next', { name: 'Alt' }, bearer(token));
+  await new Promise((done) => setTimeout(done, 50));
+  assert.ok(app.broker.helpers().includes('Alt') && !other.broker.helpers().includes('Alt'));
+  app.release();
+  assert.equal(((await (await waits).json()) as any).request, null);
+
+  // the same mark for all of one evening, another one for every new beginning
+  const { evening } = other.table;
+  await post('/api/lead/op', { key: 'key-reset-1', op: { type: 'reset' } }, { cookie: lead });
+  assert.notEqual(other.table.evening, evening);
+  const real = other.table.evening;
+  assert.equal((await post('/api/room/start', { own: true, pace: 'calm' }, { cookie: lead })).status, 200);
+  const rehearsal = other.table.evening;
+  assert.notEqual(rehearsal, real);
+  await act('NUR GEÜBT');
+  const practised = await next(pc(token));
+  assert.equal(practised.abend, rehearsal);
+  assert.equal((await post('/api/room/end', {}, { cookie: lead })).status, 200);
+  assert.notEqual(other.table.evening, rehearsal);
+  assert.equal(await answer(practised.anfrage, pc(token)), 'abgeschlossen');
+  assert.ok(!everything(other).includes('NUR GEÜBT') && !everything(other).includes('AUS DEM'));
+
+  // the MCP endpoint: a note or an adventure for the one game does not land in the other
+  const mcp = async (name: string, args: object, client = 'chatgpt') => {
+    const body = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } };
+    return ((await (await post('/mcp', body, { ...bearer('key'), 'x-mcp-agent': client })).json()) as any).result.structuredContent;
+  };
+  const before = await mcp('lies_tisch', {});
+  assert.equal(before.spiel, 'Zweites');
+  await open('');
+  const adventure = { abenteuer: { ...structuredClone(other.table.adventure), title: 'Falsch' }, bestaetigt: true };
+  assert.equal((await mcp('notiere', { text: 'FALSCHE NOTIZ' })).status, 'anderer_abend');
+  assert.equal((await mcp('notiere', { text: 'FALSCHE NOTIZ', abend: before.abend }, 'other')).status, 'anderer_abend');
+  assert.equal((await mcp('lade_abenteuer', adventure)).status, 'anderer_abend');
+  assert.ok(!everything(app).includes('FALSCHE') && !everything(app).includes('Falsch'));
+  await mcp('lies_tisch', {});
+  assert.equal((await mcp('notiere', { text: 'Passt' })).status, 'notiert');
+  assert.equal((await mcp('lade_abenteuer', adventure)).status, 'geladen');
+  assert.equal((await mcp('notiere', { text: 'Passt immer noch' })).status, 'notiert');
+});

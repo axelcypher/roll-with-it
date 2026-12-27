@@ -28,7 +28,7 @@ export function TablePanel(p: { adv: Adventure; s: State; view: LeadView; store:
   const { adv, s, view, store } = p;
   const [message, setMessage] = useState('');
   const [pairing, setPairing] = useState('');
-  const [sure, setSure] = useState<'' | 'reset' | 'code' | 'load'>('');
+  const [sure, setSure] = useState<'' | 'reset' | 'code' | 'load' | 'lead'>('');
   const [loaded, setLoaded] = useState<Adventure | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const base = view.join.url || location.origin;
@@ -119,6 +119,14 @@ export function TablePanel(p: { adv: Adventure; s: State; view: LeadView; store:
       </div>
 
       <h3>Hilfe von der KI</h3>
+      {view.helpElsewhere !== null && (
+        <p class="sicher">
+          Deine Helfer sind gerade im Spiel „{view.helpElsewhere}“.
+          <button class="mini" onClick={() => attempt(() => api('/api/lead/help-here', {}), 'Die Helfer sind jetzt in diesem Spiel.')}>
+            Hierher holen
+          </button>
+        </p>
+      )}
       <p>
         {view.helpers.length ? 'Verbunden: ' + view.helpers.join(', ') + '.' : 'Gerade ist keine KI verbunden. Alles andere geht trotzdem.'}
         {view.times.map((t) => (
@@ -218,6 +226,43 @@ export function TablePanel(p: { adv: Adventure; s: State; view: LeadView; store:
           </button>
         </div>
       )}
+      {view.newCode !== 'no' &&
+        (sure === 'lead' ? (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const data = Object.fromEntries(new FormData(e.currentTarget));
+              void attempt(() => api('/api/lead/code', data), 'Der neue Leitungscode gilt. Wer nur den alten kannte, ist abgemeldet.');
+            }}
+          >
+            <p>Damit kommst du auch ohne dein Konto auf diese Seite. Helfer und Mitspieler bleiben verbunden.</p>
+            {view.newCode === 'old' && (
+              <input name="old" type="password" aria-label="Bisheriger Leitungscode" placeholder="Bisheriger Code" required />
+            )}
+            <input
+              name="code"
+              type="password"
+              autocomplete="new-password"
+              aria-label="Neuer Leitungscode"
+              placeholder="Neuer Code, mindestens 8 Zeichen"
+              minLength={8}
+              maxLength={100}
+              required
+            />
+            <div class="wer">
+              <button class="mini">Code festlegen</button>
+              <button type="button" class="mini" onClick={() => setSure('')}>
+                Abbrechen
+              </button>
+            </div>
+          </form>
+        ) : (
+          <div>
+            <button class="link" onClick={() => setSure('lead')}>
+              Leitungscode ändern
+            </button>
+          </div>
+        ))}
       {view.accounts && (
         <a class="link" href="/leitung?spiele">
           Andere Spiele
