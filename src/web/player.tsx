@@ -39,7 +39,7 @@ function Sheet({ view, light, setLight, bye }: { view: PlayerView; light: boolea
   }, [ask?.id]);
 
   const tell = async (body: object) => {
-    const step = { ...body, key: uid() }; // the same key again: the server counts it once
+    const step = { ...body, evening: view.evening, key: uid() }; // the same key again: the server counts it once
     for (let tries = 0; ; tries++) {
       try {
         await api('/api/play/do', step);

@@ -16,7 +16,7 @@ scene aloud. The interface is German.
 ## Run it
 
 ```bash
-docker run -d --restart unless-stopped -p 8080:8080 -v roll-with-it:/data ghcr.io/axelcypher/roll-with-it:v0.5.2
+docker run -d --restart unless-stopped -p 8080:8080 -v roll-with-it:/data ghcr.io/axelcypher/roll-with-it:v0.6.0
 ```
 
 Open `/leitung`, enter the setup code from the log (`docker logs`) and choose your game master code. The same setup code resets it later. Players
@@ -41,10 +41,11 @@ open `/`. Browsers allow the microphone only over https (or on localhost), so pu
 | `OIDC_CLIENT_ID`       | client at this provider, callback `PUBLIC_URL/api/lead/oidc/callback`                                                                                                            |
 | `OIDC_CLIENT_SECRET`   | its secret; empty for a public client                                                                                                                                            |
 | `OIDC_ALLOWED`         | accounts that may sign in, separated by commas: user name, confirmed email or, best because it never changes, `sub:…`; `*` for all. Must be set                                  |
+| `OIDC_OPERATOR`        | the one account, written like in `OIDC_ALLOWED`, that may use the helpers, the MCP endpoint and the paid APIs of the installation in all of its games                            |
 | `OIDC_LABEL`           | how the button names the provider: "Mit … anmelden"                                                                                                                              |
 | `CLIENT_HEADER`        | header in which a gateway names the calling client, default `x-mcp-agent`                                                                                                        |
 
-`SETUP_CODE`, `API_KEY`, the `PAID_…_KEY`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `OIDC_ALLOWED` can also come from a file:
+`SETUP_CODE`, `API_KEY`, the `PAID_…_KEY`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_ALLOWED` and `OIDC_OPERATOR` can also come from a file:
 `SETUP_CODE_FILE` and so on.
 
 With an account no setup code is needed, not even on a new installation. The codes go on working beside it, also when the
@@ -58,12 +59,28 @@ notes, join code and helpers and lies in a database file of its own, below `game
 folder in the backup too. Players need no account, their join code leads into the right game. "Tisch einrichten",
 "Andere Spiele" goes from one to another, and one browser leads one game at a time.
 
-The first game is the one of the installation. It belongs to the first account that signs in, so with `OIDC_ALLOWED=*` sign in
-yourself before you share the address; if it already has a game
-master code, to the first one that also enters this code. The game master code, the MCP endpoint with `API_KEY`, its
-event and the paid APIs belong to the first game alone. Other games run with the prepared texts, or with the helper
-that their game master connects on an own computer. Setting the game master code anew with the setup code signs
-everybody out of the first game and lets go of its account.
+The first game is the one of the installation. It has the game master code, the MCP endpoint with `API_KEY`, its event and
+the paid APIs. Other games run with the prepared texts, or with the helper that their game master connects on an own
+computer.
+
+**With `OIDC_OPERATOR`** the first game belongs to this account as soon as it signs in, without any code, and all of its games
+use the helpers, the MCP endpoint and the paid APIs with one common limit. Helpers are in one game at a time: they come
+along when the operator opens another game, unless a game master page of the game they are in is still open somewhere.
+"Tisch einrichten" says where they are and brings them over. A computer that was connected by somebody who only signed in
+with the game master code stays in the first game, and so does a helper from before 0.6.0 until its computer is connected again.
+Games of other accounts never get any of this. The operator signs in once after the setting was made or changed.
+
+Nothing goes along from one game to the other: every request belongs to one game, an answer that comes after the change is
+dropped, and the helper starts a new conversation. `notiere` and `lade_abenteuer` need the mark `abend` of the evening they are
+meant for.
+
+**Without it** the first game belongs to the first account that signs in, so with `OIDC_ALLOWED=*` sign in yourself before you
+share the address; if it already has a game master code, to the first one that also enters this code. The installation's
+helpers stay with this game alone.
+
+"Tisch einrichten", "Leitungscode ändern" signs out who came in with the old code, and in the game of an account also the
+computers they connected (and helpers from before 0.6.0); the rest stays as it is.
+Setting it anew with the setup code signs everybody out of the first game and lets go of its account.
 
 ## Helpers
 

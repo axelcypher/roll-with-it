@@ -1,9 +1,10 @@
 /** One game: its table, its codes, everybody who sits at it, and the routes that belong to it. Shares no data with another one. */
 import { randomUUID } from 'node:crypto';
 import type { ServerResponse } from 'node:http';
+import { checkAdventure } from '../shared/adventure.ts';
 import { sceneOf, weaponOf } from '../shared/rules.ts';
 import type { PhoneRoll } from '../shared/types.ts';
-import { type LeadView, MAX_SAY, type Pace, type PlayerView } from '../shared/views.ts';
+import { type LeadView, MAX_SAY, type Pace, type PlayerView, type RoomView } from '../shared/views.ts';
 import type { Config } from './app.ts';
 import { Auth, same } from './auth.ts';
 import { Broker } from './broker.ts';
@@ -23,18 +24,36 @@ const MAX_STREAMS = 10; // of one signed-in device
 
 export type Game = ReturnType<typeof createGame>;
 
+/** What the games of the operator share: helpers, the MCP endpoint with its event, and the paid APIs with their limit. */
+export interface House {
+  db?: Db; // of the first game; missing = this is the first one
+  auth?: Auth;
+  /** The MCP endpoint of the game where the helpers are. */
+  mcp(): Mcp;
+  /** Null: the helpers are in this game. Otherwise the title of the one where they are. */
+  helpElsewhere(): string | null;
+}
+
 /** `id` is empty for the first game, the one that every installation has. */
-export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = false) {
-  const table = new Table(db);
+export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = false, house?: House) {
+  const table = new Table(db, id);
   const auth = new Auth(db, cfg.setupCode, id);
   const broker = new Broker(table, db);
-  const events = new Events(db, cfg.eventHelper, cfg.send);
-  broker.pushWays.push(events);
+  const homeDb = house?.db ?? db;
+  const homeAuth = house?.auth ?? auth;
+  const elsewhere = () => house?.helpElsewhere() ?? null;
+  const events = new Events(homeDb, cfg.eventHelper, cfg.send);
+  // the answer comes over the MCP endpoint, which leads to one game only
+  broker.pushWays.push({
+    name: events.name,
+    ready: () => elsewhere() === null && events.ready(),
+    push: (r) => events.push(r),
+  });
   let paid: Paid | null = null;
   try {
     if (cfg.paid)
       paid = new Paid(
-        db,
+        homeDb, // one choice and one limit for all of them
         cfg.paid,
         (name, id, raw) => broker.answer(name, id, raw),
         () => table.touch(),
@@ -46,17 +65,22 @@ export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = 
   const practice = new Practice(table, db, (hero) => playerViewOf(hero));
   broker.freeOnly = () => practice.active; // a rehearsal never costs money
   const mcp = new Mcp(table, broker, events, cfg.version, () =>
-    auth.isSetUp || auth.owner ? { url: cfg.publicUrl, code: auth.startPairing('program') } : null,
+    homeAuth.isSetUp || homeAuth.owner ? { url: cfg.publicUrl, code: homeAuth.startPairing('program', true) } : null,
   );
   const pace = new Map<string, { from: number; count: number }>();
   const streams = new Map<ServerResponse, { role: 'lead' | 'player'; hash: string; send: () => void; end: () => void }>();
 
   const need = (ctx: Ctx, role: TokenRow['role']): TokenRow => {
     const token = role === 'helper' ? ctx.req.headers.authorization?.replace(/^Bearer /, '') : cookies(ctx.req)['rwi_' + role];
-    const row = auth.who(token);
+    const row = auth.who(token) ?? (role === 'helper' ? homeAuth.who(token) : null);
     if (row?.role !== role) throw new Refused(401, role === 'lead' ? 'Bitte mit dem Leitungscode anmelden.' : 'Bitte neu anmelden.');
     return row;
   };
+  /** The helpers went to another game while this question was on its way: it asks again at once. */
+  const missed = (ctx: Ctx) =>
+    elsewhere() !== null &&
+    ctx.req.headers['x-rwi-helper'] !== undefined &&
+    homeAuth.roams(ctx.req.headers.authorization?.replace(/^Bearer /, ''));
   /** No phone needs more than a few steps per second. */
   const slowDown = (hash: string) => {
     const now = Date.now();
@@ -68,12 +92,22 @@ export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = 
   };
 
   // --- what each side may see ---
-  const leadView = (): LeadView => ({
+  /** Only the first game has a code. Whoever came in with it must not lock out the account that the game belongs to. */
+  const newCode = (row: TokenRow): LeadView['newCode'] =>
+    id ? 'no' : auth.owner ? (row.name === auth.owner ? 'yes' : 'no') : row.name ? 'no' : 'old';
+  /** Somebody who only knows the code of the first game hears nothing about the others. */
+  const elsewhereFor = (row: TokenRow) => (row.name ? elsewhere() : elsewhere() && '');
+  /** The account of the installation, once there is one: not everybody who knows the code spends its money. */
+  const isHome = (row: TokenRow) => !!row.name && (!!house?.auth || row.name === auth.owner);
+  const mayPay = (row: TokenRow) => !accounts || !homeAuth.owner || isHome(row);
+  const leadView = (row: TokenRow): LeadView => ({
     rev: table.rev,
     adventureRev: table.adventureRev,
     state: table.state,
     steps: table.lastSteps(),
     helpers: broker.helpers(),
+    helpElsewhere: elsewhereFor(row),
+    newCode: newCode(row),
     times: db.times(),
     players: [
       ...new Set(
@@ -86,7 +120,7 @@ export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = 
     ],
     join: { code: auth.joinCode, url: cfg.publicUrl },
     ears: ears.state,
-    paid: paid?.state ?? null,
+    paid: mayPay(row) ? (paid?.state ?? null) : null,
     version: cfg.version,
     game: id,
     accounts,
@@ -104,6 +138,7 @@ export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = 
     const asked = hero && a && !a.foeTurn && !a.sure && a.die == null && a.who === hero.name && sceneOf(adv, s);
     return {
       rev: table.rev,
+      evening: table.evening,
       art: adv.playerArt ?? 'village',
       heroes: adv.heroes.map((h) => ({ name: h.name, sub: h.sub, portrait: h.portrait, taken: taken.includes(h.name) })),
       me: hero
@@ -161,22 +196,35 @@ export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = 
     for (const s of [...streams.values()]) s.send();
   });
 
+  /** The body, from somebody who is still signed in when it has arrived. */
+  const fresh = async (c: Ctx, max?: number) => {
+    const b = await readJson(c.req, max);
+    const path = c.url.pathname;
+    need(c, path.startsWith('/api/helper/') ? 'helper' : path.startsWith('/api/play/') ? 'player' : 'lead');
+    return b;
+  };
   // --- routes ---
   const routes: Record<string, Handler> = {
-    'GET /api/lead/live': (c) => stream(c, 'lead', need(c, 'lead').hash, leadView),
+    'GET /api/lead/live': (c) => {
+      const row = need(c, 'lead');
+      stream(c, 'lead', row.hash, () => leadView(row));
+    },
     'GET /api/lead/adventure': (c) => {
       need(c, 'lead');
       json(c.res, 200, { rev: table.adventureRev, adventure: table.adventure });
     },
     'POST /api/lead/adventure': async (c) => {
       need(c, 'lead');
-      const error = table.load(await readJson(c.req, 1024 * 1024));
+      const raw = await fresh(c, 1024 * 1024);
+      // the page has said that the rehearsal ends; a file that cannot be loaded does not end it
+      const ends = c.url.searchParams.get('uebung') === 'ende' && practice.active && !('error' in checkAdventure(raw));
+      const error = (ends && practice.end()) || table.load(raw);
       if (error) throw new Refused(400, error);
       json(c.res, 200, { rev: table.adventureRev });
     },
     'POST /api/lead/op': async (c) => {
       need(c, 'lead');
-      const b = await readJson(c.req);
+      const b = await fresh(c);
       const op = readOp(b.op);
       if (!op || typeof b.key !== 'string' || !/^[\w-]{6,64}$/.test(b.key)) throw new Refused(400, 'Unbekannter Schritt');
       if (b.for !== undefined && b.for !== table.adventureRev) throw new Refused(400, 'Inzwischen ist ein anderes Abenteuer geladen.');
@@ -186,13 +234,14 @@ export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = 
     },
     // a rehearsal with models as players
     'GET /api/room/live': (c) => {
-      const { hash } = need(c, 'lead');
-      stream(c, 'lead', hash, () => ({ ...practice.view(ears.state, cfg.version), game: id }), practice.watch());
+      const row = need(c, 'lead');
+      const view = (): RoomView => ({ ...practice.view(ears.state, cfg.version), game: id, helpElsewhere: elsewhereFor(row) });
+      stream(c, 'lead', row.hash, view, practice.watch());
     },
     'GET /api/room/status': (c) => json(c.res, 200, { in: auth.who(cookies(c.req).rwi_lead)?.role === 'lead' }),
     'POST /api/room/start': async (c) => {
       need(c, 'lead');
-      const b = await readJson(c.req);
+      const b = await fresh(c);
       if (typeof b.own !== 'boolean' || !PACES.includes(b.pace as Pace)) throw new Refused(400, 'Unbekannter Schritt');
       const phones = [...streams.values()].filter((x) => x.role === 'player').map((x) => auth.nameOf(x.hash));
       const error = practice.start(b.own, b.pace as Pace, phones);
@@ -201,21 +250,21 @@ export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = 
     },
     'POST /api/room/end': async (c) => {
       need(c, 'lead');
-      await readJson(c.req);
+      await fresh(c);
       const error = practice.end();
       if (error) throw new Refused(409, error);
       json(c.res, 200, {});
     },
     'POST /api/room/set': async (c) => {
       need(c, 'lead');
-      const b = await readJson(c.req);
+      const b = await fresh(c);
       if (PACES.includes(b.pace as Pace)) practice.setPace(b.pace as Pace);
       if (typeof b.paused === 'boolean') practice.pause(b.paused);
       json(c.res, 200, {});
     },
     'POST /api/room/say': async (c) => {
       need(c, 'lead');
-      const { text } = await readJson(c.req);
+      const { text } = await fresh(c);
       if (typeof text !== 'string' || !text.trim() || text.length > MAX_SAY) throw new Refused(400, 'Der Text ist leer oder zu lang.');
       if (!practice.active) throw new Refused(409, 'Gerade läuft keine Übung.');
       practice.say(text.trim());
@@ -223,25 +272,26 @@ export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = 
     },
     'POST /api/lead/join-code': async (c) => {
       need(c, 'lead');
-      await readJson(c.req);
+      await fresh(c);
       auth.newJoinCode();
       table.touch();
       json(c.res, 200, {});
     },
     'POST /api/lead/paid': async (c) => {
-      need(c, 'lead');
-      const { name } = await readJson(c.req);
+      const row = need(c, 'lead');
+      const { name } = await fresh(c);
+      if (!mayPay(row)) throw new Refused(403, 'Das entscheidet nur das Konto, dem die App gehört.');
       if (!paid || (name !== null && typeof name !== 'string') || !paid.choose(name)) throw new Refused(400, 'Unbekannter Schritt');
       json(c.res, 200, {});
     },
     'POST /api/lead/pairing': async (c) => {
-      need(c, 'lead');
-      await readJson(c.req);
-      json(c.res, 200, { code: auth.startPairing() });
+      const row = need(c, 'lead');
+      await fresh(c);
+      json(c.res, 200, { code: homeAuth.startPairing('page', isHome(row), id) });
     },
     'POST /api/lead/hear-soon': async (c) => {
       need(c, 'lead');
-      await readJson(c.req);
+      await fresh(c);
       ears.warm().catch(() => {});
       json(c.res, 202, {});
     },
@@ -267,7 +317,7 @@ export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = 
     'GET /api/play/status': (c) => json(c.res, 200, { in: auth.who(cookies(c.req).rwi_player)?.role === 'player' }),
     'POST /api/play/hero': async (c) => {
       const row = need(c, 'player');
-      const b = await readJson(c.req);
+      const b = await fresh(c);
       slowDown(row.hash);
       const name = b.name === null ? '' : String(b.name);
       if (name && !table.adventure.heroes.some((h) => h.name === name)) throw new Refused(400, 'Diese Figur gibt es nicht.');
@@ -278,10 +328,14 @@ export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = 
     },
     'POST /api/play/do': async (c) => {
       const row = need(c, 'player');
+      const { evening } = table;
       const hero = table.adventure.heroes.find((h) => h.name === row.name);
       if (!hero || practice.heroes.includes(hero.name)) throw new Refused(409, 'Wähl zuerst eine Figur.');
       slowDown(row.hash);
-      const b = await readJson(c.req);
+      const b = await fresh(c);
+      // the phone says for which evening it was: a roll from the rehearsal can come when the real one is back
+      if (evening !== table.evening || (b.evening !== undefined && b.evening !== evening))
+        throw new Refused(409, 'Inzwischen hat ein anderer Abend begonnen.');
       if (typeof b.key !== 'string' || !/^[\w-]{6,64}$/.test(b.key)) throw new Refused(400, 'Unbekannter Schritt');
       const key = row.hash.slice(0, 12) + '.' + b.key;
       const num = (v: unknown, min: number, max: number) =>
@@ -320,7 +374,8 @@ export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = 
     },
     'POST /api/helper/next': async (c) => {
       need(c, 'helper');
-      const b = await readJson(c.req);
+      const b = await fresh(c);
+      if (missed(c)) return json(c.res, 200, { request: null });
       const gone = new AbortController();
       c.res.on('close', () => gone.abort());
       const r = await broker.next(String(b.name ?? 'Helfer').slice(0, 30), 25_000, gone.signal);
@@ -328,13 +383,14 @@ export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = 
     },
     'POST /api/helper/answer': async (c) => {
       need(c, 'helper');
-      const b = await readJson(c.req, 128 * 1024);
+      const b = await fresh(c, 128 * 1024);
       json(c.res, 200, broker.answer(String(b.name ?? 'Helfer').slice(0, 30), b.anfrage, b));
     },
 
     'POST /api/helper/play/next': async (c) => {
       const row = need(c, 'helper');
-      const { can } = await readJson(c.req);
+      const { can } = await fresh(c);
+      if (missed(c)) return json(c.res, 200, { job: null });
       const list = (['claude', 'codex'] as const).filter((p) => Array.isArray(can) && can.includes(p));
       const gone = new AbortController();
       c.res.on('close', () => gone.abort());
@@ -342,7 +398,7 @@ export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = 
     },
     'POST /api/helper/play/answer': async (c) => {
       need(c, 'helper');
-      const b = await readJson(c.req);
+      const b = await fresh(c);
       json(c.res, 200, { taken: practice.answer(b.id, b) });
     },
 
@@ -362,7 +418,7 @@ export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = 
       const client = String(c.req.headers[cfg.clientHeader] ?? '').slice(0, 40);
       const name = client === 'chatgpt' ? cfg.eventHelper : client || 'KI';
       const list = Array.isArray(raw) ? raw.slice(0, 20) : [raw];
-      const answers = (await Promise.all(list.map((m) => mcp.message(name, m, gone.signal)))).filter((x) => x);
+      const answers = (await Promise.all(list.map((m) => (house?.mcp() ?? mcp).message(name, m, gone.signal)))).filter((x) => x);
       if (!answers.length) return void c.res.writeHead(202, HEADERS).end();
       json(c.res, 200, Array.isArray(raw) ? answers : answers[0]);
     },
@@ -376,6 +432,21 @@ export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = 
     broker,
     practice,
     routes,
+    mcp,
+    newCode,
+    /** A page of the game master is open. */
+    led: () => [...streams.values()].some((s) => s.role === 'lead'),
+    /** The helpers go to another game. */
+    wake() {
+      broker.wake();
+      practice.wake();
+      table.touch();
+    },
+    release() {
+      broker.release();
+      practice.release();
+      table.touch();
+    },
     close() {
       broker.stop();
       practice.stop();

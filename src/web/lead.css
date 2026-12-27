@@ -1816,7 +1816,18 @@ body {
   padding-bottom: 10px;
 }
 .tisch .hin {
+  position: sticky;
+  z-index: 1;
+  top: -18px; /* the padding of the panel */
+  padding-top: 14px;
+  background: var(--bg);
   color: var(--gold);
+}
+.tisch form {
+  padding-top: 14px;
+}
+.tisch form .wer {
+  padding-top: 12px;
 }
 .bei {
   display: flex;

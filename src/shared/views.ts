@@ -7,6 +7,8 @@ export interface LeadView {
   state: State;
   steps: string[]; // keys of the last steps that are in this state
   helpers: string[];
+  helpElsewhere: string | null; // title of the game where the helpers of the installation are, if not in this one; '' = this page may not know it
+  newCode: 'yes' | 'old' | 'no'; // may this page set the code of the game master; `old`: together with the old one
   times: { helper: string; count: number; ms: number }[];
   players: string[];
   join: { code: string; url: string };
@@ -36,6 +38,7 @@ export interface Entry {
 /** What a player gets: the own sheet and nothing about scenes, foes or notes. */
 export interface PlayerView {
   rev: number;
+  evening: string; // goes along with every step
   art: Art;
   heroes: { name: string; sub: string; portrait: string; taken: boolean }[];
   me: {
@@ -87,5 +90,6 @@ export interface RoomView {
   used: { claude: number; codex: number; claudeMax: number; codexMax: number };
   ears: LeadView['ears'];
   game: string; // which of the games on this server
+  helpElsewhere: LeadView['helpElsewhere'];
   version: string;
 }

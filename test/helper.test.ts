@@ -17,7 +17,10 @@ if (process.argv[2] === 'auth') {
 } else {
   const inside = Object.keys(process.env).filter((k) => k.startsWith('CLAUDE') || k.startsWith('CODEX'));
   if (inside.length) { console.error('inside another session: ' + inside); process.exit(1); }
-  process.stdin.on('data', () => console.log(JSON.stringify({ type: 'result', result: '{"ausgaenge":{},"sagt":"Moin."}' })));
+  process.stdin.on('data', (d) => {
+    require('node:fs').appendFileSync(require('node:path').join(require('node:os').homedir(), 'asked.log'), process.pid + ' ' + d);
+    console.log(JSON.stringify({ type: 'result', result: '{"ausgaenge":{},"sagt":"Moin."}' }));
+  });
 }
 `;
 
@@ -203,4 +206,57 @@ test('the same helper plays the heroes of a rehearsal', async (t) => {
   }
   assert.match(text, /"can":\["claude"\]/, 'Codex is not on this computer');
   await post('/api/room/end', {}, { cookie });
+});
+
+test('a conversation never goes on in another evening', async (t) => {
+  const { cfg, url, home, sh, post, connect } = await start(t);
+  const { cookie } = await post('/api/lead/setup', { setup: 'setup code', code: 'geheim' });
+  cfg.publicUrl = url;
+  assert.equal((await sh((await connect()).befehl!)).code, 0);
+  /** Per question: which conversation got it, and what it was about. */
+  const asked = () =>
+    readFileSync(join(home, 'asked.log'), 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => {
+        const { was, abend } = JSON.parse(JSON.parse(line.slice(line.indexOf(' '))).message.content[0].text);
+        return { talk: line.split(' ')[0]!, was: was as string, abend: abend as string | undefined };
+      })
+      .filter((x) => x.abend);
+  let n = 0;
+  const op = (body: object) => post('/api/lead/op', { key: 'key-abc-' + ++n, op: body }, { cookie });
+  const plan = async (was: string) => {
+    await op({ type: 'act', id: 'act-' + n, at: n, who: 'Tilda', text: was });
+    const until = Date.now() + 15_000;
+    while (!asked().some((x) => x.was === was) && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 400)); // the answer is on its way back
+  };
+  for (const was of ['Eins', 'Zwei', 'Drei']) await plan(was);
+  await op({ type: 'reset' });
+  for (const was of ['Vier', 'Fünf', 'Sechs']) await plan(was);
+  await post('/api/room/start', { own: true, pace: 'calm' }, { cookie });
+  for (const was of ['Sieben', 'Acht']) await plan(was);
+  await post('/api/room/end', {}, { cookie });
+  for (const was of ['Neun', 'Zehn']) await plan(was);
+
+  const all = asked();
+  assert.equal(all.length, 10, JSON.stringify(all));
+  assert.equal(new Set(all.map((x) => x.abend)).size, 4);
+  for (const talk of new Set(all.map((x) => x.talk)))
+    assert.equal(new Set(all.filter((x) => x.talk === talk).map((x) => x.abend)).size, 1, 'one conversation, one evening');
+  assert.ok(new Set(all.map((x) => x.talk)).size < 10, 'within one evening it stays warm');
+});
+
+test('connecting again replaces a helper of another version', async (t) => {
+  const { cfg, url, home, sh, post, connect } = await start(t);
+  await post('/api/lead/setup', { setup: 'setup code', code: 'geheim' });
+  cfg.publicUrl = url;
+  assert.equal((await sh((await connect()).befehl!)).code, 0);
+  const file = join(home, '.config/roll-with-it/helfer.pid');
+  const [pid, what, folder] = readFileSync(file, 'utf8').split('\n');
+  writeFileSync(file, [pid, what, folder].join('\n')); // as the ones before 0.6.0 wrote it
+  const again = await sh((await connect()).befehl!);
+  assert.equal(again.code, 0, again.text);
+  assert.match(again.text, /wird ersetzt/);
+  assert.notEqual(readFileSync(file, 'utf8').split('\n')[0], pid);
 });

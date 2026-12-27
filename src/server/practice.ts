@@ -167,6 +167,16 @@ export class Practice {
     for (const w of this.waiting.splice(0)) w.give(null);
   }
 
+  /** Somebody may have been signed out: whoever waits asks again at once, and has to show that it may. */
+  wake() {
+    for (const w of this.waiting.splice(0)) w.give(null);
+  }
+  /** The computers go to another game. */
+  release() {
+    this.wake();
+    this.computers.clear();
+  }
+
   get active() {
     return this.s.active;
   }
@@ -716,7 +726,7 @@ export class Practice {
   }
 
   // --- what the page shows ---
-  view(ears: LeadView['ears'], version: string): Omit<RoomView, 'game'> {
+  view(ears: LeadView['ears'], version: string): Omit<RoomView, 'game' | 'helpElsewhere'> {
     const { adventure: adv, state: s } = this.table;
     const now = this.now();
     const f = this.floor;

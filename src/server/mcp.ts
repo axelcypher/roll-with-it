@@ -12,6 +12,7 @@ const WAIT_MS = 50_000;
 const s = (description: string, more: object = {}) => ({ type: 'string', description, ...more });
 const object = (properties: object, required: string[] = []) => ({ type: 'object', additionalProperties: false, properties, required });
 
+const EVENING = 'Kennung abend aus lies_tisch oder der Anfrage, damit nichts in einem anderen Spiel landet';
 const TOOLS = [
   {
     name: 'lies_tisch',
@@ -43,7 +44,7 @@ const TOOLS = [
   {
     name: 'notiere',
     description: 'Schreibt einen kurzen Eintrag auf den Merkzettel der Spielleitung.',
-    inputSchema: object({ text: s('Der Eintrag', { maxLength: 300 }) }, ['text']),
+    inputSchema: object({ text: s('Der Eintrag', { maxLength: 300 }), abend: s(EVENING) }, ['text', 'abend']),
   },
   {
     name: 'lies_abenteuer',
@@ -58,9 +59,10 @@ const TOOLS = [
     inputSchema: object(
       {
         abenteuer: { type: 'object', description: 'Das ganze Abenteuer, Aufbau wie bei lies_abenteuer' },
+        abend: s(EVENING),
         bestaetigt: { type: 'boolean', description: 'true, wenn die Spielleitung das wirklich will' },
       },
-      ['abenteuer', 'bestaetigt'],
+      ['abenteuer', 'bestaetigt', 'abend'],
     ),
     annotations: { destructiveHint: true },
   },
@@ -77,6 +79,8 @@ const EVENT_DEFINITION = {
     required: ['anfrage', 'art', 'frist_s', 'frist_bis', 'szene', 'gruppe', 'geheim', 'zuletzt'],
     properties: {
       anfrage: s('Kennung für antworte'),
+      spiel: s('Titel des Abenteuers'),
+      abend: s('Wechselt mit jedem Spiel und jedem neuen Anfang. Bei einer anderen Kennung gilt nichts mehr von früher'),
       art: s('aktion oder einfall', { enum: ['aktion', 'einfall'] }),
       frist_s: { type: 'integer', description: 'Sekunden, in denen die Antwort noch gut kommt' },
       frist_bis: s('Dasselbe als Zeitpunkt in UTC'),
@@ -122,6 +126,7 @@ export class Mcp {
   private events: Events;
   private version: string;
   private pairing: () => { url: string; code: string } | null;
+  private loaded: { before: string; after: string } | null = null; // the evenings around the last loaded adventure
   constructor(table: Table, broker: Broker, events: Events, version: string, pairing: Mcp['pairing']) {
     this.table = table;
     this.broker = broker;
@@ -134,6 +139,8 @@ export class Mcp {
     const { adventure: adv, state: t } = this.table;
     const scene = sceneOf(adv, t);
     return {
+      spiel: adv.title,
+      abend: this.table.evening,
       szene: {
         nummer: t.scene + 1,
         von: adv.scenes.length,
@@ -148,6 +155,17 @@ export class Mcp {
       zuletzt: t.used.slice(-10).map((u) => u.text),
       offene_anfrage: this.broker.current()?.data ?? null,
     };
+  }
+
+  /** Meant for another game, or for the evening before. Without the mark nobody can tell. */
+  private astray(evening: unknown) {
+    if (evening === this.table.evening) return null;
+    return typeof evening === 'string'
+      ? { status: 'anderer_abend', grund: 'Inzwischen ist ein anderes Spiel oder ein neuer Abend offen. Lies zuerst mit lies_tisch nach.' }
+      : {
+          status: 'abend_fehlt',
+          grund: 'Gib abend mit, die Kennung steht in lies_tisch und in jeder Anfrage. So landet nichts im falschen Spiel.',
+        };
   }
 
   private async call(client: string, name: string, a: Record<string, unknown>, signal: AbortSignal): Promise<object> {
@@ -181,20 +199,28 @@ export class Mcp {
       case 'notiere': {
         const text = String(a.text ?? '').trim();
         if (!text) throw new RpcError(-32602, 'text fehlt');
+        const astray = this.astray(a.abend);
+        if (astray) return astray;
         if (this.table.locked) return { status: 'uebung', grund: 'Gerade läuft eine Übung, die Notiz ginge danach verloren.' };
         if (this.table.state.notes.some((n) => n.text === text)) return { status: 'notiert' }; // sent twice
         this.table.apply({ type: 'note', id: 'n' + Date.now().toString(36), text });
         return { status: 'notiert' };
       }
       case 'lies_abenteuer':
-        return { abenteuer: this.table.adventure };
+        return { spiel: this.table.adventure.title, abend: this.table.evening, abenteuer: this.table.adventure };
       case 'lade_abenteuer': {
         if (a.bestaetigt !== true) throw new RpcError(-32602, 'bestaetigt muss true sein');
         // the same call again must not throw away an evening that has begun
-        if (JSON.stringify(a.abenteuer) === JSON.stringify(this.table.adventure))
-          return { status: 'geladen', titel: this.table.adventure.title };
+        const again = this.loaded?.after === this.table.evening && a.abend === this.loaded.before;
+        if ((again || a.abend === this.table.evening) && JSON.stringify(a.abenteuer) === JSON.stringify(this.table.adventure))
+          return { status: 'geladen', titel: this.table.adventure.title, abend: this.table.evening };
+        const astray = this.astray(a.abend);
+        if (astray) return astray;
+        const before = this.table.evening;
         const error = this.table.load(a.abenteuer);
-        return error ? { status: 'ungueltig', grund: error } : { status: 'geladen', titel: this.table.adventure.title };
+        if (error) return { status: 'ungueltig', grund: error };
+        this.loaded = { before, after: this.table.evening };
+        return { status: 'geladen', titel: this.table.adventure.title, abend: this.table.evening };
       }
     }
     throw new RpcError(-32602, `unknown tool ${name.slice(0, 60)}`);

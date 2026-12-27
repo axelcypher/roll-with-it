@@ -168,6 +168,16 @@ export class Broker {
     for (const w of this.waiting.splice(0)) w.give(null);
   }
 
+  /** Somebody may have been signed out: whoever waits asks again at once, and has to show that it may. */
+  wake() {
+    for (const w of this.waiting.splice(0)) w.give(null);
+  }
+  /** The helpers go to another game: whoever waits here asks again at once and ends up there. */
+  release() {
+    this.wake();
+    this.seen.clear();
+  }
+
   private get requests() {
     return [this.open, this.ideaOpen].filter((r): r is Request => !!r && !r.closed && !r.answered);
   }
@@ -223,6 +233,8 @@ export class Broker {
     const foes = scene.foes.map((f, i) => ({ id: `g${i}`, name: f.name, tp: s.foes[s.scene]?.[i] ?? f.hp, tp_voll: f.hp }));
     const data: Record<string, unknown> = {
       anfrage: id,
+      spiel: adv.title,
+      abend: this.table.evening,
       art: kind,
       frist_s: GIVE_UP_MS / 1000,
       frist_bis: new Date(now + GIVE_UP_MS).toISOString(),

@@ -70,7 +70,7 @@ export class Db {
 
   backupAdventure(json: string) {
     this.db.prepare('INSERT INTO adventure_backup (at, json) VALUES (?, ?)').run(Date.now(), json);
-    this.db.exec('DELETE FROM adventure_backup WHERE id NOT IN (SELECT id FROM adventure_backup ORDER BY id DESC LIMIT 20)');
+    this.db.exec('DELETE FROM adventure_backup WHERE id NOT IN (SELECT id FROM adventure_backup ORDER BY id DESC LIMIT 40)');
   }
 
   addToken(hash: string, role: TokenRow['role'], name = '') {
@@ -90,6 +90,14 @@ export class Db {
   }
   dropRole(role: TokenRow['role'], except = '') {
     this.db.prepare('DELETE FROM token WHERE role = ? AND hash <> ?').run(role, except);
+  }
+  /** Signs out every game master who came in with the code. */
+  dropCodeLeads(except: string) {
+    this.db.prepare("DELETE FROM token WHERE role = 'lead' AND name = '' AND hash <> ?").run(except);
+  }
+  dropHelpers(except: string[]) {
+    const marks = except.map(() => '?').join();
+    this.db.prepare(`DELETE FROM token WHERE role = 'helper' AND hash NOT IN (${marks})`).run(...except);
   }
   /** Signs out every game master who came in with an account. */
   dropAccounts() {

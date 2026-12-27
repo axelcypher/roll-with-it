@@ -19,7 +19,13 @@ function room(t: TestContext, chance = 0.5) {
   const asks = new Map<string, NonNullable<PlayerView['me']>['ask']>();
   const sees = (name: string): PlayerView => {
     const hero = table.adventure.heroes.find((h) => h.name === name)!;
-    return { rev: 0, art: 'village', heroes: [], me: { hero, hp: table.state.hp[name]!, uses: {}, ask: asks.get(name) ?? null } };
+    return {
+      rev: 0,
+      evening: '',
+      art: 'village',
+      heroes: [],
+      me: { hero, hp: table.state.hp[name]!, uses: {}, ask: asks.get(name) ?? null },
+    };
   };
   const make = () =>
     new Practice(
@@ -261,6 +267,20 @@ test('only the game master gets in, and only a paired computer plays', async (t)
   assert.equal(job.hero, 'Tilda');
   assert.deepEqual((await post('/api/helper/play/answer', { id: job.id, text: says('Hallo!') }, { authorization })).body, { taken: true });
   assert.equal((await post('/api/room/end', {}, { cookie })).status, 200);
+
+  // the page offers to end the rehearsal and load in one go; a broken file does not end it
+  await post('/api/room/start', { own: true, pace: 'normal' }, { cookie });
+  const file = { ...structuredClone(app.table.adventure), title: 'Neu' };
+  assert.equal((await post('/api/lead/adventure?uebung=ende', { title: 'Kaputt' }, { cookie })).status, 400);
+  assert.ok(app.practice.active);
+  assert.equal((await post('/api/lead/adventure?uebung=ende', file, { cookie })).status, 200);
+  assert.deepEqual([app.practice.active, app.table.adventure.title], [false, 'Neu']);
+
+  // a roll from the rehearsal that arrives when the real evening is back
+  await post('/api/play/hero', { name: 'Tilda' }, { cookie: player });
+  const hit = (evening: string) => post('/api/play/do', { key: 'step-' + evening, type: 'hp', by: -1, evening }, { cookie: player });
+  assert.equal((await hit('rehearsal123')).status, 409);
+  assert.equal((await hit(app.table.evening)).status, 200);
   await live.body!.cancel();
 });
 

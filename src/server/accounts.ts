@@ -39,6 +39,22 @@ export class Accounts {
     if (row) this.list.dropToken(row.hash);
   }
 
+  /** The account that OIDC_OPERATOR names; known since it signed in, and only as long as the setting is the same. */
+  operator(rule: string): string | null {
+    const [by, id] = JSON.parse(this.list.get('operator') ?? '[]');
+    return rule && by === rule ? id : null;
+  }
+  setOperator(rule: string, account: string) {
+    this.list.set('operator', JSON.stringify([rule, account]));
+  }
+  /** In which of the operator's games the helpers of the installation are. */
+  get helping() {
+    return this.list.get('helping') ?? '';
+  }
+  set helping(id: string) {
+    this.list.set('helping', id);
+  }
+
   games(account?: string): Row[] {
     return account === undefined ? this.rows : this.rows.filter((r) => r.owner === account);
   }

@@ -447,6 +447,28 @@
     display: none;
   }
 }
+/* a phone held sideways */
+@media (max-height: 480px) and (max-width: 960px) {
+  .raum .runde {
+    display: none;
+  }
+  .raum .tafel {
+    padding-top: 0;
+    padding-bottom: 10px;
+  }
+  .raum .vorlage {
+    display: flex;
+    align-items: center;
+    padding-block: 6px;
+  }
+  .raum .vorlage p {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
 @media (hover: hover) {
   .raum .sp:not(:hover) .nimm:not(:focus-visible, .letzte) {
     position: absolute;
