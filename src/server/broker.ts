@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { heroOf, isSoft, sceneOf } from '../shared/rules.ts';
 import type { Action, Effect, Idea, Outcome, Outcomes, Result, Scene, ServerOp } from '../shared/types.ts';
 import type { Db } from './db.ts';
+import type { Memory } from './history.ts';
 import type { Table } from './table.ts';
 
 export const PASS_ON_MS = 20_000; // then the next helper gets the request as well
@@ -14,6 +15,7 @@ export const HELPER_SEEN_MS = 45_000;
 const LAST_MS = 35_000; // however many stay silent, the paid way still has time to answer
 const SETTLE_MS = 1500; // a paid way waits until the plan is no longer being changed
 const FRESH_MS = 10 * 60_000;
+const MEMORY = 12_000; // characters of what happened so far
 
 const WORD: Record<Result, 'klappt' | 'haken' | 'scheitert'> = { k: 'klappt', h: 'haken', s: 'scheitert' };
 const RESULTS: Result[] = ['k', 'h', 's'];
@@ -142,6 +144,8 @@ export class Broker {
   pushWays: PushWay[] = [];
   /** After a start the helpers on a computer need a moment to come back, until then nothing that costs money is asked. */
   freeOnlyUntil = Date.now() + PASS_ON_MS;
+  /** What was said in a rehearsal; null outside of one. */
+  talk: () => string[] | null = () => null;
   /** While this says yes, nothing that costs money is asked at all. */
   freeOnly = () => false;
 
@@ -223,6 +227,19 @@ export class Broker {
     }
   }
 
+  /** After a restart, once it is known whether this is a rehearsal. */
+  refresh() {
+    if (this.open) this.open.data.verlauf = this.memory(MEMORY) ?? undefined;
+  }
+  /** What happened so far on this evening or in this rehearsal. */
+  memory(max: number): Memory | null {
+    const memory = this.table.memory(max);
+    const talk = this.talk();
+    if (!talk?.length) return memory;
+    const hinweis = 'Was in dieser Übung bisher war. "gespraech" ist, was am Tisch gesagt wurde, Früheres zusammengefasst.';
+    return { ereignisse: [], ...memory, hinweis: memory ? `${memory.hinweis} ${hinweis}` : hinweis, gespraech: talk };
+  }
+
   private build(kind: Request['kind'], about: string, a: Action | null): Request {
     const id = 'a-' + randomUUID().slice(0, 13);
     const { adventure: adv, state: s } = this.table;
@@ -230,6 +247,7 @@ export class Broker {
     const options = a ? effectOptions(scene, a) : { k: [], h: [], s: [] };
     const hero = a ? heroOf(adv, a.who) : null;
     const now = Date.now();
+    const memory = this.memory(MEMORY);
     const foes = scene.foes.map((f, i) => ({ id: `g${i}`, name: f.name, tp: s.foes[s.scene]?.[i] ?? f.hp, tp_voll: f.hp }));
     const data: Record<string, unknown> = {
       anfrage: id,
@@ -260,6 +278,7 @@ export class Broker {
       gruppe: adv.heroes.filter((h) => !s.away.includes(h.name)).map((h) => ({ name: h.name, art: h.sub, tp: s.hp[h.name] })),
       geheim: { fakten: scene.facts.map(([x, y]) => `${x}: ${y}`), merkzettel: s.notes.slice(0, 12).map((n) => n.text) },
       zuletzt: s.used.slice(-5).map((u) => u.text),
+      ...(memory ? { verlauf: memory } : {}),
     };
     const basis = a ? basisOf(a) : '';
     return { id, about, basis, kind, at: now, asked: [], askedAt: now, closed: false, answered: false, options, data };

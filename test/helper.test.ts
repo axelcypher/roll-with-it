@@ -241,7 +241,9 @@ test('a conversation never goes on in another evening', async (t) => {
 
   const all = asked();
   assert.equal(all.length, 10, JSON.stringify(all));
-  assert.equal(new Set(all.map((x) => x.abend)).size, 4);
+  const evenings = all.map((x) => x.abend);
+  assert.equal(new Set(evenings).size, 3);
+  assert.equal(evenings[8], evenings[3], 'after the rehearsal the evening from before goes on');
   for (const talk of new Set(all.map((x) => x.talk)))
     assert.equal(new Set(all.filter((x) => x.talk === talk).map((x) => x.abend)).size, 1, 'one conversation, one evening');
   assert.ok(new Set(all.map((x) => x.talk)).size < 10, 'within one evening it stays warm');

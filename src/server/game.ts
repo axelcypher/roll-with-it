@@ -63,6 +63,8 @@ export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = 
   }
   if (paid?.state) broker.pushWays.push(paid);
   const practice = new Practice(table, db, (hero) => playerViewOf(hero));
+  broker.talk = () => practice.talk();
+  broker.refresh();
   broker.freeOnly = () => practice.active; // a rehearsal never costs money
   const mcp = new Mcp(table, broker, events, cfg.version, () =>
     homeAuth.isSetUp || homeAuth.owner ? { url: cfg.publicUrl, code: homeAuth.startPairing('program', true) } : null,

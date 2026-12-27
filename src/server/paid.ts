@@ -18,6 +18,7 @@ export interface VendorConfig {
 export interface PaidConfig {
   vendors: VendorConfig[]; // to choose from
   cap: number; // dollars per evening, for all of them together
+  memory?: boolean; // also send what happened before; every question costs more then
 }
 export interface PaidState {
   offers: { name: string; from: number; to: number }[]; // dollars for a long evening
@@ -164,13 +165,14 @@ interface Vendor {
 
 /** The guide and what usually comes with a question. */
 const USUAL_BYTES = Buffer.byteLength(GUIDE) + 6000;
-/** What a long evening costs: about 90 questions with 5000 tokens each, and `out` tokens per answer. */
-const longEvening = (v: Vendor, out: number) => (90 * (5000 * v.price[0] + out * v.price[1])) / 1e6;
+/** What a long evening costs: about 90 questions with 5000 tokens each, 3000 more with the history, and `out` tokens per answer. */
+const longEvening = (v: Vendor, out: number, memory: boolean) => (90 * ((memory ? 8000 : 5000) * v.price[0] + out * v.price[1])) / 1e6;
 
 export class Paid implements PushWay {
   readonly last = true;
   private vendors: Vendor[];
   private cap: number;
+  private memory: boolean;
   private busy = new Set<Request['kind']>();
   private db: Db;
   private answer: (name: string, id: string, raw: Record<string, unknown>) => Verdict;
@@ -193,6 +195,7 @@ export class Paid implements PushWay {
     });
     this.db = db;
     this.cap = cfg.cap;
+    this.memory = !!cfg.memory;
     this.answer = answer;
     this.changed = changed;
   }
@@ -227,15 +230,22 @@ export class Paid implements PushWay {
   private fits(v: Vendor, bytes: number) {
     return this.spent() + this.worst(v, bytes) <= this.cap;
   }
+  private textOf(r: Request) {
+    return JSON.stringify(this.memory ? r.data : { ...r.data, verlauf: undefined });
+  }
   private sizeOf(r: Request) {
-    return Buffer.byteLength(GUIDE + JSON.stringify(r.data));
+    return Buffer.byteLength(GUIDE + this.textOf(r));
   }
 
   get state(): PaidState | null {
     if (!this.vendors.length) return null;
     const v = this.chosen;
     return {
-      offers: this.vendors.map((x) => ({ name: x.name, from: Math.floor(longEvening(x, 900)), to: Math.ceil(longEvening(x, 1500)) })),
+      offers: this.vendors.map((x) => ({
+        name: x.name,
+        from: Math.floor(longEvening(x, 900, this.memory)),
+        to: Math.ceil(longEvening(x, 1500, this.memory)),
+      })),
       chosen: v?.name ?? null,
       spent: this.spent(),
       cap: this.cap,
@@ -272,7 +282,7 @@ export class Paid implements PushWay {
     const held = this.worst(v, this.sizeOf(r));
     this.book(evening, held);
     try {
-      const reply = await v.call(JSON.stringify(r.data), r.kind === 'einfall' ? IDEA_SCHEMA : ACTION_SCHEMA, signal);
+      const reply = await v.call(this.textOf(r), r.kind === 'einfall' ? IDEA_SCHEMA : ACTION_SCHEMA, signal);
       const cost = (reply.input * v.price[0] + reply.output * v.price[1]) / 1e6;
       if (Number.isFinite(cost)) this.book(evening, cost - held); // without numbers the highest price stays
       if (reply.text == null) throw new Error('stopped early');

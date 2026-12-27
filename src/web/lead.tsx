@@ -638,11 +638,13 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
     setAgain(false);
     top();
   };
+  const tellTwist = (x: (typeof scene.ideas)[number]) => store.do({ type: 'twist', read: [...x.lines, x.question] });
   const nextIdea = () => {
     const id = uid();
     setIdea({ i: idea ? idea.i + 1 : s.turn, id, own: false });
     setRead(-1);
     if (s.ai) store.do({ type: 'idea', id, at: Date.now() });
+    tellTwist(ideas[(idea ? idea.i + 1 : s.turn) % ideas.length]!);
     top();
   };
   const pickHero = (name: string) => {
@@ -898,6 +900,7 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
                     class="mini neu"
                     onClick={() => {
                       setIdea({ ...idea!, own: true });
+                      tellTwist(fromHelper.idea!);
                       setRead(-1);
                     }}
                   >

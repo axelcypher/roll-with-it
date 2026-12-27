@@ -35,6 +35,7 @@ open `/`. Browsers allow the microphone only over https (or on localhost), so pu
 | `PAID_ANTHROPIC_KEY`   | key of the Claude API, which can then be chosen as the last way out                                                                                                              |
 | `PAID_OPENAI_KEY`      | key of the OpenAI API, which can then be chosen as the last way out                                                                                                              |
 | `PAID_LIMIT`           | the most both may cost together per evening (noon to noon UTC) in dollars, default 5                                                                                             |
+| `PAID_MEMORY`          | `1`: a paid API also gets what happened before on this evening, which makes every question dearer                                                                                |
 | `PAID_ANTHROPIC_MODEL` | `claude-opus-5-6` (default) or `claude-sonnet-5-6`                                                                                                                               |
 | `PAID_OPENAI_MODEL`    | `gpt-6.3-astra` (default, no other one is accepted)                                                                                                                              |
 | `OIDC_ISSUER`          | issuer of an OpenID Connect provider, for example `https://auth.example.org/application/o/roll-with-it/`; switches on the sign-in with an account. Needs `PUBLIC_URL` with https |
@@ -102,11 +103,20 @@ at the latest, and never replaced by the other one. The highest possible price o
 corrected afterwards, so an evening never costs more than `PAID_LIMIT`. At the limit, with an empty credit or on any
 error the table simply goes on without it.
 
+## What the helpers remember
+
+Everything that happens is written down in the database of its game: plans, numbers, outcomes with every word that was
+read aloud, scenes, notes, and the talk of a rehearsal. A helper gets the whole evening with every question, the newest in
+full and older things shorter, in at most 12,000 characters, and in a rehearsal also what was said in the chat; the event carries only the end of it, `lies_tisch` shows all.
+A paid API gets it only with `PAID_MEMORY=1`. "Von vorn", another adventure, another game and a rehearsal each have a
+history of their own, and what is taken back with "Rückgängig" is no longer told.
+
 ## Practise with models as players
 
 `/uebung` is a chat room for a second screen. Models from the subscriptions on a connected computer (Claude Code and
 Codex, never an API key) play the heroes: they talk without being asked, interrupt each other, try absurd things and
-roll in the player app when it asks them. They get exactly what a phone shows and what was said in the chat. The game
+roll in the player app when it asks them. They get exactly what a phone shows and what was said in the chat, from the
+first message on: the newest 40 to 80 messages word for word, everything before as notes that Haiku takes in between. The game
 master types, speaks into the microphone or sends the text of the other page.
 
 The real evening is put aside at the start and comes back unchanged at the end. Three brakes protect the subscriptions:

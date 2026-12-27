@@ -60,6 +60,7 @@ const OPS: Record<Op['type'], Record<string, Test>> = {
   away: { who: text(40), away: bool },
   ai: { on: bool },
   idea: { id, at },
+  twist: { read: (v) => Array.isArray(v) && v.length > 0 && v.length <= 10 && v.every(text(1000)) },
   reset: {},
 };
 

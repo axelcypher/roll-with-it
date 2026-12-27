@@ -6,11 +6,13 @@ import { BlockList, isIPv6 } from 'node:net';
 import { same } from './auth.ts';
 import type { PushWay, Request } from './broker.ts';
 import type { Db, SubRow } from './db.ts';
+import { type Memory, latest } from './history.ts';
 
 export const EVENT = 'tisch.anfrage';
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
 const TIMEOUT = 10_000;
+const MEMORY = 4000; // characters; whoever gets events can also read the table
 
 export class DeliveryError extends Error {
   reason: string;
@@ -148,7 +150,9 @@ export class Events implements PushWay {
   }
 
   async push(r: Request) {
-    const payload = { eventId: r.id, name: EVENT, timestamp: new Date(r.at).toISOString(), data: r.data, cursor: null };
+    const verlauf = r.data.verlauf as Memory | undefined;
+    const data = verlauf ? { ...r.data, verlauf: latest(verlauf, MEMORY) } : r.data;
+    const payload = { eventId: r.id, name: EVENT, timestamp: new Date(r.at).toISOString(), data, cursor: null };
     const results = await Promise.allSettled(
       this.db.subs().map(async (sub) => {
         try {

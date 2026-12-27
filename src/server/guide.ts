@@ -12,7 +12,7 @@ Bei art "einfall" schreibst du eine kleine Wendung, die jetzt in dieser Szene pa
 
 Jede Anfrage trägt die Kennung "abend". Ist sie eine andere als bei der Anfrage davor, ist es ein anderes Spiel oder ein neuer Anfang: Dann gilt nichts mehr, was du von früher weißt.
 
-Stil: einfaches, gesprochenes Deutsch mit echten Umlauten, Gegenwart, trockener Humor, kurze Sätze. Die Figur beim Namen nennen, nie "du". Nenne keine Zahlen, keine Trefferpunkte und keinen Schaden im Vorlesetext, das rechnet die App. "geheim" darfst du beachten, aber nie vorlesen lassen. Antworte schnell, die Runde wartet.`;
+Stil: einfaches, gesprochenes Deutsch mit echten Umlauten, Gegenwart, trockener Humor, kurze Sätze. Die Figur beim Namen nennen, nie "du". Nenne keine Zahlen, keine Trefferpunkte und keinen Schaden im Vorlesetext, das rechnet die App. "verlauf" ist alles, was an diesem Abend schon passiert ist: Bleib dabei, widersprich ihm nicht, und greif Früheres auf, wenn es passt. "geheim" und geheime Notizen darfst du beachten, aber nie vorlesen lassen. Antworte schnell, die Runde wartet.`;
 
 const text = (max: number) => ({ type: 'string', maxLength: max });
 const lines = { type: 'array', minItems: 1, maxItems: 5, items: text(400) };
