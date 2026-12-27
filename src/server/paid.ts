@@ -1,6 +1,7 @@
 /**
- * The last way out: paid APIs, asked only when no other helper answered. They share one hard limit per evening, the
- * second one stands in when the first one fails, and every trouble ends in silence, because the table works without them.
+ * The last way out: a paid API, asked only when no other helper answered. The game master chooses which one, or none;
+ * it never changes to the other one by itself. They share one hard limit per evening, and every trouble ends in silence,
+ * because the table works without them.
  */
 import Anthropic from '@anthropic-ai/sdk';
 import { jsonSchemaOutputFormat } from '@anthropic-ai/sdk/helpers/json-schema';
@@ -15,29 +16,28 @@ export interface VendorConfig {
   url?: string;
 }
 export interface PaidConfig {
-  vendors: VendorConfig[]; // in the order in which they are asked
+  vendors: VendorConfig[]; // to choose from
   cap: number; // dollars per evening, for all of them together
 }
 export interface PaidState {
-  names: string[];
-  on: boolean;
+  offers: { name: string; from: number; to: number }[]; // dollars for a long evening
+  chosen: string | null; // null: none is asked
   spent: number;
   cap: number;
   full: boolean; // the limit of this evening is reached
-  trouble: string[]; // refused the last call, they are tried again later
+  trouble: boolean; // the chosen one refused the last call, it is tried again later
 }
 
 /** Dollars per million tokens, in and out. Without a price nothing can be limited, so other models are not accepted. */
 const PRICES: Record<VendorConfig['vendor'], Record<string, [number, number]>> = {
   anthropic: { 'claude-opus-5-6': [4, 20], 'claude-sonnet-5-6': [2, 10] },
-  openai: { 'gpt-6.2-sol': [2.2, 11], 'gpt-6.1-terra': [1.1, 5.5] }, // with the 10 % for processing in one region
+  openai: { 'gpt-6.3-astra': [8.8, 44] }, // with the 10 % for processing in one region
 };
 const NAMES = { anthropic: 'Claude API', openai: 'OpenAI API' };
 const CACHE_WRITE = 1.25; // the dearest kind of input
 const MAX_OUT = 6000;
 const TIMEOUT_MS = 45_000;
 const MIN_TIME_MS = 10_000; // less is not worth a call
-const STAND_IN_MS = 12_000; // kept free for the next one while the first one is silent
 const OVERHEAD = 3000; // tokens for the schema and the frame around the texts
 const NEVER_LEFT = ['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT'];
 const HALF_DAY = 12 * 3_600_000;
@@ -162,9 +162,11 @@ interface Vendor {
   useless: number; // answers in a row that could not be used
 }
 
+/** What a long evening costs: about 90 questions with 5000 tokens each, and `out` tokens per answer. */
+const longEvening = (v: Vendor, out: number) => (90 * (5000 * v.price[0] + out * v.price[1])) / 1e6;
+
 export class Paid implements PushWay {
   readonly last = true;
-  readonly name = 'Bezahlte API';
   private vendors: Vendor[];
   private cap: number;
   private busy = new Set<Request['kind']>();
@@ -193,12 +195,19 @@ export class Paid implements PushWay {
     this.changed = changed;
   }
 
-  private get on() {
-    return this.db.get('paid_off') !== '1';
+  get name() {
+    return this.chosen?.name ?? 'Bezahlte API';
   }
-  turn(on: boolean) {
-    this.db.set('paid_off', on ? '0' : '1');
+  private get chosen() {
+    const name = this.db.get('paid_choice');
+    return this.vendors.find((v) => v.name === name);
+  }
+  /** False: there is no API of this name. */
+  choose(name: string | null) {
+    if (name !== null && !this.vendors.some((v) => v.name === name)) return false;
+    this.db.set('paid_choice', name ?? '');
     this.changed();
+    return true;
   }
   private spent(evening = eveningOf(Date.now())) {
     const [day, dollars] = (this.db.get('paid_spent') ?? '').split(' ');
@@ -219,42 +228,35 @@ export class Paid implements PushWay {
   private sizeOf(r: Request) {
     return Buffer.byteLength(GUIDE + JSON.stringify(r.data));
   }
-  private usable(r?: Request) {
-    const bytes = r ? this.sizeOf(r) : 0;
-    return this.vendors.filter((v) => Date.now() >= v.restUntil && this.fits(v, bytes));
-  }
 
   get state(): PaidState | null {
     if (!this.vendors.length) return null;
+    const v = this.chosen;
     return {
-      names: this.vendors.map((v) => v.name),
-      on: this.on,
+      offers: this.vendors.map((x) => ({ name: x.name, from: Math.floor(longEvening(x, 900)), to: Math.ceil(longEvening(x, 1500)) })),
+      chosen: v?.name ?? null,
       spent: this.spent(),
       cap: this.cap,
-      full: !this.vendors.some((v) => this.fits(v, 0)),
-      trouble: this.vendors.filter((v) => Date.now() < v.restUntil).map((v) => v.name),
+      full: !!v && !this.fits(v, 0),
+      trouble: !!v && Date.now() < v.restUntil,
     };
   }
   /** One call of a kind at a time: whoever changes the plan meanwhile gets an answer to the newest one only. */
   ready(r?: Request) {
-    return this.on && !(r && this.busy.has(r.kind)) && this.usable(r).length > 0;
+    const v = this.chosen;
+    return !!v && Date.now() >= v.restUntil && this.fits(v, r ? this.sizeOf(r) : 0) && !(r && this.busy.has(r.kind));
   }
 
-  async push(r: Request, needed: () => boolean) {
-    if (!this.ready(r)) throw new Error('not now');
+  async push(r: Request) {
+    const v = this.chosen;
+    const left = r.at + GIVE_UP_MS - Date.now();
+    if (!v || !this.ready(r) || left < MIN_TIME_MS) throw new Error('not now');
     this.busy.add(r.kind);
     const gone = new AbortController();
-    const watch = setInterval(() => (r.closed || !this.on) && gone.abort(), 250);
+    const watch = setInterval(() => (r.closed || this.chosen !== v) && gone.abort(), 250);
     try {
-      const usable = this.usable(r);
-      for (const [i, v] of usable.entries()) {
-        const left = r.at + GIVE_UP_MS - Date.now();
-        if (!needed() || !this.on || left < MIN_TIME_MS) break;
-        if (!this.fits(v, this.sizeOf(r))) continue;
-        const time = Math.min(TIMEOUT_MS, i < usable.length - 1 ? Math.max(MIN_TIME_MS, left - STAND_IN_MS) : left);
-        if (await this.ask(v, r, AbortSignal.any([gone.signal, AbortSignal.timeout(time)]))) return;
-      }
-      throw new Error('no answer');
+      const signal = AbortSignal.any([gone.signal, AbortSignal.timeout(Math.min(TIMEOUT_MS, left))]);
+      if (!(await this.ask(v, r, signal))) throw new Error('no answer');
     } finally {
       clearInterval(watch);
       this.busy.delete(r.kind);
@@ -281,7 +283,8 @@ export class Paid implements PushWay {
       if (e instanceof CallError) {
         if (e.free) this.book(evening, -held);
         // a wrong key or an empty credit does not heal within a minute; a plan that was dropped says nothing about the vendor
-        if (!r.closed && this.on) v.restUntil = Date.now() + (e.status && e.status < 500 && e.status !== 429 ? 10 : 1) * 60_000;
+        if (e.status || !(r.closed || this.chosen !== v))
+          v.restUntil = Date.now() + (e.status && e.status < 500 && e.status !== 429 ? 10 : 1) * 60_000;
       } else if (++v.useless >= 2) {
         v.useless = 0;
         v.restUntil = Date.now() + 5 * 60_000;

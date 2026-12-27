@@ -54,7 +54,7 @@ async function start(t: TestContext, cap = 5, both = false) {
   const db = new Db(':memory:');
   const url = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
   const vendors: VendorConfig[] = [{ vendor: 'anthropic', key: 'paid-key', model: 'claude-opus-5-6', url }];
-  if (both) vendors.push({ vendor: 'openai', key: 'other-key', model: 'gpt-6.2-sol', url });
+  if (both) vendors.push({ vendor: 'openai', key: 'other-key', model: 'gpt-6.3-astra', url });
   const paid = { vendors, cap };
   const app = createApp(db, {
     dist: '/nowhere',
@@ -80,6 +80,7 @@ async function start(t: TestContext, cap = 5, both = false) {
   const act = (id: string, who = 'Tilda') =>
     app.table.apply({ type: 'act', id, at: Date.now(), who, text: 'Ich werfe den Topf nach dem Koch' });
   const way = app.broker.pushWays.at(-1) as Paid;
+  way.choose('Claude API');
   return { app, db, way, calls, reply, errors, act, paid };
 }
 const closedPort = async () => {
@@ -89,7 +90,6 @@ const closedPort = async () => {
   await new Promise((done) => s.close(done));
   return `http://127.0.0.1:${port}`;
 };
-const yes = () => true;
 const until = async (ok: () => boolean) => {
   for (let i = 0; i < 80 && !ok(); i++) await wait(50);
   assert.ok(ok());
@@ -166,7 +166,7 @@ test('two calls at the same moment do not get past the limit together', async (t
   const { app, act, calls, way } = await start(t, 0.2);
   act('act-1');
   const r = app.broker.current()!;
-  await Promise.allSettled([way.push(r, yes), way.push(r, yes), way.push(r, yes)]);
+  await Promise.allSettled([way.push(r), way.push(r), way.push(r)]);
   assert.equal(calls.length, 1);
 });
 
@@ -174,7 +174,7 @@ test('an empty credit is silent, costs nothing and is not asked again and again'
   const { app, act, calls, reply, way, errors } = await start(t);
   reply.status = 400;
   act('act-1');
-  await until(() => !!way.state?.trouble.length);
+  await until(() => !!way.state?.trouble);
   assert.equal(way.state!.spent, 0);
   act('act-2');
   await wait(2700);
@@ -192,7 +192,7 @@ test('a call without an answer stays booked, and a useless answer changes nothin
   assert.ok(way.state!.spent > 0.12);
   const before = way.state!.spent;
   assert.notEqual(app.table.state.action?.ai.status, 'wait');
-  assert.equal(way.state?.trouble.length, 1);
+  assert.equal(way.state?.trouble, true);
   (way as unknown as { vendors: { restUntil: number }[] }).vendors[0]!.restUntil = 0;
   reply.cut = false;
   reply.stop = 'max_tokens';
@@ -210,9 +210,9 @@ test('without a network nothing is charged, and it rests', async (t) => {
     () => {},
   );
   act('act-1');
-  await assert.rejects(alone.push(app.broker.current()!, yes));
+  await assert.rejects(alone.push(app.broker.current()!));
   assert.equal(way.state!.spent, 0);
-  assert.deepEqual(alone.state?.trouble, ['Claude API']);
+  assert.equal(alone.state?.trouble, true);
 });
 
 test('nothing is paid for a plan that was rolled or left the table', async (t) => {
@@ -252,55 +252,50 @@ test('one call at a time, and then only the newest plan', async (t) => {
 
 test('switched off means no call', async (t) => {
   const { app, act, calls, way } = await start(t);
-  way.turn(false);
+  way.choose(null);
   assert.deepEqual(app.broker.helpers(), []);
   act('act-1');
   await wait(2700);
   assert.equal(calls.length, 0);
 });
 
-test('the second API stands in when the first one fails, on the same budget', async (t) => {
-  const { app, act, calls, reply, way } = await start(t, 5, true);
+test('only the chosen API is asked, at first none, and never the other one instead', async (t) => {
+  const { app, act, calls, reply, way, db } = await start(t, 5, true);
+  db.unset('paid_choice');
+  assert.equal(way.state!.chosen, null);
+  assert.equal(way.ready(), false);
+  assert.equal(way.choose('Something'), false);
+  way.choose('OpenAI API');
   act('act-1');
   await until(() => app.table.state.action?.ai.status === 'ready');
-  assert.deepEqual(
-    calls.map((c) => c.path),
-    ['/v1/messages'],
-  );
-  reply.status = 402;
-  act('act-2');
-  await until(() => app.table.state.action?.ai.by === 'OpenAI API' && app.table.state.action.ai.status === 'ready');
   const last = calls.at(-1)!;
+  assert.equal(last.path, '/v1/responses');
   assert.equal(last.key, 'Bearer other-key');
-  assert.equal(last.body.store, false);
+  assert.equal(last.body.model, 'gpt-6.3-astra');
   assert.ok(!JSON.stringify(last.body.text).includes('maxLength'));
-  assert.equal(way.state!.spent, 0.06475); // 0.04 and then 5000 in at 2.75 $ and 1000 out at 11 $
-  assert.deepEqual(way.state!.trouble, ['Claude API']);
-  act('act-3');
-  await until(() => calls.length === 4);
-  assert.equal(calls[3]!.path, '/v1/responses'); // the first one rests
-  reply.second = 401;
-  act('act-4');
-  await until(() => way.state!.trouble.length === 2);
-  assert.equal(way.ready(), false);
+  assert.equal(app.table.state.action?.ai.by, 'OpenAI API');
+  assert.equal(way.state!.spent, 0.099); // 5000 in at 11 $ and 1000 out at 44 $
+  reply.second = 402;
+  act('act-2');
+  await until(() => way.state!.trouble);
+  await wait(1500);
+  assert.equal(calls.length, 2);
   assert.notEqual(app.table.state.action?.ai.status, 'wait');
+  way.choose('Claude API');
+  assert.equal(way.state!.trouble, false);
 });
 
-test('no second paid call when the die has fallen or the switch was used meanwhile', async (t) => {
-  const { app, act, calls, reply, way } = await start(t, 5, true);
-  reply.status = 500;
-  reply.wait = 800;
-  act('act-1');
-  await until(() => calls.length === 1);
-  app.table.apply({ type: 'roll', id: 'act-1', n: 12 });
-  await wait(1200);
-  assert.equal(calls.length, 1);
-  (way as unknown as { vendors: { restUntil: number }[] }).vendors[0]!.restUntil = 0;
-  act('act-2');
-  await until(() => calls.length === 2);
-  way.turn(false);
-  await wait(1200);
-  assert.equal(calls.length, 2);
+test('a player can not choose, the game master can', async (t) => {
+  const { app, way } = await start(t);
+  await new Promise<void>((done) => app.server.listen(0, '127.0.0.1', done));
+  const base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
+  const post = (path: string, body: object, cookie = '') =>
+    fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify(body) });
+  assert.equal((await post('/api/lead/paid', { name: null })).status, 401);
+  const cookie = (await post('/api/lead/setup', { setup: 'setup code', code: 'geheim' })).headers.get('set-cookie')!.split(';')[0]!;
+  assert.equal((await post('/api/lead/paid', { name: 'x' }, cookie)).status, 400);
+  assert.equal((await post('/api/lead/paid', { name: null }, cookie)).status, 200);
+  assert.equal(way.state!.chosen, null);
 });
 
 test('a wrong setting switches off only what it belongs to', (t) => {
@@ -313,9 +308,9 @@ test('a wrong setting switches off only what it belongs to', (t) => {
       () => ({ status: 'angenommen' }),
       () => {},
     );
-  assert.equal(make('something', 'k').state, null);
-  assert.equal(make('gpt-6.2-sol', '<no value>').state, null);
-  assert.deepEqual(make('gpt-6.2-sol', 'k').state?.names, ['OpenAI API']);
-  assert.throws(() => make('gpt-6.2-sol', 'k', Number.NaN));
+  assert.equal(make('gpt-6.2-something', 'k').state, null);
+  assert.equal(make('gpt-6.3-astra', '<no value>').state, null);
+  assert.deepEqual(make('gpt-6.3-astra', 'k').state?.offers, [{ name: 'OpenAI API', from: 7, to: 10 }]);
+  assert.throws(() => make('gpt-6.3-astra', 'k', Number.NaN));
   db.close();
 });

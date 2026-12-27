@@ -10,12 +10,12 @@ const root = resolve(import.meta.dirname, '../..');
 
 const db = new Db(env.DATABASE_PATH || resolve(root, 'data/table.db'));
 if (secret('API_KEY') && secret('API_KEY').length < 20) throw new Error('API_KEY needs at least 20 characters');
-/** The paid APIs in the order in which they are asked. The table works without them, so nothing here stops the start. */
+/** The paid APIs to choose from. The table works without them, so nothing here stops the start. */
 const paidVendors = (['anthropic', 'openai'] as const).flatMap((vendor) => {
   const name = `PAID_${vendor.toUpperCase()}_KEY`;
   try {
     const key = secret(name);
-    const model = env[`PAID_${vendor.toUpperCase()}_MODEL`] || { anthropic: 'claude-opus-5-6', openai: 'gpt-6.2-sol' }[vendor];
+    const model = env[`PAID_${vendor.toUpperCase()}_MODEL`] || { anthropic: 'claude-opus-5-6', openai: 'gpt-6.3-astra' }[vendor];
     return key ? [{ vendor, key, model }] : [];
   } catch {
     console.error(`${name}_FILE cannot be read, this paid API stays off`);
