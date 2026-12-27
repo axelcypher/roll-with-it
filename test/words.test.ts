@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Hero } from '../src/shared/types.ts';
-import { guessSkill, sameTrick, thirdPerson } from '../src/shared/words.ts';
+import type { Hero, Scene } from '../src/shared/types.ts';
+import { findKey, guessSkill, isTrivial, proper, sameTrick, thirdPerson } from '../src/shared/words.ts';
 
 const she = { name: 'Tilda', pronoun: 'sie' } as Hero;
 const he = { name: 'Finn', pronoun: 'er' } as Hero;
@@ -48,4 +48,20 @@ test('the kind of roll is guessed from the plan', () => {
 test('the same trick is recognised', () => {
   assert.ok(sameTrick('Ich trete die Tür ein', 'Ich trete nochmal gegen die Tür'));
   assert.ok(!sameTrick('Ich trete die Tür ein', 'Ich singe ein Lied'));
+});
+
+test('fast typing: names, "X and I", guesses without a verb', () => {
+  assert.equal(proper('ich hau goblin 4 und den alten wolf', ['Goblin 4', 'Der Alte Wolf', 'Wolf']), 'ich hau Goblin 4 und den alten Wolf');
+  assert.equal(guessSkill('Finn und ich greifen gleichzeitig an'), 'Angriff');
+  assert.equal(thirdPerson('Finn und ich klettern hoch', she, ['Finn']), '{N} und Finn klettern hoch.');
+  const scene = {
+    keys: [
+      { words: ['^hau'], skill: 'Athletik' },
+      { words: ['antwort'], bare: true },
+    ],
+  } as unknown as Scene;
+  assert.equal(findKey('Ich schaue mich um', scene), -1);
+  assert.equal(findKey('Ich hau drauf', scene), 0);
+  assert.equal(findKey('die zeit?', scene), 1);
+  assert.ok(isTrivial('ich mach nix') && isTrivial('Wir warten einfach'));
 });

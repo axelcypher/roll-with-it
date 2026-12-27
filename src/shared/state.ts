@@ -1,15 +1,28 @@
 /** The table as a reducer: the server applies every step, the page applies its own steps at once. No clock, no chance. */
-import { DEFAULT_TARGET, HEAL_TARGET, REPEAT, damageOf, heroOf, outcomeOf, sceneOf } from './rules.ts';
-import { ADJUST_KEYS, type Action, type Adventure, type Next, type ServerOp, type State, type Undo } from './types.ts';
+import { DEFAULT_TARGET, HEAL_TARGET, LOOKS, REPEAT, damageOf, heroOf, outcomeOf, sceneOf } from './rules.ts';
+import {
+  ADJUST_KEYS,
+  type Action,
+  type Adventure,
+  type Hero,
+  type Next,
+  type Scene,
+  type ServerOp,
+  type State,
+  type Undo,
+} from './types.ts';
 import {
   ASK_OPTIONS,
   findKey,
+  findSpend,
   findWeapon,
   guessSkill,
+  isAgain,
   isTrivial,
   kindOf,
   meansAll,
   plain,
+  proper,
   readHeal,
   readPlan,
   sameTrick,
@@ -63,6 +76,7 @@ const newAction = (s: State, id: string, at: number, who: string): Action => ({
   took: [],
   all: false,
   heal: null,
+  spends: null,
   mate: firstUp(s.foes[s.scene] ?? []),
   ask: s.turn % ASK_OPTIONS,
   variant: s.turn,
@@ -116,12 +130,30 @@ const standing = (row: number[], foe: number | null) => {
   return next < 0 ? foe : next;
 };
 
+/** The same hero doing the same thing again. Hitting twice with the sword is no trick, and neither is what the scene asks for. */
+function isTired(s: State, scene: Scene, a: Pick<Action, 'who' | 'text' | 'sure' | 'example' | 'key' | 'heal' | 'weapon'>): boolean {
+  if (a.sure || a.example != null || a.key != null || a.heal || a.weapon != null) return false;
+  const mine = s.used.filter((u) => u.scene === s.scene && u.who === a.who);
+  if (mine.some((u) => sameTrick(a.text, u.text, scene))) return true;
+  const last = mine.at(-1);
+  return !!last && isAgain(a.text) && !!guessSkill(a.text) && guessSkill(a.text) === guessSkill(last.text);
+}
+const spendOf = (s: State, hero: Hero, text: string, weapon: number | null) =>
+  findSpend(text, hero, weapon, (t) => s.uses[hero.name + '|' + t] ?? 0);
+
+/** "goblin" -> "Goblin", "Goblins" */
+const foeWords = (scene: Scene) => {
+  const w = scene.foeWord?.trim();
+  return w ? ['', 's'].map((end) => w[0]!.toUpperCase() + w.slice(1) + end) : [];
+};
+
 function act(adv: Adventure, before: State, op: Extract<ServerOp, { type: 'act' }>): State {
-  const text = op.text.trim().slice(0, 500);
-  if (!text) return before;
   const s = close(before);
   const scene = sceneOf(adv, s);
-  const named = adv.heroes.find((h) => text.startsWith(h.name + ' '))?.name;
+  const names = [...foeWords(scene), ...scene.foes.map((f) => f.name), ...adv.heroes.map((h) => h.name)];
+  const text = proper(op.text.trim().slice(0, 500), names);
+  if (!text) return before;
+  const named = adv.heroes.find((h) => text.startsWith(h.name + ' ') && !text.startsWith(h.name + ' und ich '))?.name;
   const typed = scene.examples.findIndex((e) => plain(e.text) === plain(text) && e.who === (named ?? op.who));
   const number = op.example ?? (typed < 0 ? null : typed);
   const example = number == null ? undefined : scene.examples[number];
@@ -130,7 +162,9 @@ function act(adv: Adventure, before: State, op: Extract<ServerOp, { type: 'act' 
   const found = example ? -1 : findKey(text, scene);
   const key = scene.keys?.[found];
   const heal = example || key ? null : readHeal(text, hero, adv.heroes, (h) => s.hp[h.name] ?? h.hp);
-  const guessed = key?.skill ?? (heal ? 'Heilkunde' : guessSkill(text, scene.foes.length > 0));
+  const armed = scene.foes.length > 0 && hero.weapons.some((w) => text.toLowerCase().includes(w.name.toLowerCase()));
+  const guessed =
+    key?.skill ?? (armed && !heal && !key ? 'Angriff' : null) ?? (heal ? 'Heilkunde' : guessSkill(text, scene.foes.length > 0));
   const skill = example?.skill ?? guessed ?? 'Geschick';
   const attack = skill === 'Angriff';
   const foe = attack && plan.foe == null && scene.foes.length ? (scene.foeIndex ?? 0) : plan.foe;
@@ -140,14 +174,16 @@ function act(adv: Adventure, before: State, op: Extract<ServerOp, { type: 'act' 
     !!heal?.sure ||
     (!example && isTrivial(text)) ||
     (weapon != null && foe != null && !!hero.weapons[weapon]!.sure);
-  // hitting twice with the sword is no trick, and neither is what the scene asks for
-  const tired =
-    !sure &&
-    !example &&
-    !key &&
-    !heal &&
-    weapon == null &&
-    s.used.some((u) => u.scene === s.scene && u.who === hero.name && sameTrick(text, u.text, scene));
+  const chosen = example ? number : null;
+  const tired = isTired(s, scene, {
+    who: hero.name,
+    text,
+    sure,
+    example: chosen,
+    key: key ? found : null,
+    heal: heal?.who ?? null,
+    weapon,
+  });
   const rules = sure ? { took: [], rest: s.waiting, mode: 0 as const, dc: 0, why: '' } : take(s.waiting, hero.name, skill);
   const base = example?.target ?? key?.target ?? (heal ? HEAL_TARGET : attack && foe != null ? scene.foeArmor : DEFAULT_TARGET);
   const action: Action = {
@@ -160,7 +196,8 @@ function act(adv: Adventure, before: State, op: Extract<ServerOp, { type: 'act' 
     sure,
     key: key ? found : null,
     took: rules.took,
-    all: attack && meansAll(text),
+    all: attack && (meansAll(text) || (weapon != null && !!hero.weapons[weapon]!.all)),
+    spends: example ? null : spendOf(s, hero, text, weapon),
     heal: heal?.who ?? null,
     tired,
     target: base + (tired ? REPEAT : 0) + rules.dc,
@@ -168,7 +205,7 @@ function act(adv: Adventure, before: State, op: Extract<ServerOp, { type: 'act' 
     why: rules.why,
     guess: example || key || heal || sure ? 0 : guessed ? 1 : 2,
     free: !example && !guessed,
-    example: example ? number : null,
+    example: chosen,
     source: example ? 'prepared' : 'kit',
   };
   return { ...s, turn: s.turn + 1, action, waiting: rules.rest, idea: null };
@@ -184,10 +221,12 @@ function finish(adv: Adventure, s: State, a: Action, apply: boolean, noteId: str
   if (!apply || !o) return done;
   const e = o.effect ?? {};
   const undo: Undo = {
+    id: noteId,
     scene: s.scene,
     hp: [],
     foes: [],
     counter: 0,
+    spent: null,
     note: null,
     waiting: done.waiting.length || a.took.length ? [...a.took, ...s.waiting] : [],
     solved: s.solved[s.scene] ?? false,
@@ -201,6 +240,14 @@ function finish(adv: Adventure, s: State, a: Action, apply: boolean, noteId: str
     undo.hp.push([name, then - now]);
     done.hp = { ...done.hp, [name]: then };
   };
+  if (a.spends) {
+    const spent = a.who + '|' + a.spends;
+    const uses = heroOf(adv, a.who).talents.find((t) => t.name === a.spends)?.uses ?? 0;
+    if ((s.uses[spent] ?? 0) < uses) {
+      undo.spent = spent;
+      done.uses = { ...s.uses, [spent]: (s.uses[spent] ?? 0) + 1 };
+    }
+  }
   if (e.self) change(a.who, e.self);
   if (a.heal && o.result !== 's') change(a.heal, damageOf(adv, scene, a));
   if (e.foes?.length) {
@@ -226,8 +273,9 @@ function finish(adv: Adventure, s: State, a: Action, apply: boolean, noteId: str
     done.waiting = [...done.waiting.filter((n) => !same(n)), next].slice(-12);
   }
   if (e.done) done.solved = s.solved.map((v, i) => v || i === s.scene);
-  // the slip keeps what still matters later, not every scratch
-  const matters = !!(e.next || e.done || e.counter || (a.key != null && a.sure));
+  // the slip keeps what the table found out; what waits for a roll stands at the portraits
+  const found = o.result !== 's' && !a.foeTurn && LOOKS.test(a.skill) && !!(scene.look || a.key != null);
+  const matters = !!(e.done || found || (a.key != null && a.sure && !e.counter && o.result !== 's'));
   if (matters && o.after && !s.notes.some((n) => n.text === o.after)) {
     undo.note = noteId;
     const old = s.notes.map((n) => (n.fresh ? { ...n, fresh: false } : n));
@@ -237,9 +285,9 @@ function finish(adv: Adventure, s: State, a: Action, apply: boolean, noteId: str
   return done;
 }
 
-function undo(adv: Adventure, s: State): State {
+function undo(adv: Adventure, s: State, id?: string): State {
   const [u, ...undos] = s.undos;
-  if (!u) return s;
+  if (!u || (id && u.id !== id)) return s; // somebody else took it back already
   const used = s.used.findLastIndex((x) => x.scene === u.scene && x.text === u.plan);
   const hp = { ...s.hp };
   for (const [who, by] of u.hp) hp[who] = clamp((hp[who] ?? 0) - by, 0, heroOf(adv, who).hp);
@@ -254,6 +302,7 @@ function undo(adv: Adventure, s: State): State {
     used: s.used.filter((x, i) => i !== used),
     waiting: u.waiting,
     solved: s.solved.map((v, i) => (i === u.scene ? u.solved : v)),
+    uses: u.spent ? { ...s.uses, [u.spent]: Math.max(0, (s.uses[u.spent] ?? 0) - 1) } : s.uses,
     undos,
   };
 }
@@ -311,9 +360,18 @@ export function reduce(adv: Adventure, s: State, op: ServerOp): State {
       return retake(s, mine, next);
     }
     case 'who': {
-      if (!a || a.die != null || a.who === op.who || !adv.heroes.some((h) => h.name === op.who)) return s;
+      if (!a || (op.id && op.id !== a.id) || a.die != null || a.who === op.who || !adv.heroes.some((h) => h.name === op.who)) return s;
       if (a.foeTurn) return { ...s, action: { ...a, who: op.who } };
-      return retake(s, a, ownText({ ...a, who: op.who, weapon: a.weapon == null ? null : 0 }));
+      const hero = heroOf(adv, op.who);
+      const next = ownText({
+        ...a,
+        who: op.who,
+        weapon: a.weapon == null || !hero.weapons.length ? null : (findWeapon(a.text, hero, a.tool) ?? 0),
+      });
+      next.spends = spendOf(s, hero, a.text, next.weapon);
+      next.tired = isTired(s, scene, next);
+      next.target += (Number(next.tired) - Number(a.tired)) * REPEAT;
+      return retake(s, a, next);
     }
     case 'roll': {
       if (!mine) return s;
@@ -334,7 +392,7 @@ export function reduce(adv: Adventure, s: State, op: ServerOp): State {
     case 'finish':
       return mine ? finish(adv, s, mine, op.apply, op.note) : s;
     case 'undo':
-      return undo(adv, s);
+      return undo(adv, s, op.id);
     case 'scene': {
       if (!adv.scenes[op.scene]) return s;
       if (op.scene === s.scene) return s;

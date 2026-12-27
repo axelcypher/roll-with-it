@@ -125,13 +125,16 @@ function hitEffect(adv: Adventure, scene: Scene, a: Action, r: Result, base?: Ou
   };
 }
 
-const LOOKS = /^(Wahrnehmung|Nachforschungen|Geschichte|Naturkunde|Motiv erkennen)$/;
+export const LOOKS = /^(Wahrnehmung|Nachforschungen|Geschichte|Naturkunde|Motiv erkennen)$/;
 /** What the scene has to say about this result. */
 function baseOutcome(scene: Scene, a: Action, r: Result): Outcome {
-  if (r === 's' && scene.softFail && isSoft(scene, a)) return scene.softFail;
   const known = a.key == null ? undefined : scene.keys?.[a.key]?.outcomes;
   if (known) return known[r];
   if (LOOKS.test(a.skill)) return (scene.look ?? LOOK)[r];
+  if (r === 's' && scene.softFail && isSoft(scene, a)) {
+    const soft = [scene.softFail, ...(scene.softMore ?? [])];
+    return soft[a.variant % soft.length]!;
+  }
   if (scene.quiet && /^(Heimlichkeit|Fingerfertigkeit)$/.test(a.skill)) return scene.quiet[r];
   const all = [scene.outcomes[r], ...(scene.more?.[r] ?? [])];
   return all[a.variant % all.length]!;
@@ -194,7 +197,8 @@ export function outcomeOf(adv: Adventure, scene: Scene, a: Action): (Outcome & {
     question: f(o.question),
     see: f(o.see),
     hear: f(o.hear),
-    one: f(o.one),
+    // read on its own, the one sentence has to say who it is about
+    one: f(/\{[NZLGH]\}/.test(o.one) ? o.one : o.one.replace(/\{(er|Er|ihm|ihn)\}/, '{N}')),
     after: f(o.after),
   };
 }

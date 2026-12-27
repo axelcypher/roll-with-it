@@ -234,3 +234,50 @@ test('a wrong answer costs nothing, a right one ends the scene', () => {
   assert.ok(sceneDone(own, s));
   assert.equal(sceneDone(own, go(s, { type: 'undo' })), null);
 });
+
+test('an undo takes back the entry it was meant for, and only once', () => {
+  let s = run(
+    freshState(adv),
+    act('Ich hebe den Topf hoch'),
+    { type: 'roll', id: 'a1', n: 20 },
+    { type: 'finish', id: 'a1', apply: true, note: 'n1' },
+  );
+  s = run(
+    s,
+    act('Ich rede mit dem Koch', 'Finn', 'a2'),
+    { type: 'roll', id: 'a2', n: 20 },
+    { type: 'finish', id: 'a2', apply: true, note: 'n2' },
+  );
+  s = run(s, { type: 'undo', id: 'n2' }, { type: 'undo', id: 'n2' });
+  assert.deepEqual(
+    s.undos.map((u) => u.id),
+    ['n1'],
+  );
+});
+
+test('correcting the hero corrects the repeated trick, and only of the plan it was meant for', () => {
+  let s = run(
+    freshState(adv),
+    act('Ich hebe den Topf hoch'),
+    { type: 'roll', id: 'a1', n: 1 },
+    { type: 'finish', id: 'a1', apply: false, note: 'n1' },
+  );
+  s = run(s, act('Ich hebe den Topf hoch', 'Finn', 'a2'));
+  assert.equal(s.action!.target, 15);
+  assert.equal(run(s, { type: 'who', id: 'a1', who: 'Tilda' }).action!.who, 'Finn', 'a late step for an older plan');
+  s = run(s, { type: 'who', id: 'a2', who: 'Tilda' });
+  assert.equal(s.action!.target, 20);
+  assert.equal(run(s, { type: 'who', id: 'a2', who: 'Finn' }).action!.target, 15);
+});
+
+test('what a plan uses up is counted and comes back with undo', () => {
+  const own = structuredClone(adv);
+  own.heroes[0]!.talents = [{ name: 'Heiltrank', text: 'heilt 2W4+2', uses: 1 }];
+  const go = (s: State, ...ops: ServerOp[]) => ops.reduce((x, op) => reduce(own, x, op), s);
+  const who = own.heroes[0]!.name;
+  let s = go(freshState(own), act('ich trinke meinen heiltrank', who));
+  assert.equal(s.action!.spends, 'Heiltrank');
+  s = go(s, { type: 'finish', id: 'a1', apply: true, note: 'n1' });
+  assert.equal(s.uses[who + '|Heiltrank'], 1);
+  assert.equal(go(s, { type: 'undo', id: 'n1' }).uses[who + '|Heiltrank'], 0);
+});

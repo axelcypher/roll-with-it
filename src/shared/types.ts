@@ -12,6 +12,7 @@ export interface Weapon {
   plus: number;
   note?: string;
   sure?: boolean; // always hits
+  all?: boolean; // hits every foe
 }
 export interface Talent {
   name: string;
@@ -64,7 +65,8 @@ export interface Outcome {
 export type Outcomes = Record<Result, Outcome>;
 /** Something the scene already knows: which roll it takes, or that it simply works. */
 export interface Key {
-  words: string[]; // one of them has to be in the plan; "glocke zieh" means both parts
+  words: string[]; // one of them has to be in the plan; "glocke zieh" means both parts, "^hau" the start of a word
+  bare?: boolean; // also for a few words without "I", which sound like a guess
   skill?: string;
   target?: number;
   win?: Outcome; // then there is nothing to roll
@@ -96,6 +98,7 @@ export interface Scene {
   price: string;
   softPrice?: string;
   softFail?: Outcome;
+  softMore?: Outcome[]; // take turns with softFail
   open: string[];
   facts: [string, string][];
   ideas: Idea[];
@@ -151,6 +154,7 @@ export interface Action {
   took: Next[]; // the waiting rules that this roll uses up
   all: boolean; // an attack on every foe at once
   heal: string | null; // the hero who gets hit points back
+  spends: string | null; // the talent of the hero that this uses up
   mate: number | null; // a foe that can still talk and act
   ask: number;
   variant: number;
@@ -170,10 +174,12 @@ export interface PhoneRoll {
   at: number;
 }
 export interface Undo {
+  id: string;
   scene: number;
   hp: [who: string, by: number][];
   foes: [number, number][];
   counter: number;
+  spent: string | null; // "hero|talent"
   note: string | null;
   waiting: Next[];
   solved: boolean;
@@ -204,10 +210,10 @@ export type Op =
   | { type: 'act'; id: string; at: number; who: string; text: string; example?: number }
   | { type: 'foeTurn'; id: string; at: number }
   | { type: 'adjust'; id: string; patch: Partial<Pick<Action, AdjustKey>> }
-  | { type: 'who'; who: string }
+  | { type: 'who'; id?: string; who: string }
   | { type: 'roll'; id: string; n: number; phone?: string; source?: Action['source'] }
   | { type: 'finish'; id: string; apply: boolean; note: string }
-  | { type: 'undo' }
+  | { type: 'undo'; id?: string }
   | { type: 'scene'; scene: number }
   | { type: 'hp'; who: string; by: number }
   | { type: 'foeHp'; scene: number; foe: number; by: number }

@@ -11,14 +11,17 @@ const DEMO = new URL('./demo.json', import.meta.url);
 export class Table {
   adventure!: Adventure;
   state!: State;
-  rev = Date.now(); // grows across restarts
-  adventureRev = Date.now();
+  rev: number; // grows across restarts
+  adventureRev: number; // the same after a restart: a page that waits with steps must not throw them away
   private watchers = new Set<(op: ServerOp | null) => void>();
   private done = new Map<string, number>(); // step -> revision, so that a repeated step counts once
 
   private db: Db;
   constructor(db: Db) {
     this.db = db;
+    this.rev = Math.max(Date.now(), Number(db.get('rev') ?? 0) + 1);
+    this.adventureRev = Number(db.get('adventure_rev') ?? 0) || this.rev;
+    db.setAll({ rev: String(this.rev), adventure_rev: String(this.adventureRev) });
     const saved = db.get('adventure');
     const checked = checkAdventure(JSON.parse(saved ?? readFileSync(DEMO, 'utf8')));
     if ('error' in checked) throw new Error('Das gespeicherte Abenteuer ist nicht lesbar: ' + checked.error);
@@ -50,7 +53,7 @@ export class Table {
     const done = key ? new Map([...this.done, [key, rev] as const].slice(-STEPS_KEPT)) : this.done;
     // first on disk: a step that could not be stored did not happen, and the page sends it again
     this.db.setAll({
-      ...(next === this.state ? {} : { state: JSON.stringify(next) }),
+      ...(next === this.state ? {} : { state: JSON.stringify(next), rev: String(rev) }),
       ...(key ? { steps: JSON.stringify([...done]) } : {}),
     });
     this.state = next;
@@ -66,15 +69,18 @@ export class Table {
     if ('error' in checked) return checked.error;
     const state = { ...freshState(checked.adventure), ai: this.state.ai };
     this.db.backupAdventure(JSON.stringify(this.adventure));
+    const rev = this.rev + 1;
     this.db.setAll({
+      rev: String(rev),
+      adventure_rev: String(rev),
       state_before: JSON.stringify(this.state),
       adventure: JSON.stringify(checked.adventure),
       state: JSON.stringify(state),
     });
     this.adventure = checked.adventure;
     this.state = state;
-    this.rev++;
-    this.adventureRev = this.rev;
+    this.rev = rev;
+    this.adventureRev = rev;
     this.touch();
     return null;
   }

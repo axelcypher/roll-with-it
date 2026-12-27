@@ -466,7 +466,6 @@ dt {
 }
 dd {
   font-weight: 600;
-  white-space: nowrap;
 }
 .cue dd {
   white-space: normal;
@@ -2073,6 +2072,14 @@ body {
 }
 
 @media (min-width: 900px) and (max-width: 1100px) and (max-height: 860px) {
+  .rw.s-open .ln {
+    font-size: 20px;
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+  .s-ask .say {
+    padding-bottom: 2px;
+  }
   .s-ask .eher {
     flex-wrap: nowrap;
     gap: 6px;
@@ -2100,7 +2107,11 @@ body {
 }
 .merk {
   position: absolute;
-  top: -20px;
+  top: -11px;
+  z-index: 1;
+  padding: 1px 8px;
+  border-radius: 9px;
+  background: var(--bg);
   left: 50%;
   transform: translateX(-50%);
   font-size: 12.5px;
@@ -2133,4 +2144,87 @@ body {
   gap: 8px;
   font-size: 15px;
   color: var(--mut);
+}
+
+.rest {
+  padding-top: 12px;
+  font-size: 15px;
+  color: var(--mut);
+}
+.rest.leer {
+  color: var(--gold);
+  font-weight: 600;
+}
+/* the names of the scenes stay readable in front of the moon */
+@media (max-width: 899px) {
+  .rw header::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 -26px;
+    z-index: -1;
+    background: linear-gradient(var(--bg) 45%, transparent);
+    pointer-events: none;
+  }
+}
+.s-open dl dd {
+  white-space: nowrap;
+}
+@media (min-height: 861px) and (max-height: 1100px) {
+  @container (min-width: 820.1px) {
+    .lab.zwei {
+      padding-top: 14px;
+    }
+    .s-open dl {
+      margin-top: 14px !important;
+    }
+  }
+}
+@media (max-height: 860px) {
+  @container (min-width: 820.1px) {
+    .s-open dl div {
+      grid-template-columns: auto auto;
+      justify-content: start;
+    }
+  }
+}
+/* a tablet held upright: heroes and foes in one row under the input, always in reach */
+@container (min-width: 600px) and (max-width: 820px) {
+  footer {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px 20px;
+    position: sticky;
+    bottom: 0;
+    z-index: 4;
+    order: 1;
+    padding: 20px 18px 12px;
+    background: linear-gradient(0deg, var(--bg) 84%, transparent);
+  }
+  .mitte {
+    position: static;
+    grid-row: 1;
+    grid-column: 1 / -1;
+    padding: 0;
+    background: none;
+  }
+  .gr1,
+  .gr2 {
+    padding: 0;
+  }
+  .gr2 {
+    justify-content: flex-end;
+    align-self: end;
+  }
+  .s-open main {
+    padding-top: 230px;
+  }
+  .s-open > .dim {
+    background: linear-gradient(
+      180deg,
+      transparent 0,
+      transparent 200px,
+      color-mix(in srgb, var(--bg) 86%, transparent) 420px,
+      var(--bg) 860px
+    );
+  }
 }

@@ -348,3 +348,13 @@ test('a step counts once across a restart, and what is not on disk did not happe
   assert.equal(after.state.hp.Tilda, start - 1);
   db.close();
 });
+
+test('a restart is no new adventure: pages that wait with steps keep them', () => {
+  const db = new Db(':memory:');
+  const before = new Table(db);
+  before.apply({ type: 'note', id: 'note-1', text: 'x' });
+  const after = new Table(db);
+  assert.equal(after.adventureRev, before.adventureRev);
+  assert.ok(after.rev > before.rev);
+  db.close();
+});

@@ -71,6 +71,14 @@ export function effectOptions(scene: Scene, a: Action): Record<Result, Option[]>
   };
 }
 
+/** Nothing around the helpers may end the evening. */
+const quietly = (fn: () => unknown) => {
+  try {
+    fn();
+  } catch (e) {
+    console.error('helper', e);
+  }
+};
 const short = (v: unknown, max: number, min = 1) => {
   const s = typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '';
   return s.length >= min && s.length <= max ? s : null;
@@ -142,7 +150,7 @@ export class Broker {
       if (table.state.ai && a.die == null && !a.sure) this.open = this.build('aktion', a.id, a);
       else table.apply({ type: 'aiNone', id: a.id });
     }
-    this.timer = setInterval(() => this.tick(), 1000);
+    this.timer = setInterval(() => quietly(() => this.tick()), 1000);
     this.timer.unref();
   }
   stop() {
@@ -232,7 +240,7 @@ export class Broker {
   private mark(r: Request, name: string) {
     r.asked.push(name);
     r.askedAt = Date.now();
-    if (r.kind === 'aktion') queueMicrotask(() => this.table.apply({ type: 'aiWait', id: r.about, by: name }));
+    if (r.kind === 'aktion') queueMicrotask(() => quietly(() => this.table.apply({ type: 'aiWait', id: r.about, by: name })));
   }
 
   /** Gives the request to one more helper: first the ones that wait on the line, then the ones that get an event. */

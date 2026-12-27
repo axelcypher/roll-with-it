@@ -15,23 +15,23 @@ scene aloud. The interface is German.
 ## Run it
 
 ```bash
-docker run -d -p 8080:8080 -v roll-with-it:/data -e SETUP_CODE=choose-a-long-one ghcr.io/axelcypher/roll-with-it:v0.1.0
+docker run -d -p 8080:8080 -v roll-with-it:/data ghcr.io/axelcypher/roll-with-it:v0.1.0
 ```
 
-Open `/leitung`, enter the setup code and choose your game master code. The same setup code resets it later. Players
+Open `/leitung`, enter the setup code from the log (`docker logs`) and choose your game master code. The same setup code resets it later. Players
 open `/`. Browsers allow the microphone only over https (or on localhost), so put a proxy with a certificate in front.
 
-| Variable | Meaning |
-| --- | --- |
-| `SETUP_CODE` | at least 8 letters or digits, allows to set the game master code; without it one is generated and written to the log |
-| `API_KEY` | key of the MCP endpoint `/mcp`; empty switches it off |
-| `PUBLIC_URL` | address for the QR code and the link to join |
-| `TRUST_PROXY` | `1` behind a reverse proxy, so that wrong codes are counted per visitor |
-| `DATABASE_PATH` | SQLite file, default `/data/table.db` in the image |
-| `SPEECH_MODEL_DIR` | directory for the speech model (490 MB, fetched once); empty hides the microphone |
-| `SPEECH_THREADS` | processor threads for the speech recognition, default 4 |
-| `EVENT_HELPER_NAME` | how the helper behind the MCP event is called at the table |
-| `CLIENT_HEADER` | header in which a gateway names the calling client, default `x-mcp-agent` |
+| Variable            | Meaning                                                                                                                         |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `SETUP_CODE`        | at least 8 letters or digits, allows to set the game master code; without it one is generated and written to the log            |
+| `API_KEY`           | key of the MCP endpoint `/mcp`; empty switches it off                                                                           |
+| `PUBLIC_URL`        | address for the QR code and the link to join                                                                                    |
+| `TRUST_PROXY`       | `1` behind a reverse proxy, so that wrong codes are counted per visitor. The port must then be reachable through the proxy only |
+| `DATABASE_PATH`     | SQLite file, default `/data/table.db` in the image                                                                              |
+| `SPEECH_MODEL_DIR`  | directory for the speech model (490 MB, fetched once); empty hides the microphone                                               |
+| `SPEECH_THREADS`    | processor threads for the speech recognition, default 4                                                                         |
+| `EVENT_HELPER_NAME` | how the helper behind the MCP event is called at the table                                                                      |
+| `CLIENT_HEADER`     | header in which a gateway names the calling client, default `x-mcp-agent`                                                       |
 
 `SETUP_CODE_FILE` and `API_KEY_FILE` read the value from a file.
 

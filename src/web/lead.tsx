@@ -651,7 +651,7 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
   const pickHero = (name: string) => {
     setPicked(name);
     setFoePicked(null);
-    if (a && a.die == null) store.do({ type: 'who', who: name });
+    if (a && a.die == null) store.do({ type: 'who', id: a.id, who: name });
   };
   const pickFoe = (i: number) => {
     setFoePicked(foePicked === i ? null : i);
@@ -783,7 +783,9 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
             <>
               <p class="lab">
                 {ended
-                  ? 'Die Szene ist geschafft'
+                  ? adv.scenes[s.scene + 1]
+                    ? 'Die Szene ist geschafft'
+                    : 'Das Abenteuer ist geschafft'
                   : down
                     ? 'Jemand braucht Hilfe'
                     : seen
@@ -791,10 +793,10 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
                       : 'So fängt die Szene an'}
               </p>
               <h1>{scene.name}</h1>
-              {last && (
+              {last && !again && (
                 <p class="war">
                   <span>{last.text}</span>
-                  <button class="mini" onClick={() => store.do({ type: 'undo' })}>
+                  <button class="mini" onClick={() => store.do({ type: 'undo', id: last.id })}>
                     <UndoIcon />
                     <span>Rückgängig</span>
                   </button>
@@ -886,6 +888,7 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
             />
           )}
           {phase === 'tell' && <TellView adv={adv} scene={scene} a={a!} telling={telling} setTelling={setTelling} adjust={adjust} />}
+          {a?.spends && <Spend adv={adv} s={s} a={a} />}
           {a && <Helper a={a} at={s.ai} />}
         </section>
         {a && !a.sure && <Ring adv={adv} scene={scene} a={a} rolling={rolling} phone={phone} light={light} roll={roll} />}
@@ -1068,9 +1071,11 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
           )}
           {scene.foes.length > 0 && (
             <>
-              <button class="mini dran" onClick={() => (store.do({ type: 'foeTurn', id: uid(), at: Date.now() }), setIdea(null), top())}>
-                Gegner ist dran
-              </button>
+              {!ended && (
+                <button class="mini dran" onClick={() => (store.do({ type: 'foeTurn', id: uid(), at: Date.now() }), setIdea(null), top())}>
+                  Gegner ist dran
+                </button>
+              )}
               <div class="foes" role="group" aria-label="Gegner">
                 {scene.foes.map((f, i) => (
                   <Token
@@ -1092,6 +1097,18 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
         </div>
       </footer>
     </div>
+  );
+}
+
+/** What the plan uses up, and whether there is anything left of it. */
+function Spend({ adv, s, a }: { adv: Adventure; s: State; a: Action }) {
+  const talent = heroOf(adv, a.who).talents.find((t) => t.name === a.spends);
+  if (!talent) return null;
+  const left = talent.uses - (s.uses[a.who + '|' + talent.name] ?? 0);
+  return (
+    <p class={left > 0 ? 'rest' : 'rest leer'}>
+      {left > 0 ? `Verbraucht ${talent.name}, danach noch ${left - 1} übrig.` : `${talent.name} ist bei ${a.who} schon verbraucht.`}
+    </p>
   );
 }
 

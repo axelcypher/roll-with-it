@@ -1,4 +1,5 @@
-import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
 import type { Db, TokenRow } from './db.ts';
 
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // nothing that looks like something else
@@ -9,6 +10,9 @@ const clean = (s: unknown) =>
   String(s ?? '')
     .toUpperCase()
     .replace(/[^A-Z0-9]/g, '');
+
+/** Beside the other work, so that somebody who tries codes does not hold up the table. */
+const derive = promisify(scrypt) as (secret: string, salt: string, length: number) => Promise<Buffer>;
 
 export const JOIN_LENGTH = 6;
 const PAIR_MS = 10 * 60_000;
@@ -32,16 +36,17 @@ export class Auth {
   isSetup(value: unknown) {
     return same(clean(value), this.setupCode);
   }
-  /** Sets the code and signs every other device out. */
-  setLead(secret: string) {
-    this.db.dropRole('lead');
+  /** Sets the code and signs every other device out, the helpers too: they get to read the secrets of the scene. */
+  async setLead(secret: string) {
     const salt = randomBytes(16).toString('hex');
-    this.db.set('lead', salt + ':' + scryptSync(secret, salt, 32).toString('hex'));
+    const hash = await derive(secret, salt, 32);
+    for (const role of ['lead', 'helper', 'known'] as const) this.db.dropRole(role);
+    this.db.set('lead', salt + ':' + hash.toString('hex'));
   }
-  isLead(secret: string): boolean {
+  async isLead(secret: string): Promise<boolean> {
     const [salt, hash] = (this.db.get('lead') ?? '').split(':');
     if (!salt || !hash) return false;
-    return timingSafeEqual(scryptSync(secret, salt, 32), Buffer.from(hash, 'hex'));
+    return timingSafeEqual(await derive(secret, salt, 32), Buffer.from(hash, 'hex'));
   }
 
   get joinCode() {
@@ -114,7 +119,16 @@ export class Limiter {
   blocked(address: string) {
     return this.recent(address).length >= this.each || this.recent('*').length >= this.all;
   }
+  /** Counts a try and returns how to take it back. */
   fail(address: string) {
-    for (const key of [address, '*']) this.fails.set(key, [...this.recent(key), Date.now()]);
+    const now = Date.now();
+    for (const key of [address, '*']) this.fails.set(key, [...this.recent(key), now]);
+    return () => {
+      for (const key of [address, '*']) {
+        const list = this.recent(key);
+        const i = list.indexOf(now);
+        if (i >= 0) this.fails.set(key, list.toSpliced(i, 1));
+      }
+    };
   }
 }

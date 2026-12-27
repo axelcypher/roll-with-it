@@ -113,13 +113,14 @@ export function createApp(db: Db, cfg: Config) {
     if (row?.role !== role) throw new Refused(401, role === 'lead' ? 'Bitte mit dem Leitungscode anmelden.' : 'Bitte neu anmelden.');
     return row;
   };
-  const guess = (ctx: Ctx, what: keyof typeof wrong, right: () => boolean, message: string) => {
+  const guess = async (ctx: Ctx, what: keyof typeof wrong, right: () => boolean | Promise<boolean>, message: string) => {
     // a device that signed in before counts for itself, so nobody else at home can use up its tries
     const known = what === 'lead' ? auth.who(cookies(ctx.req).rwi_known) : null;
     const address = known?.role === 'known' ? known.hash : addressKey(ctx.ip);
     if (wrong[what].blocked(address)) throw new Refused(429, 'Zu viele Fehlversuche. Bitte fünf Minuten warten.');
-    if (right()) return;
-    wrong[what].fail(address);
+    // counted before the answer is known, so that many tries at the same moment do not slip through
+    const undo = wrong[what].fail(address);
+    if (await right()) return undo();
     throw new Refused(403, message);
   };
   const signIn = (c: Ctx) => {
@@ -239,16 +240,16 @@ export function createApp(db: Db, cfg: Config) {
     },
     'POST /api/lead/setup': async (c) => {
       const b = await readJson(c.req);
-      guess(c, 'setup', () => auth.isSetup(b.setup), 'Der Einrichtungscode stimmt nicht.');
+      await guess(c, 'setup', () => auth.isSetup(b.setup), 'Der Einrichtungscode stimmt nicht.');
       const secret = String(b.code ?? '');
       if (secret.length < 6 || secret.length > 100) throw new Refused(400, 'Der Leitungscode braucht mindestens 6 Zeichen.');
-      auth.setLead(secret);
+      await auth.setLead(secret);
       signIn(c);
       table.touch();
     },
     'POST /api/lead/login': async (c) => {
       const b = await readJson(c.req);
-      guess(c, 'lead', () => auth.isLead(String(b.code ?? '').slice(0, 100)), 'Der Leitungscode stimmt nicht.');
+      await guess(c, 'lead', () => auth.isLead(String(b.code ?? '').slice(0, 100)), 'Der Leitungscode stimmt nicht.');
       signIn(c);
     },
     'POST /api/lead/logout': async (c) => {
@@ -311,7 +312,7 @@ export function createApp(db: Db, cfg: Config) {
     // players
     'POST /api/play/join': async (c) => {
       const b = await readJson(c.req);
-      guess(c, 'join', () => auth.isJoin(b.code), 'Diesen Beitrittscode gibt es nicht.');
+      await guess(c, 'join', () => auth.isJoin(b.code), 'Diesen Beitrittscode gibt es nicht.');
       json(c.res, 200, {}, { 'set-cookie': setCookie(c, 'rwi_player', auth.issue('player')) });
     },
     'GET /api/play/live': (c) => {
@@ -369,7 +370,7 @@ export function createApp(db: Db, cfg: Config) {
     // helpers on a computer of the game master
     'POST /api/helper/pair': async (c) => {
       const b = await readJson(c.req);
-      guess(c, 'pair', () => auth.pair(b.code), 'Der Kopplungscode stimmt nicht oder ist abgelaufen.');
+      await guess(c, 'pair', () => auth.pair(b.code), 'Der Kopplungscode stimmt nicht oder ist abgelaufen.');
       json(c.res, 200, { token: auth.issue('helper', String(b.name ?? 'Helfer').slice(0, 30)) });
     },
     'GET /api/helper/guide': (c) => {

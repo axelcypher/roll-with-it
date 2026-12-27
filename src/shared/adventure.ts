@@ -125,6 +125,7 @@ const adventure = shape({
           plus: int(-10, 50),
           'note?': text(200),
           'sure?': bool,
+          'all?': bool,
         }),
         0,
         12,
@@ -151,6 +152,7 @@ const adventure = shape({
       price: text(200),
       'softPrice?': text(200),
       'softFail?': outcome,
+      'softMore?': list(outcome, 1, 9),
       open: list(text(), 1, 10),
       facts: list(tuple(text(100), text(100)), 0, 12),
       ideas: list(shape({ lines: list(text(), 1, 8), question: text(200) }), 1, 12),
@@ -160,7 +162,8 @@ const adventure = shape({
       'look?': shape(three),
       'keys?': list(
         shape({
-          words: list(text(60, 2), 1, 20),
+          words: list(text(60, 2), 1, 40),
+          'bare?': bool,
           'skill?': text(40),
           'target?': int(1, 40),
           'win?': outcome,

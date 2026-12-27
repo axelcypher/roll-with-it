@@ -216,7 +216,11 @@ function Sheet({ view, light, setLight, bye }: { view: PlayerView; light: boolea
                   class={used ? 'u' : ''}
                   aria-label={`${t.name}, ${i + 1}. Mal ${used ? 'verbraucht' : 'frei'}`}
                   aria-pressed={used}
-                  onClick={() => tell({ type: 'use', talent: t.name, used: used ? i : i + 1 })}
+                  onClick={() =>
+                    tell({ type: 'use', talent: t.name, used: used ? i : i + 1 }).then(
+                      (ok) => !ok && setError('Das kam nicht an. Sag es der Spielleitung.'),
+                    )
+                  }
                 >
                   <i />
                 </button>
