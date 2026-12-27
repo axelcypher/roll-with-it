@@ -79,7 +79,7 @@ share the address; if it already has a game master code, to the first one that a
 helpers stay with this game alone.
 
 "Tisch einrichten", "Leitungscode ändern" signs out who came in with the old code, and in the game of an account also the
-computers they connected; the rest stays as it is.
+computers they connected (and helpers from before 0.6.0); the rest stays as it is.
 Setting it anew with the setup code signs everybody out of the first game and lets go of its account.
 
 ## Helpers

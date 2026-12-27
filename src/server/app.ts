@@ -172,7 +172,7 @@ export function createApp(db: Db, cfg: Config) {
     const before = leads(c);
     if (before) leave(before); // one game per browser: another tab must not go on in the old one
     // the helpers come along, but a game opened by mistake must not take them away from the table where somebody plays
-    if ((game === main || (account && account === operator())) && !helped().led()) helpIn(game);
+    if ((operator() ? account === operator() : game === main) && !helped().led()) helpIn(game);
     return setCookie(c, 'rwi_lead', game.auth.issue('lead', account), COOKIE_DAYS, !!account && https);
   };
   const byCode = (c: Ctx) => {
@@ -235,6 +235,7 @@ export function createApp(db: Db, cfg: Config) {
       const secret = String(b.code ?? '');
       if (secret.length < 6 || secret.length > 100) throw new Refused(400, 'Der Leitungscode braucht mindestens 6 Zeichen.');
       await main.auth.setLead(secret);
+      helped().release(); // nobody who is signed out may wait for the next request
       json(c.res, 200, {}, { 'set-cookie': byCode(c) });
       main.table.touch();
     },
@@ -257,7 +258,7 @@ export function createApp(db: Db, cfg: Config) {
       const still = () => !!db.token(now.row.hash) && main.newCode(now.row) === may; // somebody else can have been faster
       if (!(await main.auth.changeLead(secret, now.row.hash, still))) throw new Refused(409, 'Inzwischen gilt schon ein anderer Code.');
       json(c.res, 200, {});
-      main.table.touch();
+      main.release();
     },
     /** The helpers of the operator are in one game at a time. */
     'POST /api/lead/help-here': async (c) => {
@@ -385,18 +386,27 @@ export function createApp(db: Db, cfg: Config) {
       const { roams, game: from } = by!;
       // a computer that already helps in this game keeps its sign-in, and its helper goes on undisturbed
       const now = c.req.headers.authorization?.replace(/^Bearer /, '');
-      const same = game!.auth.who(now)?.role === 'helper';
+      // (one that may go further from now on gets a new one: somebody else may have connected it, and still know the old one)
+      const same = game!.auth.who(now)?.role === 'helper' && (!roams || game!.auth.roams(now));
       const token = same ? now! : game!.auth.issue('helper', String(b.name ?? 'Helfer').slice(0, 30));
-      if (roams) game!.auth.letRoam(token);
-      // whoever connects a computer on the page of a game wants it there
+      if (roams && !same) {
+        game!.auth.letRoam(token);
+        if (now) game!.db.dropToken(sha(now));
+      }
+      // whoever connects a computer on the page of a game wants it there, unless somebody plays elsewhere
       const there = roams && from !== undefined && games.get(from);
-      if (there) helpIn(there);
+      if (there && !helped().led()) helpIn(there);
       json(c.res, 200, same ? { same } : { token });
     },
   };
   /** What is not above belongs to one game. */
   const routeOf = (c: Ctx, name: string): Handler | undefined => {
-    if (Object.hasOwn(routes, name)) return routes[name];
+    const meant = c.req.headers['x-rwi-game'];
+    const other = () => new Refused(400, 'In diesem Browser ist inzwischen ein anderes Spiel offen.');
+    if (Object.hasOwn(routes, name)) {
+      if (meant !== undefined && c.url.pathname === '/api/lead/help-here' && meant !== leads(c)?.game.id) throw other();
+      return routes[name];
+    }
     if (!Object.hasOwn(main.routes, name)) return;
     if (c.url.pathname === '/mcp') return main.routes[name];
     const token = TOKEN.find(([path]) => path.test(c.url.pathname))?.[1](c);
@@ -405,8 +415,7 @@ export function createApp(db: Db, cfg: Config) {
     // that was connected by somebody who only knows the code of that game
     const moves = c.url.pathname.startsWith('/api/helper/') && c.req.headers['x-rwi-helper'] !== undefined && main.auth.roams(token);
     const game = from === main && moves ? helped() : from;
-    const meant = c.req.headers['x-rwi-game'];
-    if (meant !== undefined && meant !== game.id) throw new Refused(400, 'In diesem Browser ist inzwischen ein anderes Spiel offen.');
+    if (meant !== undefined && meant !== game.id) throw other();
     return game.routes[name];
   };
 

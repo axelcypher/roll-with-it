@@ -8,6 +8,7 @@ import { ApiError, api, inGame, live, uid } from './common.ts';
 interface Pending {
   key: string;
   op: Op;
+  game?: string;
   for?: number; // the adventure it was meant for
   rev?: number; // the server has applied it in this revision
 }
@@ -37,7 +38,9 @@ export class Store {
     this.signedOut = signedOut;
   }
   private signedOut: () => void;
+  private closed = false;
   close() {
+    this.closed = true;
     this.stop();
   }
   listen(fn: () => void) {
@@ -71,6 +74,7 @@ export class Store {
   }
 
   private async take(v: LeadView) {
+    if (this.closed) return; // or it would lead the page back into the game from before
     inGame(v.game);
     // another tab opened another game: its revisions say nothing about those of this one
     if (this.view && this.view.game !== v.game) {
@@ -81,6 +85,7 @@ export class Store {
 
       this.tell();
     }
+    this.pending = this.pending.filter((p) => p.game === v.game);
     if (v.adventureRev !== this.adventureRev) {
       if (this.adventureRev) this.pending = []; // steps for another adventure
       try {
@@ -105,7 +110,7 @@ export class Store {
   }
 
   do(op: Op) {
-    this.pending.push({ key: uid(), op, for: this.adventureRev });
+    this.pending.push({ key: uid(), op, game: this.view?.game, for: this.adventureRev });
     this.keep();
     this.tell();
     this.send();

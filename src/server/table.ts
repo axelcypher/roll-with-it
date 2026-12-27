@@ -99,10 +99,11 @@ export class Table {
 
   /** Loads an adventure and starts from the beginning. The old one is kept as a backup. */
   load(raw: unknown): string | null {
-    if (this.locked) return this.locked;
     const checked = checkAdventure(raw);
     if ('error' in checked) return checked.error;
+    if (this.locked) return this.locked;
     this.db.backupAdventure(JSON.stringify(this.adventure));
+    this.db.backupAdventure(JSON.stringify({ state: this.state }));
     const state = { ...freshState(checked.adventure), ai: this.state.ai };
     this.replace(checked.adventure, state, { state_before: JSON.stringify(this.state) });
     this.touch();

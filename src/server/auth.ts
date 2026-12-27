@@ -60,6 +60,7 @@ export class Auth {
     const hash = await derive(secret, salt, 32);
     for (const role of ['lead', 'helper', 'known'] as const) this.db.dropRole(role);
     this.db.set('lead', salt + ':' + hash.toString('hex'));
+    this.pairings = [];
     this.db.unset('owner');
   }
   /**
@@ -72,6 +73,7 @@ export class Auth {
     if (!still()) return false;
     if (this.owner) this.db.dropHelpers(this.roaming);
     this.db.dropCodeLeads(keep);
+    this.pairings = this.pairings.filter((p) => p.roams);
     this.db.dropRole('known');
     this.db.set('lead', salt + ':' + hash.toString('hex'));
     return true;
@@ -91,9 +93,10 @@ export class Auth {
     this.db.set('account_rules', rules);
   }
   async isLead(secret: string): Promise<boolean> {
-    const [salt, hash] = (this.db.get('lead') ?? '').split(':');
+    const lead = this.db.get('lead') ?? '';
+    const [salt, hash] = lead.split(':');
     if (!salt || !hash) return false;
-    return timingSafeEqual(await derive(secret, salt, 32), Buffer.from(hash, 'hex'));
+    return timingSafeEqual(await derive(secret, salt, 32), Buffer.from(hash, 'hex')) && this.db.get('lead') === lead;
   }
 
   get joinCode() {
