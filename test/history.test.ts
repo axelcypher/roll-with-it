@@ -72,7 +72,7 @@ test('a helper hears about things from long ago, and only from this evening', as
   const seen = JSON.stringify((await request()).data.verlauf);
   assert.match(seen, /Ziege/);
 
-  const p = new Practice(table, db, () => ({ rev: 0, art: 'village', heroes: [], me: null }));
+  const p = new Practice(table, db, () => ({ rev: 0, evening: '', art: 'village', heroes: [], me: null }));
   t.after(() => p.stop());
   const real = table.evening;
   assert.equal(p.start(true, 'calm', []), null);
@@ -195,23 +195,16 @@ test('corrections by hand and undo leave no false falls and wins', (t) => {
 });
 
 test('an evening that an older version changed starts with an empty history', (t) => {
-  const old = (change: (db: Db, table: Table) => void) => {
-    const { db, table, play } = evening(t);
-    table.apply({ type: 'reset' });
-    play('Ich vergrabe den Schatz', 15);
-    play('Ich hüpfe', 15);
-    assert.ok(new Table(db).memory(9000), 'a restart alone changes nothing');
-    change(db, table);
-    return new Table(db).memory(9000);
-  };
-  // loading another adventure, or beginning and ending a rehearsal
-  assert.equal(
-    old((db) => db.set('adventure_rev', String(Date.now() + 5000))),
-    null,
-  );
-  assert.equal(
-    old((db, table) => db.set('state', JSON.stringify({ ...table.state, turn: 0 }))),
-    null,
-    'from the beginning',
-  );
+  const { db, table, play } = evening(t);
+  table.apply({ type: 'reset' });
+  play('Ich vergrabe den Schatz', 15);
+  const again = new Table(db);
+  assert.equal(again.evening, table.evening, 'a restart alone changes nothing');
+  assert.ok(new Table(db).memory(9000));
+  // all that an older version writes: a revision and the state, whatever it did
+  db.setAll({ rev: String(Date.now() + 5000), state: JSON.stringify(again.state) });
+  const later = new Table(db);
+  assert.notEqual(later.evening, table.evening);
+  assert.equal(later.memory(9000), null);
+  assert.equal(new Table(db).evening, later.evening);
 });

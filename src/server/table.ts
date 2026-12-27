@@ -25,7 +25,8 @@ export class Table {
   constructor(db: Db, id = '') {
     this.db = db;
     this.id = id;
-    this.rev = Math.max(Date.now(), Number(db.get('rev') ?? 0) + 1);
+    const last = Number(db.get('rev') ?? 0);
+    this.rev = Math.max(Date.now(), last + 1);
     this.adventureRev = Number(db.get('adventure_rev') ?? 0) || this.rev;
     db.setAll({ rev: String(this.rev), adventure_rev: String(this.adventureRev) });
     const saved = db.get('adventure');
@@ -35,11 +36,10 @@ export class Table {
     const state = db.get('state');
     this.done = new Map(JSON.parse(db.get('steps') ?? '[]'));
     this.state = state ? { ...freshState(this.adventure), ...JSON.parse(state) } : freshState(this.adventure);
-    // an older version may have changed the evening in between without writing it down: then nothing from before counts
-    const known = Number(db.get('evening_of') ?? 0) === this.adventureRev;
-    this.begun = (known && Number(db.get('evening') ?? 0)) || this.adventureRev;
-    if (db.actions(this.evening) > this.state.turn) this.begun = this.rev;
-    db.setAll({ evening: String(this.begun), evening_of: String(this.adventureRev) });
+    // an older version changes the evening without writing it down: if one was running in between, nothing from before counts
+    const known = Number(db.get('evening_rev') ?? 0) === last;
+    this.begun = (known && Number(db.get('evening') ?? 0)) || this.rev;
+    db.setAll({ evening: String(this.begun), evening_rev: String(this.rev) });
   }
 
   /**
@@ -81,7 +81,7 @@ export class Table {
     const run = this.evening;
     this.db.setAll(
       {
-        ...(next === this.state ? {} : { state: JSON.stringify(next), rev: String(rev) }),
+        ...(next === this.state ? {} : { state: JSON.stringify(next), rev: String(rev), evening_rev: String(rev) }),
         ...(op.type === 'reset' ? { evening: String(rev) } : {}),
         ...(key ? { steps: JSON.stringify([...done]) } : {}),
       },
@@ -110,7 +110,7 @@ export class Table {
       rev: String(rev),
       adventure_rev: String(rev),
       evening: String(begun),
-      evening_of: String(rev),
+      evening_rev: String(rev),
       adventure: JSON.stringify(adventure),
       state: JSON.stringify(state),
       ...more,
