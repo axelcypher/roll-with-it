@@ -16,6 +16,8 @@ const derive = promisify(scrypt) as (secret: string, salt: string, length: numbe
 
 export const JOIN_LENGTH = 6;
 export const PAIR_MS = 10 * 60_000;
+/** How long a sign-in with an account lasts: who loses the account at the provider is outside after that. */
+export const ACCOUNT_MS = 7 * 86_400_000;
 
 export class Auth {
   private pairings: { by: string; code: string; until: number }[] = [];
@@ -52,6 +54,12 @@ export class Auth {
   claim(account: string): boolean {
     if (!this.owner) this.db.set('owner', account);
     return this.owner === account;
+  }
+  /** Sign-ins with an account end when it is switched off or somebody else decides who may come in. */
+  accountRules(rules: string) {
+    if (this.db.get('account_rules') === rules) return;
+    this.db.dropAccounts();
+    this.db.set('account_rules', rules);
   }
   async isLead(secret: string): Promise<boolean> {
     const [salt, hash] = (this.db.get('lead') ?? '').split(':');
@@ -93,7 +101,8 @@ export class Auth {
     return this.db.token(hash)?.name ?? '';
   }
   who(token: string | undefined): TokenRow | null {
-    return token ? this.db.token(sha(token)) : null;
+    const row = token ? this.db.token(sha(token)) : null;
+    return row?.role === 'lead' && row.name && row.created < Date.now() - ACCOUNT_MS ? null : row;
   }
 }
 

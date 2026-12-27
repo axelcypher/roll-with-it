@@ -40,7 +40,7 @@ open `/`. Browsers allow the microphone only over https (or on localhost), so pu
 | `OIDC_ISSUER`          | issuer of an OpenID Connect provider; switches on the sign-in with an account                                                                               |
 | `OIDC_CLIENT_ID`       | client at this provider, callback `PUBLIC_URL/api/lead/oidc/callback`                                                                                       |
 | `OIDC_CLIENT_SECRET`   | its secret; empty for a public client                                                                                                                       |
-| `OIDC_ALLOWED`         | accounts that may sign in, separated by commas: `sub`, user name or confirmed email, or `*` for all. Must be set                                            |
+| `OIDC_ALLOWED`         | accounts that may sign in, separated by commas: user name, confirmed email or, best because it never changes, `sub:…`; `*` for all. Must be set             |
 | `OIDC_LABEL`           | how the button names the provider: "Mit … anmelden"                                                                                                         |
 | `CLIENT_HEADER`        | header in which a gateway names the calling client, default `x-mcp-agent`                                                                                   |
 
@@ -48,8 +48,8 @@ open `/`. Browsers allow the microphone only over https (or on localhost), so pu
 `SETUP_CODE_FILE` and so on.
 
 With an account no setup code is needed, not even on a new installation. The table then belongs to the first account that
-signs in; others are turned away. The codes go on working beside it, also when the provider is down. Setting the game
-master code anew with the setup code signs everybody out and lets go of the account.
+signs in; others are turned away. A table that already has a game master code asks for it once. The codes go on working beside it, also when the provider is down. Setting the game
+master code anew with the setup code signs everybody out and lets go of the account. A sign-in with an account lasts seven days and ends at the next start when the `OIDC_…` settings have changed.
 
 ## Helpers
 

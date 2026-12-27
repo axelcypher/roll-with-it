@@ -1185,18 +1185,22 @@ interface Entry {
   in: boolean;
   account: { label: string; url: string } | null;
 }
-const REASONS: Record<string, string> = {
-  abgelaufen: 'Die Anmeldung hat zu lange gedauert. Bitte noch einmal versuchen.',
-  nicht_erlaubt: 'Dieses Konto darf hier nicht leiten.',
-  fehler: 'Die Anmeldung mit dem Konto hat nicht geklappt. Mit dem Code kommst du trotzdem hinein.',
-};
+const REASONS = new Map(
+  Object.entries({
+    abgelaufen: 'Die Anmeldung hat zu lange gedauert. Bitte noch einmal versuchen.',
+    nicht_erlaubt: 'Dieses Konto darf hier nicht leiten.',
+    erst_code: 'Für diesen Tisch gibt es schon einen Leitungscode. Gib ihn einmal ein, danach reicht dein Konto.',
+    fehler: 'Die Anmeldung mit dem Konto hat nicht geklappt. Mit dem Code kommst du trotzdem hinein.',
+  }),
+);
 /** Why the way over the account did not work; said once, a reload does not repeat it. */
-const refused = REASONS[new URLSearchParams(location.search).get('anmeldung') ?? ''] ?? '';
-if (refused) history.replaceState(null, '', location.pathname);
+const reason = new URLSearchParams(location.search).get('anmeldung');
+const refused = REASONS.get(reason ?? '') ?? '';
+if (reason) history.replaceState(null, '', location.pathname);
 
 function Gate({ setUp, account, done }: Omit<Entry, 'in'> & { done: () => void }) {
   const [first, setFirst] = useState(!setUp);
-  const [byCode, setByCode] = useState(!account);
+  const [byCode, setByCode] = useState(!account || reason === 'erst_code');
   const [error, setError] = useState(refused);
   const [busy, setBusy] = useState(false);
   const send = async (e: Event) => {

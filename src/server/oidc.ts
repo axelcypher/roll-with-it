@@ -7,7 +7,7 @@ export interface OidcConfig {
   clientId: string;
   clientSecret: string; // empty = public client
   redirect: string; // address of the callback
-  allowed: string[]; // sub, preferred_username or confirmed email; "*" = whoever the provider lets in
+  allowed: string[]; // "sub:…", user name or confirmed email (with @); "*" = whoever the provider lets in
   label: string; // how the button names the provider
 }
 export interface Person {
@@ -16,7 +16,7 @@ export interface Person {
 }
 /** What went wrong in the sign-in; `reason` is one of the short words that the page explains. */
 export class OidcError extends Error {
-  reason: 'abgelaufen' | 'nicht_erlaubt' | 'fehler';
+  reason: 'abgelaufen' | 'nicht_erlaubt' | 'erst_code' | 'fehler';
   constructor(reason: OidcError['reason'], message: string) {
     super(message);
     this.reason = reason;
@@ -41,31 +41,39 @@ const safe = (address: string) => {
 export class Oidc {
   readonly label: string;
   private cfg: OidcConfig;
-  private provider: Provider | null = null;
+  private provider: Promise<Provider> | null = null;
   constructor(cfg: OidcConfig) {
     if (!cfg.clientId) throw new Error('OIDC_CLIENT_ID is missing');
     if (!cfg.allowed.length) throw new Error('OIDC_ALLOWED is missing: accounts that may sign in, or * for all');
+    if (!/^https?:/.test(cfg.redirect)) throw new Error('PUBLIC_URL is missing');
     safe(cfg.issuer);
     safe(cfg.redirect);
     this.cfg = cfg;
     this.label = cfg.label;
   }
 
-  private async discover(): Promise<Provider> {
-    if (this.provider) return this.provider;
+  /** Asked once; after a failure again at the next try. */
+  private discover(): Promise<Provider> {
+    return (this.provider ??= this.look().catch((e) => {
+      this.provider = null;
+      throw e;
+    }));
+  }
+  private async look(): Promise<Provider> {
     const res = await fetch(this.cfg.issuer.replace(/\/$/, '') + '/.well-known/openid-configuration', {
+      redirect: 'error',
       signal: AbortSignal.timeout(TIMEOUT),
     });
     if (!res.ok) throw new Error(`the provider answers ${res.status}`);
     const d = (await res.json()) as Json;
     if (text(d.issuer).replace(/\/$/, '') !== this.cfg.issuer.replace(/\/$/, '')) throw new Error('the provider names another issuer');
     const ways = d.token_endpoint_auth_methods_supported;
-    return (this.provider = {
+    return {
       issuer: text(d.issuer),
       authorize: safe(text(d.authorization_endpoint)),
       token: safe(text(d.token_endpoint)),
       post: Array.isArray(ways) && !ways.includes('client_secret_basic'),
-    });
+    };
   }
 
   /** Where to send the browser, and what it has to bring back in a cookie. */
@@ -118,12 +126,12 @@ export class Oidc {
       (!same(text(claims.nonce), nonce) && 'nonce') ||
       (!text(claims.sub) && 'account');
     if (wrong) throw new OidcError('fehler', `sign-in: the token has a wrong ${wrong}`);
-    const names = [
-      text(claims.sub),
-      lower(text(claims.preferred_username)),
-      claims.email_verified === true ? lower(text(claims.email)) : '',
-    ];
-    const allowed = this.cfg.allowed.some((a) => a === '*' || a === names[0] || names.slice(1).includes(lower(a)));
+    // each kind for itself: whoever may choose a user name must not pass with the address or sub of somebody else
+    const name = lower(text(claims.preferred_username));
+    const email = claims.email_verified === true ? lower(text(claims.email)) : '';
+    const allowed = this.cfg.allowed.some((a) =>
+      a === '*' ? true : a.startsWith('sub:') ? a === 'sub:' + claims.sub : a.includes('@') ? lower(a) === email : lower(a) === name,
+    );
     if (!allowed) throw new OidcError('nicht_erlaubt', 'sign-in: this account is not in OIDC_ALLOWED');
     return { id: `${provider.issuer}#${text(claims.sub)}` };
   }
@@ -145,9 +153,13 @@ export class Oidc {
     }
     const res = await fetch(provider.token, { method: 'POST', headers, body, redirect: 'error', signal: AbortSignal.timeout(TIMEOUT) });
     if (!res.ok) throw new Error(`the provider refuses the code (${res.status})`);
-    const token = text(((await res.json()) as Json).id_token);
-    const claims = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8'));
-    if (!claims || typeof claims !== 'object') throw new Error('no ID token');
-    return claims;
+    try {
+      const token = text(((await res.json()) as Json).id_token);
+      const claims = JSON.parse(Buffer.from(token.split('.')[1]!, 'base64url').toString('utf8'));
+      if (claims && typeof claims === 'object') return claims;
+    } catch {
+      // the message of the parser would carry parts of the token into the log
+    }
+    throw new Error('no readable ID token');
   }
 }

@@ -83,7 +83,7 @@ async function start(t: TestContext, allowed: string[], more: Partial<Config['oi
     const res = (await (await post('/mcp', body, { authorization: 'Bearer key' })).json()) as any;
     return JSON.parse(res.result.content[0].text).status;
   };
-  return { db, state, get, begin, signIn, post, laptop };
+  return { db, app, state, get, begin, signIn, post, laptop };
 }
 
 test('an allowed account signs in on a new installation, without any code', async (t) => {
@@ -110,11 +110,13 @@ test('an allowed account signs in on a new installation, without any code', asyn
 });
 
 test('who is not on the list or is a second account stays outside', async (t) => {
-  const { signIn } = await start(t, ['tilda', 'mail@example.org', 'nr-7']);
+  const { signIn } = await start(t, ['tilda', 'mail@example.org', 'sub:nr-7']);
   const no = '/leitung?anmeldung=nicht_erlaubt';
   assert.deepEqual(await signIn({ preferred_username: 'bruno' }), { at: no, cookie: '' });
   assert.equal((await signIn({ email: 'mail@example.org' })).at, no, 'an address that nobody confirmed');
   assert.equal((await signIn({ sub: 'NR-7' })).at, no);
+  assert.equal((await signIn({ preferred_username: 'mail@example.org' })).at, no, 'a user name is no address');
+  assert.equal((await signIn({ preferred_username: 'sub:nr-7' })).at, no);
   assert.equal((await signIn({ sub: 'nr-7' })).at, '/leitung');
   assert.equal((await signIn({ sub: 'nr-8', preferred_username: 'tilda' })).at, no, 'the table belongs to the first account');
   assert.equal((await signIn({ sub: 'nr-7', email: 'mail@example.org', email_verified: true })).at, '/leitung');
@@ -158,4 +160,35 @@ test('without a list or with an unsafe address the sign-in stays off', async (t)
     assert.equal((await get('/api/lead/oidc')).status, 404);
     assert.equal((await get('/api/lead/oidc/callback')).status, 404);
   }
+});
+
+test('a table with a code goes to an account only together with this code', async (t) => {
+  const { db, app, begin, get, signIn, post } = await start(t, ['*']);
+  await post('/api/lead/setup', { setup: 'setup code', code: 'geheim' });
+  assert.deepEqual(await signIn(), { at: '/leitung?anmeldung=erst_code', cookie: '' });
+  assert.equal(db.get('owner'), null);
+
+  const { to, memo } = await begin();
+  const res = await get(`/api/lead/oidc/callback?code=good&state=${to.searchParams.get('state')}`, memo);
+  const claim = res.headers
+    .getSetCookie()
+    .find((c) => c.startsWith('rwi_claim'))!
+    .split(';')[0]!;
+  assert.equal((await post('/api/lead/login', { code: 'falsch' }, { cookie: claim })).status, 403);
+  assert.equal(db.get('owner'), null);
+  await post('/api/lead/login', { code: 'geheim' }, { cookie: claim });
+  assert.match(db.get('owner')!, /#one$/);
+  const token = (await signIn()).cookie.split('=')[1];
+  assert.ok(app.auth.who(token));
+
+  // other rules, or none, end the sign-in with an account
+  app.auth.accountRules('other');
+  assert.equal(app.auth.who(token), null);
+});
+
+test('many tries do not reach the provider', async (t) => {
+  const { state, get } = await start(t, ['*']);
+  for (let i = 0; i < 40; i++) await get('/api/lead/oidc/callback?code=x&state=a', 'rwi_oidc=a.b.c');
+  assert.ok(state.tokens <= 20);
+  assert.equal((await get('/api/lead/oidc')).status, 429);
 });

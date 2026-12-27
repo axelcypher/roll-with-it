@@ -56,7 +56,8 @@ const app = createApp(db, {
   paid: paidVendors.length ? { vendors: paidVendors, cap: Number(env.PAID_LIMIT || 5) } : undefined,
   clientHeader: (env.CLIENT_HEADER || 'x-mcp-agent').toLowerCase(),
 });
-if (!secret('SETUP_CODE') && !app.auth.isSetUp) console.log(`Setup code for the game master page: ${app.auth.setupCode}`);
+if (!secret('SETUP_CODE') && !app.auth.isSetUp && !app.auth.owner)
+  console.log(`Setup code for the game master page: ${app.auth.setupCode}`);
 app.ears.prepare();
 const port = Number(env.PORT) || 8080;
 app.server.listen(port, () => console.log(`Roll with It on port ${port}`));

@@ -7,7 +7,7 @@ import { extname, join, normalize, sep } from 'node:path';
 import { sceneOf, weaponOf } from '../shared/rules.ts';
 import type { PhoneRoll } from '../shared/types.ts';
 import type { LeadView, PlayerView } from '../shared/views.ts';
-import { Auth, Limiter, addressKeys, same } from './auth.ts';
+import { Auth, Limiter, addressKeys, code, same, sha } from './auth.ts';
 import { Broker } from './broker.ts';
 import type { Db, TokenRow } from './db.ts';
 import { Ears, MAX_SECONDS, SAMPLE_RATE } from './ears.ts';
@@ -92,12 +92,13 @@ export function createApp(db: Db, cfg: Config) {
   } catch (e) {
     console.error('The sign-in with an account stays off:', e instanceof Error ? e.message : e); // the code still works
   }
+  auth.accountRules(oidc && cfg.oidc ? sha([cfg.oidc.issuer, cfg.oidc.clientId, ...cfg.oidc.allowed].join('\n')) : '');
   const mcp = new Mcp(table, broker, events, cfg.version, () =>
     auth.isSetUp || auth.owner ? { url: cfg.publicUrl, code: auth.startPairing('program') } : null,
   );
   const ears = new Ears(cfg.modelDir, cfg.threads, () => table.touch());
   // counted apart: a player who mistypes the join code must not lock out the game master in the same network
-  const wrong = { lead: new Limiter(), setup: new Limiter(), join: new Limiter(8, 600), pair: new Limiter() };
+  const wrong = { lead: new Limiter(), setup: new Limiter(), join: new Limiter(8, 600), pair: new Limiter(), oidc: new Limiter(20) };
   const pace = new Map<string, { from: number; count: number }>();
   const streams = new Map<ServerResponse, { role: 'lead' | 'player'; hash: string; send: () => void; end: () => void }>();
 
@@ -128,8 +129,10 @@ export function createApp(db: Db, cfg: Config) {
   };
   const cookies = (req: IncomingMessage) =>
     Object.fromEntries((req.headers.cookie ?? '').split(/; */).map((c) => c.split('=') as [string, string]));
-  const setCookie = (ctx: Ctx, name: string, value: string, days = COOKIE_DAYS) => {
-    const secure = cfg.trustProxy && ctx.req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+  const https = cfg.publicUrl.startsWith('https:');
+  /** The way over an account always ends at PUBLIC_URL, so there `tls` is known. */
+  const setCookie = (ctx: Ctx, name: string, value: string, days = COOKIE_DAYS, tls = false) => {
+    const secure = tls || (cfg.trustProxy && ctx.req.headers['x-forwarded-proto'] === 'https') ? '; Secure' : '';
     return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.round(days * 86_400)}${secure}`;
   };
   const need = (ctx: Ctx, role: TokenRow['role']): TokenRow => {
@@ -148,9 +151,14 @@ export function createApp(db: Db, cfg: Config) {
     if (await right()) return undo();
     throw new Refused(403, message);
   };
+  /** Accounts that wait for the code: only who knows it may give a table that is in use to an account. */
+  const claims = new Map<string, { id: string; until: number }>();
+  const MEMO = https ? '__Host-rwi_oidc' : 'rwi_oidc'; // with the prefix no neighbour below the same domain can set it
   const signIn = (c: Ctx, name = '') => {
     const known = auth.who(cookies(c.req).rwi_known)?.role === 'known';
-    const cookie = [setCookie(c, 'rwi_lead', auth.issue('lead', name))];
+    const cookie = [setCookie(c, 'rwi_lead', auth.issue('lead', name), COOKIE_DAYS, !!name && https)];
+    const claim = claims.get(cookies(c.req).rwi_claim ?? '');
+    if (!name && claim && claim.until > Date.now()) auth.claim(claim.id);
     if (!known) cookie.push(setCookie(c, 'rwi_known', auth.issue('known')));
     return cookie;
   };
@@ -286,9 +294,11 @@ export function createApp(db: Db, cfg: Config) {
     },
     'GET /api/lead/oidc': async (c) => {
       if (!oidc) throw new Refused(404, 'Nicht gefunden');
+      if (wrong.oidc.blocked(addressKeys(c.ip))) throw new Refused(429, 'Zu viele Versuche. Bitte fünf Minuten warten.');
+      wrong.oidc.fail(addressKeys(c.ip));
       try {
         const { url, memo } = await oidc.begin();
-        go(c.res, url, [setCookie(c, 'rwi_oidc', memo, SIGN_IN_MS / 86_400_000)]);
+        go(c.res, url, [setCookie(c, MEMO, memo, SIGN_IN_MS / 86_400_000, https)]);
       } catch (e) {
         console.error(e instanceof Error ? e.message : e);
         go(c.res, '/leitung?anmeldung=fehler', []);
@@ -296,9 +306,18 @@ export function createApp(db: Db, cfg: Config) {
     },
     'GET /api/lead/oidc/callback': async (c) => {
       if (!oidc) throw new Refused(404, 'Nicht gefunden');
-      const used = setCookie(c, 'rwi_oidc', '', 0);
+      const used = setCookie(c, MEMO, '', 0, https);
       try {
-        const { id } = await oidc.finish(c.url.searchParams, cookies(c.req).rwi_oidc ?? '');
+        if (wrong.oidc.blocked(addressKeys(c.ip))) throw new OidcError('fehler', 'sign-in: too many tries');
+        const undo = wrong.oidc.fail(addressKeys(c.ip));
+        const { id } = await oidc.finish(c.url.searchParams, cookies(c.req)[MEMO] ?? '');
+        undo();
+        if (auth.isSetUp && !auth.owner && auth.who(cookies(c.req).rwi_lead)?.role !== 'lead') {
+          for (const [k, v] of claims) if (v.until < Date.now() || claims.size > 100) claims.delete(k);
+          const key = code(24);
+          claims.set(key, { id, until: Date.now() + SIGN_IN_MS });
+          return go(c.res, '/leitung?anmeldung=erst_code', [used, setCookie(c, 'rwi_claim', key, SIGN_IN_MS / 86_400_000, https)]);
+        }
         // the table belongs to the first account; a list that is too wide must not open its secrets to others
         if (!auth.claim(id)) throw new OidcError('nicht_erlaubt', 'sign-in: the table belongs to another account');
         go(c.res, '/leitung', [used, ...signIn(c, id)]);
