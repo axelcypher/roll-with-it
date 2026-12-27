@@ -173,9 +173,11 @@ function act(adv: Adventure, before: State, op: Extract<ServerOp, { type: 'act' 
   const found = example ? -1 : findKey(text, scene);
   const key = scene.keys?.[found];
   const heal = example || key ? null : readHeal(text, hero, adv.heroes, (h) => s.hp[h.name] ?? h.hp);
+  const sound = guessSkill(text, scene.foes.length > 0);
+  const said = sound === 'Angriff' && !scene.foes.length ? 'Athletik' : sound; // nobody to attack here
   const armed = scene.foes.length > 0 && hero.weapons.some((w) => text.toLowerCase().includes(w.name.toLowerCase()));
   const guessed =
-    key?.skill ?? (armed && !heal && !key ? 'Angriff' : null) ?? (heal ? 'Heilkunde' : guessSkill(text, scene.foes.length > 0));
+    key?.skill ?? (armed && !heal && !key && !(said && kindOf(said) === 'talk') ? 'Angriff' : null) ?? (heal ? 'Heilkunde' : said);
   const skill = example?.skill ?? guessed ?? 'Geschick';
   const attack = skill === 'Angriff';
   const foe = attack && plan.foe == null && scene.foes.length ? (scene.foeIndex ?? 0) : plan.foe;
@@ -389,6 +391,12 @@ export function reduce(adv: Adventure, s: State, op: ServerOp): State {
       if (!a || (op.id && op.id !== a.id) || a.die != null || a.who === op.who || !adv.heroes.some((h) => h.name === op.who)) return s;
       if (a.foeTurn) return { ...s, action: { ...a, who: op.who } };
       const hero = heroOf(adv, op.who);
+      // the plan names a weapon or spell of this hero: then it is another roll
+      const own = hero.weapons.some((w) => a.text.toLowerCase().includes(w.name.toLowerCase()));
+      if (own && a.guess && a.skill !== 'Angriff') {
+        const again = act(adv, close(s), { type: 'act', id: a.id, at: a.at, who: op.who, text: a.text });
+        if (again.action?.who === op.who) return again;
+      }
       const next = ownText({
         ...a,
         who: op.who,

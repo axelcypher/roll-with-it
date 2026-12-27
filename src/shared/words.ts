@@ -21,7 +21,7 @@ export const ABILITY_OF: Record<string, string> = {
 };
 const GUESS: [RegExp, string][] = [
   [/\bob\b.*\b(lüg|ehrlich|wahrheit|vorhat|vorhaben|meint|traue)|durchschau|\bmerk\w* .*\blüg/i, 'Motiv erkennen'],
-  [/\b(biete?|schenke?|versprech\w*|bezahl\w*|bestech\w*)\b/i, 'Überzeugen'],
+  [/\b(biete?|(ver)?schenke?|versprech\w*|bezahl\w*|bestech\w*)\b/i, 'Überzeugen'],
   [/donnerwoge|\bblitz|beschwör|verwandl|verhex|hypnotis|teleport/i, 'Arkane Kunde'],
   [/\bSchlaf\b/, 'Arkane Kunde'],
   [/\b(gebe?|stell\w*|leg\w*|werfe?) mich\b.*\b(als|tot)\b|\btot ?stell|tue? so|verkleid|lüg|täusch|behaupt|verkauf|bluff/i, 'Täuschen'],
@@ -42,6 +42,7 @@ const GUESS: [RegExp, string][] = [
   ],
   [/droh|brüll|einschüchter|schrei|erschreck|beleidig/i, 'Einschüchtern'],
   [/\b(er)?(hau(?!s)|schlag|stech|stich|prügel|beiß|box|ohrfeig|kopfnuss|spalt)|erschlag|verhau|verprügel|köpfe\b/i, 'Angriff'],
+  [/\bheile?\b|verarzt|erste hilfe/i, 'Heilkunde'],
   [/befrei|\bh[ei]lfe?\b.*\baus\b|\brette?\b/i, 'Athletik'],
   [/klau|stehl|klemm|knack|bastel|steck|stopf|dreh|binde|knote/i, 'Fingerfertigkeit'],
   [/balancier|salto|rutsch|tanz|ausweich/i, 'Akrobatik'],
@@ -166,8 +167,13 @@ export const kindOf = (skill: string): Kind =>
 
 /** "Ich red mit ihm" -> "Ich rede mit ihm" */
 const full = (text: string) => text.replace(/^ich ([a-zäöüß]+)/i, (all, v) => (VERB.test(v) && !/e$/.test(v) ? all + 'e' : all));
+/** "Ich greife nicht an, sondern rede" is about talking. */
+const meant = (text: string) => {
+  const rest = text.match(/\bnicht\b.*?\bsondern (.*)$/i)?.[1];
+  return rest ? 'Ich ' + rest.replace(/^ich /i, '') : text;
+};
 /** "Tilda und ich greifen an", "wir greifen an" -> "Ich greife an", to understand it. */
-export const solo = (text: string) =>
+export const solo = (said: string, text = meant(said)) =>
   full(text).replace(/^(?:[^ ]+ und ich|ich und [^ ]+|wir)(?: beide| alle)? ([a-zäöüß]+?)e?n(?=[ .!?]|$)/i, 'Ich $1e');
 /** Names the way they are written in the adventure, however fast somebody typed. */
 export const proper = (text: string, names: string[]) =>
@@ -179,7 +185,14 @@ export const proper = (text: string, names: string[]) =>
 export function guessSkill(plan: string, foes = false): string | null {
   const text = solo(plan);
   const found = GUESS.find(([re]) => re.test(text))?.[1] ?? null;
-  if (foes && WEAPON.test(text.toLowerCase()) && (!found || kindOf(found) !== 'talk') && found !== 'Fingerfertigkeit') return 'Angriff';
+  if (
+    foes &&
+    WEAPON.test(text.toLowerCase()) &&
+    !/\bnicht\b/.test(text) &&
+    (!found || kindOf(found) !== 'talk') &&
+    found !== 'Fingerfertigkeit'
+  )
+    return 'Angriff';
   return found;
 }
 
@@ -237,14 +250,32 @@ const DATIVE: Record<string, string> = {
   den: 'den',
 };
 
+const COUNT = ['ein', 'zwei', 'drei', 'vier', 'fünf', 'sechs', 'sieben', 'acht', 'neun', 'zehn'];
+const ORDER = ['erst', 'zweit', 'dritt', 'viert', 'fünft', 'sechst', 'siebt', 'acht', 'neunt', 'zehnt'];
+/** "Wolf vier", "der dritte Wolf", "Wolf Nummer 5": which one, or -1. */
+function numbered(text: string, word: string, scene: Scene): number {
+  const t = text.toLowerCase();
+  const w = word.toLowerCase().replace(/[^a-zäöüß]/g, '');
+  const after = t.match(new RegExp(w + '(?: nummer| nr\\.?)? (\\d+|[a-zäöüß]+)'))?.[1] ?? '';
+  const before = t.match(new RegExp('([a-zäöüß]+)e[nmrs]? ' + w))?.[1] ?? '';
+  const n = /^\d+$/.test(after) ? +after : COUNT.indexOf(after.replace(/^eins$/, 'ein')) + 1 || ORDER.indexOf(before) + 1;
+  if (/letzte[nmrs]? $/.test(t.slice(0, Math.max(0, t.indexOf(w))))) return scene.foes.length - 1;
+  if (!n) return -1;
+  const same = scene.foes.findIndex((f) => f.name.endsWith(' ' + n));
+  return same >= 0 ? same : scene.foes[n - 1] ? n - 1 : -1;
+}
+
 /** The tool in the dative ("dem Gürtel") and the foe that is meant. */
 export function readPlan(text: string, scene: Scene): { tool: string; foe: number | null } {
   const word = (scene.foeWord ?? '').trim();
   let foe = scene.foes.findIndex((f) => text.includes(f.name));
+  if (foe < 0 && word) foe = numbered(text, word, scene);
   if (foe < 0 && word && text.toLowerCase().includes(word.toLowerCase())) foe = scene.foeIndex ?? 0;
   if (foe < 0 && scene.foes.length === 1) foe = 0;
   const target = foe < 0 ? null : foe;
 
+  // a long story names many things, and the first one is rarely the tool
+  if (text.length > 140) return { tool: '', foe: target };
   const withIt = text.match(
     /\bmit (meinem|meiner|meinen|einem|einer|seinem|seiner|seinen|ihrem|ihrer|dem|der|den) ((?:[a-zäöüß]+en )*[A-ZÄÖÜ][a-zäöüß-]+)/,
   );
@@ -275,6 +306,7 @@ export function thirdPerson(plan: string, hero: Hero, names: string[]): string {
   if (t.length < 4 || t.length > 140) return '';
   const both = t.match(/^(\S+) und ich (.*)$/);
   if (both) return /(^| )(ich|mein\w*|mich|mir|uns|unser\w*)( |$)/i.test(both[2]!) ? '' : `{N} und ${both[1]} ${both[2]}.`;
+  if (/ sondern /.test(t)) return `{N} hat einen Plan: „${t[0]!.toUpperCase() + t.slice(1)}“.`;
   if (names.some((n) => t.startsWith(n + ' ')))
     return /(^| )(ich|mein\w*|mich|mir|uns|unser\w*)( |$)/i.test(t) ? `{N} hat einen Plan: „${t}“.` : t + '.';
   const m = t.match(/^ich ([a-zäöüß]+)(.*)$/i);
@@ -353,7 +385,7 @@ export const plain = (s: string) =>
 export const isTrivial = (plan: string, text = solo(plan)) =>
   text.length < 90 &&
   !/\b(schleich|heimlich|über|durch|obwohl|trotz)/i.test(text) &&
-  (/^(ich |wir )?(warten?|mach\w* (gar )?(nix|nichts)|mach\w* ((erst ?mal|kurz|jetzt|eine?) )*pause|(geh\w*|muss) (mal |kurz |schnell )*(aufs|auf das) klo|gucke? (nur )?zu|schaue? (nur )?zu|setze mich|stehe auf|bleibe|gehe|laufe|folge|nicke|lächle|mache nichts|tue nichts|sage nichts|passe)\b(?!.*\b(und|auf (ihn|sie|es|den|die|das|einen)|gegen|damit)\b)/i.test(
+  (/^(ich |wir )?(warten?|mach\w* (gar )?(nix|nichts)|mach\w* ((erst ?mal|kurz|jetzt|eine?) )*pause|(geh\w*|muss) (mal |kurz |schnell )*(aufs|auf das) klo|gucke? (nur )?zu|schaue? (nur )?zu|haue ab|schlage vor|setze mich|stehe auf|bleibe|gehe|laufe|folge|nicke|lächle|mache nichts|tue nichts|sage nichts|passe)\b(?!.*\b(und|auf (ihn|sie|es|den|die|das|einen)|gegen|damit)\b)/i.test(
     text.trim(),
   ) ||
     /^(was|wie|wo|wer|welche[rs]?|wann|warum)\b/i.test(text.trim()));
@@ -398,7 +430,8 @@ export function findSpend(text: string, hero: Hero, weapon: number | null, used:
   const healing = healDice(text, hero)?.talent;
   const t = text.toLowerCase() + (healing ? ' ' + healing : '');
   const counted = hero.talents.filter((x) => x.uses > 0);
-  const stems = (s: string) => (s.toLowerCase().match(/[a-zäöüß]{4,}/g) ?? []).map((w) => w.slice(0, 5));
+  const stems = (s: string) =>
+    (s.toLowerCase().match(/[a-zäöüß]{4,}/g) ?? []).map((w) => w.slice(0, Math.max(5, Math.ceil(w.length * 0.55))));
   if (/trank|fläschchen|elixier|\bphiole/.test(t)) return counted.find((x) => /trank|elixier/i.test(x.name))?.name ?? null;
   const named = counted.filter((x) =>
     stems(x.name)
@@ -421,8 +454,20 @@ export function findSpend(text: string, hero: Hero, weapon: number | null, used:
 export function readHeal(text: string, hero: Hero, heroes: Hero[], hp: (h: Hero) => number): Heal | null {
   const how = healDice(text, hero);
   if (!how || /goblin|gegner/i.test(text)) return null;
-  const named = heroes.find((h) => h !== hero && text.includes(h.name));
+  // a potion that is sold, poured out or thrown heals nobody
+  if (/\b(ver)?(kauf|schütt|gieß|gies|kipp|werf|wirf|schmeiß|tausch|schenk|klau|stehl|biet|zerbrech|zeig)/i.test(text)) return null;
+  const whom = text.replace(/\bvon \S+/gi, '');
+  const named = heroes.find((h) => h !== hero && whom.includes(h.name));
   const self = /\b(mich|mir|meine wunden?|trinke|durchschnauf)/i.test(text);
   const down = heroes.find((h) => h !== hero && hp(h) === 0);
+  // somebody who is no hero: that takes a roll like any other plan
+  if (
+    !named &&
+    !self &&
+    /\b(heile?|verarzte?|verbinde?|gebe?|helfe?)\b (mal )?(dem|den|der|das|die|einen?|einem|ihm|ihn|ihr|alle[ns]?)\b(?! \S*(trank|wunde|heil))/i.test(
+      text,
+    )
+  )
+    return null;
   return { ...how, who: (named ?? (self ? hero : (down ?? hero))).name };
 }

@@ -974,7 +974,7 @@ footer {
   color: var(--mut);
 }
 .was label span {
-  white-space: nowrap;
+  text-wrap: balance;
 }
 .was .rund {
   width: 40px;
@@ -1102,6 +1102,7 @@ footer {
   }
   .bild {
     height: min(100%, 860px);
+    mask-image: linear-gradient(#000 60%, transparent);
   }
   .dim,
   :is(.s-ask, .s-tell) > .dim {
@@ -2214,6 +2215,15 @@ body {
   .gr2 {
     justify-content: flex-end;
     align-self: end;
+  }
+  .s-tell .kreis {
+    max-width: 280px;
+  }
+  .s-tell .dg {
+    font-size: 14px;
+  }
+  .s-tell .unter b {
+    font-size: 15px;
   }
   .s-open main {
     padding-top: 230px;

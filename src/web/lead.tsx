@@ -425,6 +425,7 @@ function TellView(p: {
   adv: Adventure;
   heroes: Adventure['heroes'];
   falls: string[];
+  won: boolean;
   scene: Scene;
   a: Action;
   telling: Telling;
@@ -466,7 +467,7 @@ function TellView(p: {
         </dl>
       )}
       {telling === 'satz' && <p class="say">{o.one}</p>}
-      <p class="q">{o.question}</p>
+      <p class="q">{p.falls.length && p.won ? 'Auf einmal ist es ganz still. Was macht ihr?' : o.question}</p>
       <div class="art">
         <div class="seg" role="group" aria-label="Wie willst du erzählen?">
           {(
@@ -939,6 +940,7 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
             <TellView
               heroes={heroes}
               falls={fall}
+              won={falls.length >= foes.filter((hp) => hp > 0).length}
               adv={adv}
               scene={scene}
               a={a!}

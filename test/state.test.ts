@@ -342,3 +342,14 @@ test('with all heroes down there is a way back', () => {
   assert.equal(heroDown(adv, out)!.name, '');
   assert.equal(heroDown(adv, { ...out, hp: { ...out.hp, [adv.heroes[0]!.name]: 1 } })!.name, adv.heroes[1]!.name);
 });
+
+test('typed for the wrong hero: a spell that only the right one has becomes an attack', () => {
+  const own = structuredClone(adv);
+  const right = own.heroes[1]!;
+  right.weapons.push({ name: 'Donnerwoge', bonus: 5, dice: [2, 8], plus: 0, all: true });
+  let s = reduce(own, freshState(own), { type: 'scene', scene: 1 });
+  s = reduce(own, s, act('Donnerwoge auf die Goblins', own.heroes[0]!.name));
+  assert.notEqual(s.action!.skill, 'Angriff');
+  s = reduce(own, s, { type: 'who', who: right.name });
+  assert.deepEqual([s.action!.skill, s.action!.all, s.action!.who, s.action!.id], ['Angriff', true, right.name, 'a1']);
+});

@@ -1,7 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Hero, Scene } from '../src/shared/types.ts';
-import { findKey, guessSkill, healDice, isTrivial, proper, sameTrick, thirdPerson } from '../src/shared/words.ts';
+import {
+  findKey,
+  findSpend,
+  guessSkill,
+  healDice,
+  isTrivial,
+  proper,
+  readHeal,
+  readPlan,
+  sameTrick,
+  thirdPerson,
+} from '../src/shared/words.ts';
 
 const she = { name: 'Tilda', pronoun: 'sie' } as Hero;
 const he = { name: 'Finn', pronoun: 'er' } as Hero;
@@ -96,4 +107,28 @@ test('spoken German: "guck", "nen", ß or ss, and what no roll is needed for', (
 test('a talent is also found when its name is split', () => {
   const hero = { ...she, talents: [{ name: 'Durchschnaufen', text: 'heilt 1W10+1', uses: 1 }] } as Hero;
   assert.equal(healDice('ich schnauf durch', hero)?.talent, 'durchschnaufen');
+});
+
+test('one of many is found by its number, however it is said', () => {
+  const foes = ['Anführer', 'Wolf 2', 'Wolf 3', 'Wolf 4'].map((name) => ({ name, hp: 5 }));
+  const scene = { foes, foeWord: 'wolf', foeIndex: 1 } as unknown as Scene;
+  const foe = (t: string) => readPlan(t, scene).foe;
+  assert.deepEqual(['wolf drei', 'den vierten wolf', 'Wolf Nummer 2', 'den letzten Wolf', 'einen Wolf'].map(foe), [2, 3, 1, 3, 1]);
+});
+
+test('only what heals a hero counts as healing', () => {
+  const hero = { ...she, talents: [{ name: 'Durchhalten', text: 'x', uses: 1 }] } as unknown as Hero;
+  const heal = (t: string) => readHeal(t, hero, [hero, { ...he, hp: 5 } as Hero], () => 5)?.who ?? null;
+  assert.equal(heal('ich gebe Finn einen Heiltrank'), 'Finn');
+  assert.equal(heal('ich trinke den Heiltrank von Finn'), 'Tilda');
+  assert.equal(heal('ich verkaufe meinen Heiltrank'), null);
+  assert.equal(heal('ich heile den Hund'), null);
+  assert.equal(
+    findSpend('ich renne durch das Feuer', hero, null, () => 0),
+    null,
+  );
+});
+
+test('what somebody does instead counts, not what they do not do', () => {
+  assert.equal(guessSkill('ich greife nicht an sondern rede', true), 'Überzeugen');
 });
