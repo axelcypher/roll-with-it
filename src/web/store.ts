@@ -66,6 +66,7 @@ export class Store {
     }
   }
   private keep() {
+    if (this.closed) return;
     try {
       sessionStorage.setItem('rwi-unsent', JSON.stringify(this.pending.filter((p) => p.rev == null)));
     } catch {
@@ -85,11 +86,12 @@ export class Store {
 
       this.tell();
     }
-    this.pending = this.pending.filter((p) => p.game === v.game);
+    this.pending = this.pending.filter((p) => p.game === undefined || p.game === v.game);
     if (v.adventureRev !== this.adventureRev) {
       if (this.adventureRev) this.pending = []; // steps for another adventure
       try {
         const a = await api<{ rev: number; adventure: Adventure }>('/api/lead/adventure');
+        if (this.closed) return;
         this.adventure = a.adventure;
         this.adventureRev = a.rev;
       } catch {
@@ -102,6 +104,7 @@ export class Store {
     this.pending = this.pending.filter((p) => !v.steps.includes(p.key) && (p.rev == null || p.rev > v.rev));
     this.keep();
     this.tell();
+    this.send();
   }
 
   get state(): State | null {
@@ -118,17 +121,19 @@ export class Store {
 
   /** One step after the other, so that the order at the table is the order on the server. */
   private async send() {
-    if (this.busy) return;
+    if (this.busy || this.closed || !this.view) return; // the first view says which game this is
     this.busy = true;
     try {
       for (;;) {
         const p = this.pending.find((x) => x.rev == null);
+        if (this.closed) return;
         if (!p) return;
         try {
           p.rev = (await api<{ rev: number }>('/api/lead/op', { key: p.key, op: p.op, for: p.for })).rev;
           this.pending = this.pending.filter((x) => x.rev == null || x.rev > (this.view?.rev ?? 0));
           this.keep();
         } catch (e) {
+          if (this.closed) return;
           if (e instanceof ApiError && e.own && e.status === 401) return this.signedOut();
           if (e instanceof ApiError && e.own && e.status === 400) {
             this.pending = this.pending.filter((x) => x !== p);

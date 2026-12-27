@@ -167,6 +167,10 @@ export function createApp(db: Db, cfg: Config) {
     game.db.dropToken(row.hash);
     game.table.touch();
   };
+  /** Nobody who is signed out may get the next request because it was already waiting. */
+  const wake = () => {
+    for (const g of new Set([main, helped()])) g.wake();
+  };
   /** Whoever comes in here has just proven that this game is theirs. */
   const enter = (c: Ctx, game: Game, account = '') => {
     const before = leads(c);
@@ -235,9 +239,8 @@ export function createApp(db: Db, cfg: Config) {
       const secret = String(b.code ?? '');
       if (secret.length < 6 || secret.length > 100) throw new Refused(400, 'Der Leitungscode braucht mindestens 6 Zeichen.');
       await main.auth.setLead(secret);
-      helped().release(); // nobody who is signed out may wait for the next request
+      wake();
       json(c.res, 200, {}, { 'set-cookie': byCode(c) });
-      main.table.touch();
     },
     'POST /api/lead/login': async (c) => {
       const b = await readJson(c.req);
@@ -258,7 +261,7 @@ export function createApp(db: Db, cfg: Config) {
       const still = () => !!db.token(now.row.hash) && main.newCode(now.row) === may; // somebody else can have been faster
       if (!(await main.auth.changeLead(secret, now.row.hash, still))) throw new Refused(409, 'Inzwischen gilt schon ein anderer Code.');
       json(c.res, 200, {});
-      main.release();
+      wake();
     },
     /** The helpers of the operator are in one game at a time. */
     'POST /api/lead/help-here': async (c) => {
@@ -387,11 +390,12 @@ export function createApp(db: Db, cfg: Config) {
       // a computer that already helps in this game keeps its sign-in, and its helper goes on undisturbed
       const now = c.req.headers.authorization?.replace(/^Bearer /, '');
       // (one that may go further from now on gets a new one: somebody else may have connected it, and still know the old one)
-      const same = game!.auth.who(now)?.role === 'helper' && (!roams || game!.auth.roams(now));
+      const same = game!.auth.who(now)?.role === 'helper' && (!roams || !operator() || game!.auth.roams(now));
       const token = same ? now! : game!.auth.issue('helper', String(b.name ?? 'Helfer').slice(0, 30));
       if (roams && !same) {
         game!.auth.letRoam(token);
         if (now) game!.db.dropToken(sha(now));
+        wake();
       }
       // whoever connects a computer on the page of a game wants it there, unless somebody plays elsewhere
       const there = roams && from !== undefined && games.get(from);
@@ -404,7 +408,7 @@ export function createApp(db: Db, cfg: Config) {
     const meant = c.req.headers['x-rwi-game'];
     const other = () => new Refused(400, 'In diesem Browser ist inzwischen ein anderes Spiel offen.');
     if (Object.hasOwn(routes, name)) {
-      if (meant !== undefined && c.url.pathname === '/api/lead/help-here' && meant !== leads(c)?.game.id) throw other();
+      if (meant !== undefined && c.url.pathname === '/api/lead/help-here' && meant !== (leads(c)?.game.id ?? meant)) throw other();
       return routes[name];
     }
     if (!Object.hasOwn(main.routes, name)) return;

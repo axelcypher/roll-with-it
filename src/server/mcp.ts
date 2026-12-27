@@ -126,7 +126,7 @@ export class Mcp {
   private events: Events;
   private version: string;
   private pairing: () => { url: string; code: string } | null;
-  private replaced = ''; // the evening that the last loaded adventure took the place of
+  private loaded: { before: string; after: string } | null = null; // the evenings around the last loaded adventure
   constructor(table: Table, broker: Broker, events: Events, version: string, pairing: Mcp['pairing']) {
     this.table = table;
     this.broker = broker;
@@ -211,17 +211,15 @@ export class Mcp {
       case 'lade_abenteuer': {
         if (a.bestaetigt !== true) throw new RpcError(-32602, 'bestaetigt muss true sein');
         // the same call again must not throw away an evening that has begun
-        if (
-          [this.table.evening, this.replaced].includes(String(a.abend)) &&
-          JSON.stringify(a.abenteuer) === JSON.stringify(this.table.adventure)
-        )
+        const again = this.loaded?.after === this.table.evening && a.abend === this.loaded.before;
+        if ((again || a.abend === this.table.evening) && JSON.stringify(a.abenteuer) === JSON.stringify(this.table.adventure))
           return { status: 'geladen', titel: this.table.adventure.title, abend: this.table.evening };
         const astray = this.astray(a.abend);
         if (astray) return astray;
         const before = this.table.evening;
         const error = this.table.load(a.abenteuer);
         if (error) return { status: 'ungueltig', grund: error };
-        this.replaced = before;
+        this.loaded = { before, after: this.table.evening };
         return { status: 'geladen', titel: this.table.adventure.title, abend: this.table.evening };
       }
     }

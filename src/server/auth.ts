@@ -73,7 +73,7 @@ export class Auth {
     if (!still()) return false;
     if (this.owner) this.db.dropHelpers(this.roaming);
     this.db.dropCodeLeads(keep);
-    this.pairings = this.pairings.filter((p) => p.roams);
+    if (this.owner) this.pairings = this.pairings.filter((p) => p.roams);
     this.db.dropRole('known');
     this.db.set('lead', salt + ':' + hash.toString('hex'));
     return true;

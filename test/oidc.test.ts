@@ -582,6 +582,7 @@ test('nothing of one game gets into another, however fast the operator changes',
   assert.equal((await mcp('notiere', { text: 'Passt nicht mehr', abend })).status, 'anderer_abend');
   assert.equal((await mcp('lade_abenteuer', { ...adventure, abend })).abend, loaded.abend, 'sent twice');
   assert.equal((await mcp('lade_abenteuer', { ...adventure, abend: before.abend })).status, 'anderer_abend');
+  assert.equal((await mcp('lade_abenteuer', { ...adventure, abend: '' })).status, 'anderer_abend');
   abend = loaded.abend;
   assert.equal((await mcp('notiere', { text: 'Passt immer noch', abend })).status, 'notiert');
 });

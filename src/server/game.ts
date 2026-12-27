@@ -99,7 +99,7 @@ export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = 
   const elsewhereFor = (row: TokenRow) => (row.name ? elsewhere() : elsewhere() && '');
   /** The account of the installation, once there is one: not everybody who knows the code spends its money. */
   const isHome = (row: TokenRow) => !!row.name && (!!house?.auth || row.name === auth.owner);
-  const mayPay = (row: TokenRow) => !homeAuth.owner || isHome(row);
+  const mayPay = (row: TokenRow) => !accounts || !homeAuth.owner || isHome(row);
   const leadView = (row: TokenRow): LeadView => ({
     rev: table.rev,
     adventureRev: table.adventureRev,
@@ -437,6 +437,11 @@ export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = 
     /** A page of the game master is open. */
     led: () => [...streams.values()].some((s) => s.role === 'lead'),
     /** The helpers go to another game. */
+    wake() {
+      broker.wake();
+      practice.wake();
+      table.touch();
+    },
     release() {
       broker.release();
       practice.release();
