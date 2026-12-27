@@ -303,9 +303,8 @@ export function createApp(db: Db, cfg: Config) {
     },
     'POST /api/lead/paid': async (c) => {
       need(c, 'lead');
-      const { on } = await readJson(c.req);
-      if (!paid || typeof on !== 'boolean') throw new Refused(400, 'Unbekannter Schritt');
-      paid.turn(on);
+      const { name } = await readJson(c.req);
+      if (!paid || (name !== null && typeof name !== 'string') || !paid.choose(name)) throw new Refused(400, 'Unbekannter Schritt');
       json(c.res, 200, {});
     },
     'POST /api/lead/pairing': async (c) => {

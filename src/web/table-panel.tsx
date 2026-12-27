@@ -139,20 +139,31 @@ export function TablePanel(p: { adv: Adventure; s: State; view: LeadView; store:
       {view.paid && (
         <>
           <p class="kosten">
-            {view.paid.names.join(' und ')} {view.paid.names.length > 1 ? 'kosten' : 'kostet'} Geld und{' '}
-            {view.paid.names.length > 1 ? 'springen' : 'springt'} nur ein, wenn sonst niemand antwortet. Heute Abend:{' '}
-            {dollars(view.paid.spent)} von höchstens {dollars(view.paid.cap)}.{' '}
-            {!view.paid.on
-              ? 'Gerade ausgeschaltet.'
-              : view.paid.full
-                ? 'Die Grenze ist erreicht, es geht ohne weiter.'
-                : view.paid.trouble.length
-                  ? `${view.paid.trouble.join(' und ')} nimmt gerade nichts an, vielleicht ist das Guthaben leer.`
+            Eine bezahlte KI springt nur ein, wenn sonst niemand antwortet. Neben der Wahl steht, was ein langer Abend etwa kostet. Heute
+            bisher: {dollars(view.paid.spent)} von höchstens {dollars(view.paid.cap)}.{' '}
+            {view.paid.full
+              ? 'Die Grenze ist erreicht, es geht ohne weiter.'
+              : view.paid.trouble
+                ? `${view.paid.chosen} nimmt gerade nichts an, vielleicht ist das Guthaben leer.`
+                : view.paid.offers.some((o) => o.name === view.paid!.chosen && o.to > view.paid!.cap)
+                  ? 'An einem langen Abend kann diese Grenze vor dem Ende erreicht sein.'
                   : ''}
           </p>
-          <button class="mini" onClick={() => attempt(() => api('/api/lead/paid', { on: !view.paid!.on }))}>
-            {view.paid.on ? 'Ausschalten' : 'Einschalten'}
-          </button>
+          <div class="wer" role="group" aria-label="Bezahlte KI">
+            {[null, ...view.paid.offers].map((o) => {
+              const name = o?.name ?? null;
+              return (
+                <button
+                  key={name}
+                  class={view.paid!.chosen === name ? 'mini da' : 'mini'}
+                  aria-pressed={view.paid!.chosen === name}
+                  onClick={() => attempt(() => api('/api/lead/paid', { name }))}
+                >
+                  {o ? `${o.name}, ${o.from} bis ${o.to} $` : 'Keine'}
+                </button>
+              );
+            })}
+          </div>
         </>
       )}
       {view.ears === 'loading' && <p>Die Spracherkennung wird gerade geladen, das passiert nur einmal.</p>}

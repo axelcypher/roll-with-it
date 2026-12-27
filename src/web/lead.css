@@ -427,6 +427,9 @@ h1 {
 .rw .mini:hover {
   background: color-mix(in srgb, var(--ink) 20%, transparent);
 }
+.rw .wer .mini.da:hover {
+  background: color-mix(in srgb, var(--ink) 88%, transparent);
+}
 .gap {
   margin-top: 20px !important;
 }

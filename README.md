@@ -16,7 +16,7 @@ scene aloud. The interface is German.
 ## Run it
 
 ```bash
-docker run -d -p 8080:8080 -v roll-with-it:/data ghcr.io/axelcypher/roll-with-it:v0.2.0
+docker run -d -p 8080:8080 -v roll-with-it:/data ghcr.io/axelcypher/roll-with-it:v0.2.1
 ```
 
 Open `/leitung`, enter the setup code from the log (`docker logs`) and choose your game master code. The same setup code resets it later. Players
@@ -32,11 +32,11 @@ open `/`. Browsers allow the microphone only over https (or on localhost), so pu
 | `SPEECH_MODEL_DIR`     | directory for the speech model (490 MB, fetched once); empty hides the microphone                                                                           |
 | `SPEECH_THREADS`       | processor threads for the speech recognition, default 4                                                                                                     |
 | `EVENT_HELPER_NAME`    | how the helper behind the MCP event is called at the table                                                                                                  |
-| `PAID_ANTHROPIC_KEY`   | key of the Claude API, asked as the last way out; empty switches it off                                                                                     |
-| `PAID_OPENAI_KEY`      | key of the OpenAI API, stands in when the Claude API fails; empty switches it off                                                                           |
+| `PAID_ANTHROPIC_KEY`   | key of the Claude API, which can then be chosen as the last way out                                                                                         |
+| `PAID_OPENAI_KEY`      | key of the OpenAI API, which can then be chosen as the last way out                                                                                         |
 | `PAID_LIMIT`           | the most both may cost together per evening (noon to noon UTC) in dollars, default 5                                                                        |
 | `PAID_ANTHROPIC_MODEL` | `claude-opus-5-6` (default) or `claude-sonnet-5-6`                                                                                                          |
-| `PAID_OPENAI_MODEL`    | `gpt-6.2-sol` (default) or `gpt-6.1-terra`                                                                                                                  |
+| `PAID_OPENAI_MODEL`    | `gpt-6.3-astra` (default, no other one is accepted)                                                                                                         |
 | `CLIENT_HEADER`        | header in which a gateway names the calling client, default `x-mcp-agent`                                                                                   |
 
 `SETUP_CODE_FILE`, `API_KEY_FILE`, `PAID_ANTHROPIC_KEY_FILE` and `PAID_OPENAI_KEY_FILE` read the value from a file.
@@ -50,11 +50,11 @@ falls back to Codex. It uses the sign-in of these programs, never an API key, an
 **Over MCP:** `/mcp` offers `antworte`, `lies_tisch`, `warte_auf_anfrage` and more, and the event `tisch.anfrage` for
 clients that can receive one. A helper on the computer is asked first; after 20 seconds of silence the event goes out.
 
-**Paid, as the last way out:** with a `PAID_…_KEY` a paid API is asked when nobody else answered or nobody else is
-connected, 35 seconds after the question at the latest. OpenAI only stands in when Claude fails. The highest possible
-price of a call is booked before it starts and corrected afterwards, so an evening never costs more than `PAID_LIMIT`.
-At the limit, with an empty credit or on any error the table simply goes on without it. "Tisch einrichten" shows the
-amount and a switch.
+**Paid, as the last way out:** with a `PAID_…_KEY` the game master can choose a paid API under "Tisch einrichten". At
+first none is chosen. It is asked when nobody else answered or nobody else is connected, 35 seconds after the question
+at the latest, and never replaced by the other one. The highest possible price of a call is booked before it starts and
+corrected afterwards, so an evening never costs more than `PAID_LIMIT`. At the limit, with an empty credit or on any
+error the table simply goes on without it.
 
 ## The adventure
 

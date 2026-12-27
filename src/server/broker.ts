@@ -40,7 +40,7 @@ export interface PushWay {
   name: string;
   last?: boolean; // costs money: only when everybody else stayed silent or nobody else is there
   ready(request?: Request): boolean; // with a request: also for exactly this one, right now
-  push(request: Request, needed: () => boolean): Promise<void>;
+  push(request: Request): Promise<void>;
 }
 export type Verdict =
   { status: 'angenommen' | 'zusatz' | 'bereits_beantwortet' | 'abgeschlossen' } | { status: 'ungueltig'; feld: string; grund: string };
@@ -270,15 +270,14 @@ export class Broker {
     if (!r.asked.length && this.hasPuller() && Date.now() - r.at < 3000) return;
     const way = this.pushWays.find((w) => (!w.last || this.worthMoney(r)) && w.ready(r) && !r.asked.includes(w.name));
     if (!way) return;
-    this.mark(r, way.name);
-    way
-      .push(r, () => this.needed(r))
-      .catch(() => {
-        r.askedAt = 0; // could not be delivered: pass it on with the next tick
-        const a = this.table.state.action;
-        if (way.last && a?.id === r.about && a.ai.status === 'wait' && a.ai.by === way.name)
-          quietly(() => this.table.apply({ type: 'aiNone', id: r.about }));
-      });
+    const { name } = way;
+    this.mark(r, name);
+    way.push(r).catch(() => {
+      r.askedAt = 0; // could not be delivered: pass it on with the next tick
+      const a = this.table.state.action;
+      if (way.last && a?.id === r.about && a.ai.status === 'wait' && a.ai.by === name)
+        quietly(() => this.table.apply({ type: 'aiNone', id: r.about }));
+    });
   }
 
   /** Somebody still waits for this answer. */

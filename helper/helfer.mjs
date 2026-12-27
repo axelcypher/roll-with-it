@@ -6,7 +6,7 @@
  *   node helfer.mjs                                goes on with the last table
  *   node helfer.mjs --probe                        measures how fast both answer, without a table
  *
- * Options: --modell NAME (Claude, default sonnet), --codex-modell NAME, --nur claude|codex
+ * Options: --modell NAME (Claude, default sonnet), --nur claude|codex
  *
  * It only uses the sign-in of the two programs. API keys in the environment are not handed on, so nothing here can
  * run up a bill there. Neither program gets tools, files or settings of this computer. No packages needed, Node 18+.
@@ -23,7 +23,7 @@ const option = (name, fallback = '') => {
   return i < 0 ? fallback : args.splice(i, 2)[1] || fallback;
 };
 const model = option('modell', 'sonnet');
-const codexModel = option('codex-modell');
+const codexModel = 'gpt-6.3-astra'; // fixed on purpose: older ones are not wanted at the table
 const only = option('nur');
 const probe = args.includes('--probe');
 const [address, code] = args.filter((a) => !a.startsWith('--'));
@@ -182,7 +182,7 @@ async function codex(system, question) {
     ...['exec', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '--sandbox', 'read-only'],
     ...NO_TOOLS,
     ...['-c', 'web_search="disabled"', '-c', 'model_reasoning_effort="low"', '--output-last-message', out],
-    ...(codexModel ? ['--model', codexModel] : []),
+    ...['--model', codexModel],
     '-',
   ]);
   child.stdout.resume();
