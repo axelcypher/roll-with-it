@@ -192,7 +192,8 @@ function act(adv: Adventure, before: State, op: Extract<ServerOp, { type: 'act' 
   const heal = example || key || friend || asked ? null : readHeal(aim, hero, adv.heroes, (h) => s.hp[h.name] ?? h.hp, foes);
   const talent = !example && !key && !heal && !idle && !!namedTalent(aim, hero);
   const sound = guessSkill(text, scene.foes.length > 0);
-  const said = sound === 'Angriff' && (!scene.foes.length || friend) ? 'Athletik' : sound; // nobody to attack here
+  const spell = /feuer(pfeil|ball|blitz|strahl)|geschoss/i.test(aim);
+  const said = sound === 'Angriff' && (!scene.foes.length || friend) ? (spell ? 'Arkane Kunde' : 'Athletik') : sound; // nobody to attack here
   const armed =
     scene.foes.length > 0 && !friend && !idle && !talent && hero.weapons.some((w) => aim.toLowerCase().includes(w.name.toLowerCase()));
   const guessed =
@@ -260,6 +261,7 @@ function act(adv: Adventure, before: State, op: Extract<ServerOp, { type: 'act' 
     why: [
       rules.why,
       !all && attack && scene.foes.filter((f) => text.includes(f.name)).length > 1 && 'Ein Angriff trifft nur einen.',
+      heal && adv.heroes.filter((h) => text.includes(h.name)).length > 1 && 'Das hilft nur einer Person auf einmal.',
       later && 'Den Trank danach als eigenen Zug eingeben.',
       gone && `${gone} liegt schon, jetzt trifft es ${next}.`,
     ]

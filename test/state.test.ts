@@ -450,3 +450,14 @@ test('heroes talking to each other need no roll and no foe, and one blow hits on
   const two = run(freshState(adv), { type: 'scene', scene: 1 }, act('Ich schlag Goblin 2 und Goblin 3')).action!;
   assert.match(two.why, /trifft nur einen/);
 });
+
+test('the same thing is only a repeat when the same is done with it', () => {
+  const twice = (a: string, b: string) => {
+    let s = run(freshState(adv), act(a, 'Finn', 'q1'), { type: 'roll', id: 'q1', n: 12 });
+    s = run(s, act(b, 'Finn', 'q2'));
+    return s.action!.tired;
+  };
+  assert.equal(twice('Ich hau auf den Tisch', 'Ich stell mich auf den Tisch'), false);
+  assert.equal(twice('Ich schleich mich zur Truhe', 'Ich klau die Truhe'), false);
+  assert.equal(twice('Ich hau auf den Tisch', 'Ich haue auf den Tisch'), true);
+});
