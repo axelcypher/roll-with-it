@@ -91,6 +91,10 @@ export class Db {
   dropRole(role: TokenRow['role'], except = '') {
     this.db.prepare('DELETE FROM token WHERE role = ? AND hash <> ?').run(role, except);
   }
+  /** Signs out every game master who came in with an account. */
+  dropAccounts() {
+    this.db.exec("DELETE FROM token WHERE role = 'lead' AND name <> ''");
+  }
   dropOldTokens(before: number) {
     this.db.prepare('DELETE FROM token WHERE seen < ?').run(before);
   }

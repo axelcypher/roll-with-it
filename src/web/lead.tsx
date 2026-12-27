@@ -1180,9 +1180,28 @@ function Live({ out }: { out: () => void }) {
   return <Table store={store} adv={store.adventure} s={s} out={out} />;
 }
 
-function Gate({ setUp, done }: { setUp: boolean; done: () => void }) {
+interface Entry {
+  setUp: boolean;
+  in: boolean;
+  account: { label: string; url: string } | null;
+}
+const REASONS = new Map(
+  Object.entries({
+    abgelaufen: 'Die Anmeldung hat zu lange gedauert. Bitte noch einmal versuchen.',
+    nicht_erlaubt: 'Dieses Konto darf hier nicht leiten.',
+    erst_code: 'Für diesen Tisch gibt es schon einen Leitungscode. Gib ihn einmal ein, danach reicht dein Konto.',
+    fehler: 'Die Anmeldung mit dem Konto hat nicht geklappt. Mit dem Code kommst du trotzdem hinein.',
+  }),
+);
+/** Why the way over the account did not work; said once, a reload does not repeat it. */
+const reason = new URLSearchParams(location.search).get('anmeldung');
+const refused = REASONS.get(reason ?? '') ?? '';
+if (reason) history.replaceState(null, '', location.pathname);
+
+function Gate({ setUp, account, done }: Omit<Entry, 'in'> & { done: () => void }) {
   const [first, setFirst] = useState(!setUp);
-  const [error, setError] = useState('');
+  const [byCode, setByCode] = useState(!account || reason === 'erst_code');
+  const [error, setError] = useState(refused);
   const [busy, setBusy] = useState(false);
   const send = async (e: Event) => {
     e.preventDefault();
@@ -1208,38 +1227,58 @@ function Gate({ setUp, done }: { setUp: boolean; done: () => void }) {
           <Logo />
           <b>Roll with It</b>
         </div>
-        <h1>{first ? 'Dein Leitungscode' : 'Für die Spielleitung'}</h1>
+        <h1>{first && byCode ? 'Dein Leitungscode' : 'Für die Spielleitung'}</h1>
         <p>
-          {first
-            ? 'Leg fest, womit du dich hier anmeldest. Den Einrichtungscode findest du dort, wo die App eingerichtet wurde.'
-            : 'Hier stehen alle Geheimnisse des Abends. Melde dich mit deinem Leitungscode an.'}
+          {!byCode
+            ? 'Hier stehen alle Geheimnisse des Abends.'
+            : first
+              ? 'Leg fest, womit du dich hier anmeldest. Den Einrichtungscode findest du dort, wo die App eingerichtet wurde.'
+              : 'Hier stehen alle Geheimnisse des Abends. Melde dich mit deinem Leitungscode an.'}
         </p>
-        {first && (
+        {byCode && first && (
           <label>
             <span>Einrichtungscode</span>
             <input name="setup" autocomplete="off" autocapitalize="characters" required />
           </label>
         )}
-        <label>
-          <span>{first ? 'Neuer Leitungscode, mindestens 6 Zeichen' : 'Leitungscode'}</span>
-          <input
-            name="code"
-            type="password"
-            autocomplete={first ? 'new-password' : 'current-password'}
-            minLength={first ? 6 : 1}
-            required
-          />
-        </label>
+        {byCode && (
+          <label>
+            <span>{first ? 'Neuer Leitungscode, mindestens 6 Zeichen' : 'Leitungscode'}</span>
+            <input
+              name="code"
+              type="password"
+              autocomplete={first ? 'new-password' : 'current-password'}
+              minLength={first ? 6 : 1}
+              required
+            />
+          </label>
+        )}
         {error && (
           <p class="fehler" role="alert">
             {error}
           </p>
         )}
-        <button class="solid" disabled={busy}>
-          {first ? 'Festlegen' : 'Anmelden'}
-        </button>
-        {setUp && (
-          <button type="button" class="link" onClick={() => (setFirst(!first), setError(''))}>
+        {byCode ? (
+          <button key="send" class="solid" disabled={busy}>
+            {first ? 'Festlegen' : 'Anmelden'}
+          </button>
+        ) : (
+          <a key="account" class="solid" href={account!.url}>
+            Mit {account!.label} anmelden
+          </a>
+        )}
+        {account &&
+          (byCode ? (
+            <a key="other" class="link" href={account.url}>
+              Mit {account.label} anmelden
+            </a>
+          ) : (
+            <button key="way" type="button" class="link" onClick={() => (setByCode(true), setError(''))}>
+              {setUp ? 'Mit Leitungscode anmelden' : 'Mit Einrichtungscode beginnen'}
+            </button>
+          ))}
+        {byCode && setUp && (
+          <button key="first" type="button" class="link" onClick={() => (setFirst(!first), setError(''))}>
             {first ? 'Zurück zur Anmeldung' : 'Code vergessen?'}
           </button>
         )}
@@ -1252,11 +1291,11 @@ function Gate({ setUp, done }: { setUp: boolean; done: () => void }) {
 }
 
 function App() {
-  const [status, setStatus] = useState<{ setUp: boolean; in: boolean } | null>(null);
+  const [status, setStatus] = useState<Entry | null>(null);
   const [failed, setFailed] = useState(false);
   const check = () => {
     setStatus(null);
-    api<{ setUp: boolean; in: boolean }>('/api/lead/status').then(
+    api<Entry>('/api/lead/status').then(
       (v) => (setFailed(false), setStatus(v)),
       () => {
         setFailed(true);
@@ -1266,7 +1305,7 @@ function App() {
   };
   useEffect(check, []);
   if (!status) return <p class="lade">{failed ? 'Der Server antwortet nicht. Ich versuche es weiter.' : 'Einen Moment …'}</p>;
-  return status.in ? <Live out={check} /> : <Gate key={String(status.setUp)} setUp={status.setUp} done={check} />;
+  return status.in ? <Live out={check} /> : <Gate key={String(status.setUp)} setUp={status.setUp} account={status.account} done={check} />;
 }
 
 render(<App />, document.getElementById('app')!);
