@@ -2,7 +2,7 @@ import { render } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { announce } from '../shared/announce.ts';
 import { dice } from '../shared/dice.ts';
-import { ASK, FAST, RESULT } from '../shared/words.ts';
+import { ASK, FAST, FOE_CALL, RESULT } from '../shared/words.ts';
 import {
   bonusOf,
   damageDice,
@@ -245,7 +245,7 @@ function AskView(p: { adv: Adventure; scene: Scene; a: Action; hp: number; adjus
   const [open, setOpen] = useState(false);
   const hero = heroOf(adv, a.who);
   const foe = a.foe == null ? null : scene.foes[a.foe];
-  const said = a.foeTurn ? fill(scene.foe?.call ?? '{Z} stürzt sich auf {N}.', adv, scene, a) : ASK[a.ask % ASK.length];
+  const said = a.foeTurn ? fill(scene.foe?.call ?? FOE_CALL, adv, scene, a) : ASK[a.ask % ASK.length];
   const lines = announce(adv, scene, a);
   const skills = [
     'Angriff',

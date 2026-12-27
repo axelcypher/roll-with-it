@@ -370,3 +370,55 @@ test('the page offers the words before a roll, and an empty rehearsal keeps the 
   assert.equal(said().length, before);
   assert.ok(p.view('off', 'x').faces.Tilda);
 });
+
+test('a call for the roll always counts again, also after three reminders', async (t) => {
+  const { p, table, asks, run } = room(t);
+  p.start(true, 'calm', []);
+  asks.set('Finn', { id: 'a1', skill: 'Athletik', mode: 0, weapon: null });
+  table.touch();
+  await run(120_000, () => says('Moment noch.'));
+  p.say('Selma, welchen Würfel nimmst du?');
+  await run(5000, () => says('Los!', 'Athletik'));
+  assert.equal(table.state.rolls.filter((r) => r.who === 'Finn').length, 0, 'Selma was meant');
+  p.say('Finn, wirf jetzt bitte Athletik!');
+  await run(5000, () => says('Los!', 'Athletik'));
+  assert.equal(table.state.rolls.filter((r) => r.who === 'Finn').length, 1);
+});
+
+test('a restart neither rolls twice nor ends a break', async (t) => {
+  const { p, table, asks, run, make } = room(t);
+  p.start(true, 'calm', []);
+  asks.set('Finn', { id: 'a1', skill: 'Athletik', mode: 0, weapon: null });
+  table.touch();
+  p.say('Finn, wirf!');
+  await run(5000, () => says('Los!', 'Athletik'));
+  p.pause(true);
+  p.stop();
+  const later = make();
+  t.after(() => later.stop());
+  assert.equal(later.view('off', 'x').paused, 'hand');
+  later.pause(false);
+  later.watch();
+  const from = table.state.rolls.length;
+  assert.equal(from, 1);
+  table.touch();
+  later.say('Finn, wirf!');
+  later.tick();
+  const j = await later.next('pc', [...BOTH], 5);
+  assert.notEqual(j && /Wurf/.test(j.news) && j.hero, 'Finn');
+});
+
+test('every question from a break is answered, and a lost answer is asked for again', async (t) => {
+  const { p, jobs, run } = room(t);
+  p.start(true, 'calm', []);
+  await run(250);
+  p.pause(true);
+  p.say('Finn, was tust du?');
+  p.say('Selma, und du?');
+  p.pause(false);
+  let first = true;
+  await run(6000, () => (first ? ((first = false), 'Kaputt') : says('Ich warte.')));
+  const asked = jobs.map((j) => j.hero);
+  assert.ok(asked.includes('Finn') && asked.includes('Selma'));
+  assert.equal(jobs.filter((j) => j.hero === jobs[0]!.hero).length >= 2, true);
+});

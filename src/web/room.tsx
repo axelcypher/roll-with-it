@@ -16,9 +16,10 @@ const PACES: [Pace, string][] = [
   ['wild', 'Wild'],
 ];
 const PAUSED: Record<Exclude<RoomView['paused'], ''>, string> = {
-  hand: 'Pause. Niemand redet und nichts wird verbraucht.',
+  hand: 'Pause. Niemand redet und nichts wird verbraucht. Was du jetzt fragst, beantworten sie danach.',
   silence: 'Von dir kam acht Minuten nichts, deshalb warten alle. Schreib etwas, dann geht es weiter.',
-  limit: 'Die Bremse hat gegriffen, damit dein Abo nicht leer wird. In einer Stunde sind wieder Antworten frei, spätestens morgen Mittag.',
+  limit:
+    'Die Bremse hat gegriffen, damit dein Abo nicht leer wird. In einer Stunde sind wieder Antworten frei, spätestens morgen Mittag. Schreib dann einfach weiter.',
   trouble: 'Die KI-Spieler antworten gerade nicht.',
 };
 /** Whoever was interrupted: only what was said to the end, if there is a whole sentence. */
@@ -48,7 +49,7 @@ function Speech({ m }: { m: Said }) {
     const timer = setInterval(() => again((n) => n + 1), 90);
     return () => clearInterval(timer);
   }, [!!on]);
-  if (!on) return <>{m.text}</>;
+  if (!on) return <>{m.text.replace(/ –$/, '\u00a0–')}</>;
   const words = m.text.split(' ');
   const part = Math.min(1, (performance.now() - start.current) / on.ms);
   return (
@@ -73,6 +74,13 @@ function Talk({ view, take }: { view: RoomView; take?: (m: Said) => void }) {
     watch.observe(e);
     return () => watch.disconnect();
   }, []);
+  const own = view.messages.findLast((m) => !m.who && m.kind === 'say')?.id;
+  // whoever says something wants to see what comes of it
+  useLayoutEffect(() => {
+    stick.current = true;
+    setBelow(false);
+    down();
+  }, [own]);
   const { faces } = view;
   // the last words of everybody can be taken over at a glance, older ones when pointed at
   const latest = new Set(view.players.map((p) => view.messages.findLast((m) => m.who === p.name && m.kind === 'say')?.id));
@@ -186,7 +194,7 @@ function Players({ view }: { view: RoomView }) {
             </p>
             <p class="tut">
               {p.ask
-                ? `soll würfeln: ${p.ask}`
+                ? `Wurf offen: ${p.ask}`
                 : p.doing === 'talks'
                   ? 'redet'
                   : p.doing === 'thinks'
@@ -241,7 +249,7 @@ function Computer({ view, attempt }: { view: RoomView; attempt: Try }) {
   );
 }
 
-function Start({ view, attempt, look }: { view: RoomView; attempt: Try; look: () => void }) {
+function Start({ view, attempt, look, back }: { view: RoomView; attempt: Try; look: () => void; back: boolean }) {
   const [own, setOwn] = useState(true);
   const [pace, setPace] = useState<Pace>(view.pace);
   const [busy, setBusy] = useState(false);
@@ -249,6 +257,7 @@ function Start({ view, attempt, look }: { view: RoomView; attempt: Try; look: ()
   return (
     <div class="los">
       <h1>Üben mit KI-Spielern</h1>
+      {back && <p class="zurueck">Die Übung ist zu Ende. Dein richtiger Abend ist wieder da, so wie vorher.</p>}
       <p class="worum">
         Du leitest wie am echten Abend, nur sitzen Modelle aus deinen Abos am Tisch. Sie sehen dasselbe wie sonst die Handys. Dein Abend
         wird beiseitegelegt und kommt nach der Übung unverändert zurück.
@@ -409,6 +418,7 @@ function Room({ out }: { out: () => void }) {
   const [note, setNote] = useState('');
   const [sure, setSure] = useState(false);
   const [look, setLook] = useState(false);
+  const [back, setBack] = useState(false);
   const [light, setLight] = useStored('hell', false);
   useEffect(() => live<RoomView>('/api/room/live', { data: setView, up: setUp, bye: out }), []);
   useEffect(() => {
@@ -451,7 +461,7 @@ function Room({ out }: { out: () => void }) {
                   class="mini"
                   onClick={() => {
                     setSure(false);
-                    attempt(() => api('/api/room/end', {}));
+                    attempt(() => api('/api/room/end', {})).then(setBack);
                   }}
                 >
                   Ja, beenden
@@ -506,6 +516,8 @@ function Room({ out }: { out: () => void }) {
                 </p>
               ) : note ? (
                 <p>{note}</p>
+              ) : view.rolled ? (
+                <p>{view.rolled} hat gewürfelt. Übernimm die Zahl auf der Leitungsseite.</p>
               ) : (
                 view.saving && <p class="leise">Alle reden jetzt etwas weniger, damit dein Abo für diese Stunde reicht.</p>
               )}
@@ -523,7 +535,7 @@ function Room({ out }: { out: () => void }) {
           </section>
         </div>
       ) : (
-        <Start view={view} attempt={attempt} look={() => setLook(true)} />
+        <Start view={view} attempt={attempt} look={() => setLook(true)} back={back} />
       )}
     </div>
   );

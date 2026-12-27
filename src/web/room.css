@@ -166,7 +166,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  color: var(--k);
+  color: var(--gold);
   font-weight: 600;
   font-size: 16.5px;
 }
@@ -273,10 +273,9 @@
 }
 .vorlage p {
   flex: 1;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
+  max-height: 8.6em;
+  overflow: auto;
+  scrollbar-width: thin;
   color: var(--mut);
   font:
     500 16.5px/1.4 Fraunces,
@@ -458,4 +457,15 @@
 .stand code {
   font: inherit;
   white-space: nowrap;
+}
+
+.raum :is(.sp, .du) p {
+  overflow-wrap: anywhere;
+}
+.raum .du {
+  min-width: 0;
+}
+.zurueck {
+  color: var(--gold);
+  font-weight: 600;
 }

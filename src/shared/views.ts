@@ -73,6 +73,7 @@ export interface RoomView {
   messages: Said[];
   faces: Record<string, string>; // name -> portrait, also when the rehearsal is over
   reading: { id: string; text: string; ask?: string } | null; // what the page of the game master shows to read aloud; `ask`: a question before it
+  rolled: string | null; // whose number waits on the page of the game master
   used: { claude: number; codex: number; claudeMax: number; codexMax: number };
   ears: LeadView['ears'];
   version: string;
