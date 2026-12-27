@@ -1,0 +1,27 @@
+name: Helper
+
+# the helper runs on the computer of the game master, so it is tried on the systems that people have there
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ['helper/**', 'src/shared/connect.ts', 'src/server/mcp.ts', 'test/helper.test.ts', '.github/workflows/helper.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  helper:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: node --disable-warning=ExperimentalWarning --test --test-reporter=spec test/helper.test.ts

@@ -4,11 +4,13 @@ import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
+import { STOP_COMMAND } from '../src/shared/connect.ts';
 import { Db } from '../src/server/db.ts';
 
+const WINDOWS = process.platform === 'win32';
 const CLAUDE = `#!/usr/bin/env node
 if (process.argv[2] === 'auth') {
   console.log(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai' }));
@@ -37,24 +39,52 @@ async function start(t: TestContext) {
   await new Promise<void>((done) => app.server.listen(0, '127.0.0.1', done));
   const url = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
   const home = mkdtempSync(join(tmpdir(), 'rwi-home-'));
-  mkdirSync(join(home, 'bin'));
-  symlinkSync(process.execPath, join(home, 'bin/node')); // and nothing else that is installed beside it
-  writeFileSync(join(home, 'bin/claude'), CLAUDE);
-  chmodSync(join(home, 'bin/claude'), 0o755);
+  const bin = join(home, 'bin');
+  mkdirSync(bin);
+  if (WINDOWS) {
+    // as npm does it there: a .cmd, and the real program in a folder beside it
+    const folder = join(bin, 'node_modules/@anthropic-ai/claude-code');
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, 'package.json'), JSON.stringify({ bin: { claude: 'cli.js' } }));
+    writeFileSync(join(folder, 'cli.js'), CLAUDE);
+    writeFileSync(join(bin, 'claude.cmd'), '@exit /b 1');
+    writeFileSync(join(bin, 'node.cmd'), `@"${process.execPath}" %*`);
+  } else {
+    symlinkSync(process.execPath, join(bin, 'node')); // and nothing else that is installed beside it
+    writeFileSync(join(bin, 'claude'), CLAUDE);
+    chmodSync(join(bin, 'claude'), 0o755);
+  }
+  const system = Object.fromEntries(
+    Object.entries(process.env).filter(([k]) => /^(SystemRoot|windir|ComSpec|PATHEXT|TEMP|TMP|SystemDrive|PSModulePath)$/i.test(k)),
+  );
+  const root = process.env.SystemRoot;
   const env = {
-    PATH: join(home, 'bin') + ':/usr/bin:/bin',
+    ...(WINDOWS ? system : {}),
+    PATH: WINDOWS
+      ? `${dirname(process.execPath)};${bin};${root}\\System32;${root}\\System32\\WindowsPowerShell\\v1.0`
+      : bin + ':/usr/bin:/bin',
     HOME: home,
+    USERPROFILE: home,
     CLAUDECODE: '1',
     CLAUDE_CODE_ENTRYPOINT: 'cli',
   };
-  const sh = (command: string, more: object = {}) =>
+  let scripts = 0;
+  /** In the shell that people have there: sh, or on Windows PowerShell and sometimes cmd. */
+  const sh = (command: string, more: object = {}, cmd = false) =>
     new Promise<{ code: number | null; text: string }>((done) => {
-      const child = spawn('sh', ['-c', command], { env: { ...env, ...more } });
+      const script = join(home, `run-${++scripts}.${cmd ? 'cmd' : 'ps1'}`);
+      if (WINDOWS) writeFileSync(script, cmd ? '@' + command : `\ufeff${command}\nexit $LASTEXITCODE`);
+      const [first, ...params] = !WINDOWS
+        ? ['sh', '-c', command]
+        : cmd
+          ? ['cmd', '/d', '/c', script]
+          : ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script];
+      const child = spawn(first!, params, { env: { ...env, ...more } });
       let text = '';
       for (const out of [child.stdout, child.stderr]) out.on('data', (d) => (text += d));
       child.on('close', (code) => done({ code, text }));
     });
-  const stop = () => sh('node ~/.local/share/roll-with-it/helfer.mjs --stopp');
+  const stop = () => sh(STOP_COMMAND);
   t.after(async () => {
     await stop();
     app.close();
@@ -99,7 +129,7 @@ test('one call gives a command that connects this computer and goes on in the ba
   const pid = readFileSync(join(home, '.config/roll-with-it/helfer.pid'), 'utf8');
   assert.equal((await post('/api/helper/pair', { code })).status, 200, 'the code on the page still works');
 
-  const again = await sh((await connect()).befehl!);
+  const again = await sh((await connect()).befehl!, {}, WINDOWS);
   assert.equal(again.code, 0);
   assert.match(again.text, /läuft schon/);
   assert.equal(readFileSync(join(home, '.config/roll-with-it/helfer.pid'), 'utf8'), pid, 'the running one is left alone');
@@ -112,7 +142,7 @@ test('one call gives a command that connects this computer and goes on in the ba
   const sandbox = await sh((await connect()).befehl!, { CODEX_SANDBOX_NETWORK_DISABLED: '1' });
   assert.equal(sandbox.code, 1);
   assert.match(sandbox.text, /Sandbox/);
-  const old = await sh(`node ~/.local/share/roll-with-it/helfer.mjs --start ${url} FALSCH22`);
+  const old = await sh(`node "$HOME/.local/share/roll-with-it/helfer.mjs" --start ${url} FALSCH22`);
   assert.equal(old.code, 0, 'the stored sign-in is enough, whatever the code is');
   await stop();
 
@@ -133,7 +163,7 @@ test('what goes wrong is said at once and in plain words', async (t) => {
   for (let i = 0; i < 8; i++) await connect();
   assert.equal((await post('/api/helper/pair', { code })).status, 200, 'many fetched codes do not push out the one on the page');
 
-  rmSync(join(home, 'bin/claude'));
+  rmSync(join(home, WINDOWS ? 'bin/claude.cmd' : 'bin/claude'));
   const none = await sh((await connect()).befehl!);
   assert.equal(none.code, 1);
   assert.match(none.text, /Weder Claude Code noch Codex ist installiert/);

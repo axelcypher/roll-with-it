@@ -14,9 +14,9 @@
  * run up a bill there. Neither program gets tools, files or settings of this computer. No packages needed, Node 18+.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, hostname, tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 
@@ -45,40 +45,97 @@ if (env.CODEX_SANDBOX_NETWORK_DISABLED === '1' && !probe) {
   console.error('Codex hat diesen Befehl in seiner Sandbox ohne Netz gestartet. Bitte mit Freigabe außerhalb der Sandbox ausführen.');
   process.exit(1);
 }
+// Claude Code need not be on the PATH (the desktop app brings its own), but it tells its children where it is
+env.RWI_CLAUDE ??= env.CLAUDE_CODE_EXECPATH ?? '';
 for (const key of Object.keys(env))
   if (/^(CLAUDECODE|CLAUDE_CODE_(?!OAUTH_TOKEN$)\w+|CLAUDE_(EFFORT|PID)|CODEX_(?!HOME$)\w+)$/.test(key)) delete env[key];
+const WINDOWS = process.platform === 'win32';
 const dir = mkdtempSync(join(tmpdir(), 'roll-with-it-'));
 const store = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'roll-with-it');
 const file = join(store, 'helfer.json');
 const pidFile = join(store, 'helfer.pid');
 const logFile = join(store, 'helfer.log');
+if (env.RWI_LOG) {
+  const log = env.RWI_LOG; // in the background on Windows there is nowhere else to write to
+  delete env.RWI_LOG;
+  console.log = console.error = (text) => appendFileSync(log, text + '\n');
+  process.on('uncaughtException', (e) => (console.error(e.stack), quit(1)));
+}
+const powershell = (script, more = {}) =>
+  spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], {
+    encoding: 'utf8',
+    windowsHide: true,
+    env: { ...env, ...more },
+  }).stdout?.trim() ?? '';
 /** When and as what a process was started; after a restart its number can belong to something else. */
 const about = (pid) =>
-  spawnSync('ps', ['-p', String(pid), '-o', 'lstart=,args='], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } }).stdout?.trim() ??
-  '';
+  WINDOWS
+    ? powershell(
+        `Get-CimInstance Win32_Process -Filter 'ProcessId=${Number(pid)}' | ForEach-Object { "$($_.CreationDate.Ticks) $($_.CommandLine)" }`,
+      )
+    : (spawnSync('ps', ['-p', String(pid), '-o', 'lstart=,args='], { encoding: 'utf8', env: { ...env, LC_ALL: 'C' } }).stdout?.trim() ??
+      '');
+const written = () => {
+  try {
+    const [pid, what, folder] = readFileSync(pidFile, 'utf8').split('\n');
+    return { pid: Number(pid), what, folder };
+  } catch {
+    return { pid: 0 };
+  }
+};
 /** The helper that runs on this computer, or 0. */
 function runningPid() {
-  try {
-    const [pid, what] = readFileSync(pidFile, 'utf8').split('\n');
-    return what && about(pid) === what ? Number(pid) : 0;
-  } catch {
-    return 0;
-  }
+  const { pid, what } = written();
+  return what && about(pid) === what ? pid : 0;
 }
+/** Ends it with everything that it started. */
+function end(pid) {
+  if (!WINDOWS) return process.kill(pid);
+  // there it can not tidy up by itself
+  const { folder } = written();
+  spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true });
+  rmSync(pidFile, { force: true });
+  if (folder?.startsWith(join(tmpdir(), 'roll-with-it-')))
+    rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+}
+let table = null; // where the helper belongs to
 const children = new Set();
 const say = (text) => console.log(`${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}  ${text}`);
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 const quit = (n = 0) => {
   for (const c of children) c.kill();
-  if (runningPid() === process.pid) rmSync(pidFile, { force: true });
-  rmSync(dir, { recursive: true, force: true });
+  if (written().pid === process.pid) rmSync(pidFile, { force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   process.exit(n);
 };
 process.on('SIGINT', () => quit());
 process.on('SIGTERM', () => quit());
 
+const PACKAGES = { claude: '@anthropic-ai/claude-code', codex: '@openai/codex' };
+/** On Windows npm installs a .cmd, which can not be started without a shell; what stands behind it can. */
+function program(command) {
+  const name = WINDOWS ? command + '.exe' : command;
+  const paths = (env.PATH ?? env.Path ?? '').split(delimiter).filter(Boolean);
+  if (WINDOWS && env.APPDATA) paths.push(join(env.APPDATA, 'npm'));
+  paths.push(join(homedir(), '.local', 'bin'));
+  for (const p of paths) {
+    if (existsSync(join(p, name))) return [join(p, name)];
+    if (!WINDOWS || !existsSync(join(p, command + '.cmd'))) continue;
+    try {
+      const folder = join(p, 'node_modules', PACKAGES[command]);
+      const { bin } = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8'));
+      const target = join(folder, typeof bin === 'string' ? bin : bin[command]);
+      return target.endsWith('.exe') ? [target] : [process.execPath, target];
+    } catch {
+      // a .cmd of something else
+    }
+  }
+  const told = command === 'claude' && [env.RWI_CLAUDE, table?.claude].find((p) => p && existsSync(p));
+  return [told || name];
+}
 function run(command, params) {
-  const child = spawn(command, params, { cwd: dir, env, stdio: ['pipe', 'pipe', 'pipe'] });
+  const [first, ...more] = program(command);
+  const child = spawn(first, [...more, ...params], { cwd: dir, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   children.add(child);
   child.on('close', () => children.delete(child));
   child.stdin.on('error', () => {});
@@ -322,11 +379,10 @@ if (probe) {
 // --- the table ---
 if (stop) {
   const pid = runningPid();
-  if (pid) process.kill(pid);
+  if (pid) end(pid);
   say(pid ? 'Der Helfer ist beendet.' : 'Es läuft kein Helfer.');
   quit();
 }
-let table = null;
 try {
   table = JSON.parse(readFileSync(file, 'utf8'));
 } catch {
@@ -371,16 +427,16 @@ if (address && code) {
         quit();
       }
     } else {
-      const next = { url };
+      const next = { url, claude: env.RWI_CLAUDE };
       const before = table;
       table = next;
       try {
-        next.token = (await call('/api/helper/pair', { code, name: 'Laptop' })).token;
+        next.token = (await call('/api/helper/pair', { code, name: hostname() })).token;
       } catch (e) {
         table = before;
         throw e;
       }
-      if (pid) process.kill(pid); // it belongs to another table, or is no longer let in
+      if (pid) end(pid); // it belongs to another table, or is no longer let in
       mkdirSync(store, { recursive: true, mode: 0o700 });
       writeFileSync(file, JSON.stringify(table), { mode: 0o600 });
       chmodSync(file, 0o600);
@@ -395,7 +451,7 @@ if (address && code) {
 }
 if (!table?.token) {
   console.error(
-    'So geht es: node helfer.mjs https://adresse-der-app CODE\nDen Code zeigt die App unter "Tisch einrichten", "Laptop verbinden".',
+    'So geht es: node helfer.mjs https://adresse-der-app CODE\nDen Code zeigt die App unter "Tisch einrichten", "Rechner verbinden".',
   );
   quit(1);
 }
@@ -406,30 +462,58 @@ if (start) {
   } catch (e) {
     console.error(
       e instanceof Gone
-        ? 'Dieser Laptop ist nicht mehr verbunden. Bitte neu koppeln.'
+        ? 'Dieser Rechner ist nicht mehr verbunden. Bitte neu koppeln.'
         : `Die App ist nicht erreichbar (${e.cause?.code ?? e.message}).`,
     );
     quit(1);
   }
   const log = openSync(logFile, 'w', 0o600);
   const rest = [...(model === 'sonnet' ? [] : ['--modell', model]), ...(only ? ['--nur', only] : [])];
-  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), ...rest], { detached: true, stdio: ['ignore', log, log], env });
+  const params = [fileURLToPath(import.meta.url), ...rest];
   let over = null;
-  child.on('exit', (n) => (over = n ?? 1));
-  child.on('error', () => (over = 1));
+  if (WINDOWS) {
+    // what Claude Code starts itself ends together with its session, so Windows has to start it
+    const line = [process.execPath, ...params].map((x) => `"${x}"`).join(' ');
+    const pid = Number(
+      powershell(
+        `$line = $env:RWI_LINE; Remove-Item env:RWI_LINE
+$vars = [string[]](Get-ChildItem env: | ForEach-Object { $_.Name + '=' + $_.Value })
+$how = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0; EnvironmentVariables = $vars }
+(Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $line; ProcessStartupInformation = $how }).ProcessId`,
+        { RWI_LINE: line, RWI_LOG: logFile },
+      ),
+    );
+    if (!pid) {
+      console.error('Windows konnte den Helfer nicht im Hintergrund starten. Ohne --start läuft er in diesem Fenster.');
+      quit(1);
+    }
+    const look = setInterval(() => {
+      try {
+        process.kill(pid, 0);
+      } catch (e) {
+        if (e.code !== 'ESRCH') return;
+        clearInterval(look);
+        over = /läuft schon/.test(readFileSync(logFile, 'utf8')) ? 0 : 1;
+      }
+    }, 500);
+  } else {
+    const child = spawn(process.execPath, params, { detached: true, stdio: ['ignore', log, log], env });
+    child.on('exit', (n) => (over = n ?? 1));
+    child.on('error', () => (over = 1));
+    child.unref();
+  }
   const until = Date.now() + 110_000;
   const text = () => readFileSync(logFile, 'utf8').trim();
   while (over === null && Date.now() < until && !/ist bereit|antwortet kein Programm/.test(text())) await wait(300);
   console.log(text());
   if (over) console.error('Der Helfer hat sich beendet.');
   if (over !== null) quit(over);
-  console.log(`Der Helfer läuft im Hintergrund weiter. Protokoll: ${logFile}, beenden: node ${fileURLToPath(import.meta.url)} --stopp`);
-  child.unref();
+  console.log(`Der Helfer läuft im Hintergrund weiter. Protokoll: ${logFile}, beenden: node "${fileURLToPath(import.meta.url)}" --stopp`);
   quit();
 }
 try {
   if (!runningPid()) rmSync(pidFile, { force: true });
-  writeFileSync(pidFile, `${process.pid}\n${about(process.pid)}`, { mode: 0o600, flag: 'wx' });
+  writeFileSync(pidFile, [process.pid, about(process.pid), dir].join('\n'), { mode: 0o600, flag: 'wx' });
 } catch (e) {
   if (e.code !== 'EEXIST') throw e;
   say('Der Helfer läuft schon.'); // two were started at the same moment
@@ -442,7 +526,7 @@ while (!system) {
     system = systemOf(await call('/api/helper/guide'));
   } catch (e) {
     if (e instanceof Gone) {
-      console.error('Dieser Laptop ist nicht mehr verbunden. Bitte in der App "Laptop verbinden" drücken und neu koppeln.');
+      console.error('Dieser Rechner ist nicht mehr verbunden. Bitte in der App "Rechner verbinden" drücken und neu koppeln.');
       quit(1);
     }
     say(`Die App ist nicht erreichbar (${e.cause?.code ?? e.message}). Ich versuche es weiter.`);
@@ -480,7 +564,7 @@ for (;;) {
     request = (await call('/api/helper/next', { name })).request;
   } catch (e) {
     if (e instanceof Gone) {
-      console.error('Dieser Laptop ist nicht mehr verbunden. Bitte in der App neu koppeln.');
+      console.error('Dieser Rechner ist nicht mehr verbunden. Bitte in der App neu koppeln.');
       quit(1);
     }
     await wait(2000);

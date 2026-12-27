@@ -16,7 +16,7 @@ scene aloud. The interface is German.
 ## Run it
 
 ```bash
-docker run -d -p 8080:8080 -v roll-with-it:/data ghcr.io/axelcypher/roll-with-it:v0.3.0
+docker run -d -p 8080:8080 -v roll-with-it:/data ghcr.io/axelcypher/roll-with-it:v0.3.1
 ```
 
 Open `/leitung`, enter the setup code from the log (`docker logs`) and choose your game master code. The same setup code resets it later. Players
@@ -43,12 +43,12 @@ open `/`. Browsers allow the microphone only over https (or on localhost), so pu
 
 ## Helpers
 
-**On a computer:** "Tisch einrichten", "Laptop verbinden" shows two commands. The helper keeps Claude Code warm and
+**On a computer:** "Tisch einrichten", "Rechner verbinden" shows one command for Windows, macOS and Linux. The helper keeps Claude Code warm and
 falls back to Codex. It uses the sign-in of these programs, never an API key, and gives them no tools and no files.
 `node helfer.mjs --probe` measures how fast they answer.
 
-Where Claude Code or Codex on that computer can reach `/mcp`, one sentence is enough: "Verbinde diesen Laptop mit Roll
-with It." The tool `verbinde_laptop` hands over the command with a fresh code, and the helper goes on in the background
+Where Claude Code or Codex on that computer can reach `/mcp`, one sentence is enough: "Verbinde diesen Rechner mit
+Roll with It." The tool `verbinde_laptop` hands over the command with a fresh code, and the helper goes on in the background
 (`--stopp` ends it). A helper that is already connected is left alone.
 
 **Over MCP:** `/mcp` offers `antworte`, `lies_tisch`, `warte_auf_anfrage` and more, and the event `tisch.anfrage` for

@@ -1,6 +1,7 @@
 /** Who plays, how players and helpers get in, and which adventure is on the table. */
 import qrcode from 'qrcode-generator';
 import { useRef, useState } from 'preact/hooks';
+import { connectCommand } from '../shared/connect.ts';
 import type { Adventure, State } from '../shared/types.ts';
 import type { LeadView } from '../shared/views.ts';
 import { api, sayError } from './common.ts';
@@ -128,12 +129,12 @@ export function TablePanel(p: { adv: Adventure; s: State; view: LeadView; store:
       </p>
       {pairing ? (
         <>
-          <p>Auf dem Laptop im Terminal, gilt 10 Minuten und nur einmal:</p>
-          <pre>{`curl -fsSO ${location.origin}/helfer.mjs\nnode helfer.mjs ${location.origin} ${pairing}`}</pre>
+          <p>Auf deinem Rechner im Terminal, gilt 10 Minuten und nur einmal. Der Helfer läuft danach im Hintergrund:</p>
+          <pre>{connectCommand(location.origin, pairing)}</pre>
         </>
       ) : (
         <button class="mini" onClick={() => attempt(async () => setPairing((await api<{ code: string }>('/api/lead/pairing', {})).code))}>
-          Laptop verbinden
+          Rechner verbinden
         </button>
       )}
       {view.paid && (
