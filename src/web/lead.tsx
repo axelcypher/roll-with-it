@@ -779,7 +779,7 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
 
       <main>
         <section class="text" aria-live="polite">
-          {phase === 'open' && !ended && (
+          {phase === 'open' && (
             <>
               <p class="lab">
                 {ended
