@@ -1976,6 +1976,10 @@ body {
 .tor .solid {
   background: var(--gold);
 }
+.tor a.solid {
+  line-height: 56px;
+  text-decoration: none;
+}
 .tor .fehler {
   color: var(--s);
   font-weight: 600;

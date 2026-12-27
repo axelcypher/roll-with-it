@@ -303,13 +303,13 @@ async function checkClaude() {
 }
 
 let files = 0;
-let codexChecked = false;
+let codexChecked = 0; // again after a while: somebody can sign in with an API key in between
 /** Only the sign-in with ChatGPT is part of the subscription. */
 async function checkCodex() {
-  if (codexChecked) return;
+  if (Date.now() - codexChecked < 5 * 60_000) return;
   const text = await signIn('codex', ['login', 'status'], 'Codex');
   if (!/ChatGPT/i.test(text)) throw new Unusable('Codex ist nicht mit ChatGPT angemeldet. Bitte mit dem Abo anmelden: codex login');
-  codexChecked = true;
+  codexChecked = Date.now();
 }
 
 /** Codex could read files of this computer; every tool for that is switched off. */

@@ -168,7 +168,7 @@ export class Mcp {
         return this.broker.answer(helper, a.anfrage, a);
       case 'verbinde_laptop': {
         const p = this.pairing();
-        if (!p) return { status: 'nicht_eingerichtet', grund: 'Die Spielleitung muss zuerst auf /leitung ihren Code festlegen.' };
+        if (!p) return { status: 'nicht_eingerichtet', grund: 'Die Spielleitung muss sich zuerst einmal auf /leitung anmelden.' };
         if (!p.url) return { status: 'nicht_eingerichtet', grund: 'Auf dem Server fehlt PUBLIC_URL, die Adresse der App.' };
         return {
           status: 'bereit',
