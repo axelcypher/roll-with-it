@@ -7,7 +7,7 @@ export interface LeadView {
   state: State;
   steps: string[]; // keys of the last steps that are in this state
   helpers: string[];
-  helpElsewhere: string | null; // title of the game where the helpers of the installation are, if not in this one
+  helpElsewhere: string | null; // title of the game where the helpers of the installation are, if not in this one; '' = this page may not know it
   newCode: 'yes' | 'old' | 'no'; // may this page set the code of the game master; `old`: together with the old one
   times: { helper: string; count: number; ms: number }[];
   players: string[];
@@ -89,5 +89,6 @@ export interface RoomView {
   used: { claude: number; codex: number; claudeMax: number; codexMax: number };
   ears: LeadView['ears'];
   game: string; // which of the games on this server
+  helpElsewhere: LeadView['helpElsewhere'];
   version: string;
 }

@@ -257,6 +257,6 @@ test('connecting again replaces a helper of another version', async (t) => {
   writeFileSync(file, [pid, what, folder].join('\n')); // as the ones before 0.6.0 wrote it
   const again = await sh((await connect()).befehl!);
   assert.equal(again.code, 0, again.text);
-  assert.match(again.text, /wird ersetzt|Claude ist bereit/);
+  assert.match(again.text, /wird ersetzt/);
   assert.notEqual(readFileSync(file, 'utf8').split('\n')[0], pid);
 });

@@ -44,7 +44,7 @@ const TOOLS = [
   {
     name: 'notiere',
     description: 'Schreibt einen kurzen Eintrag auf den Merkzettel der Spielleitung.',
-    inputSchema: object({ text: s('Der Eintrag', { maxLength: 300 }), abend: s(EVENING) }, ['text']),
+    inputSchema: object({ text: s('Der Eintrag', { maxLength: 300 }), abend: s(EVENING) }, ['text', 'abend']),
   },
   {
     name: 'lies_abenteuer',
@@ -62,7 +62,7 @@ const TOOLS = [
         abend: s(EVENING),
         bestaetigt: { type: 'boolean', description: 'true, wenn die Spielleitung das wirklich will' },
       },
-      ['abenteuer', 'bestaetigt'],
+      ['abenteuer', 'bestaetigt', 'abend'],
     ),
     annotations: { destructiveHint: true },
   },
@@ -126,10 +126,7 @@ export class Mcp {
   private events: Events;
   private version: string;
   private pairing: () => { url: string; code: string } | null;
-  /** Client -> the evening that it saw last, in whichever game that was. */
-  private seen: Map<string, string>;
-  constructor(table: Table, broker: Broker, events: Events, version: string, pairing: Mcp['pairing'], seen: Mcp['seen']) {
-    this.seen = seen;
+  constructor(table: Table, broker: Broker, events: Events, version: string, pairing: Mcp['pairing']) {
     this.table = table;
     this.broker = broker;
     this.events = events;
@@ -159,19 +156,15 @@ export class Mcp {
     };
   }
 
-  /** The client knows what is on this table now. */
-  saw(client: string) {
-    if (this.seen.size > 200) this.seen.clear();
-    this.seen.set(client, this.table.evening);
-  }
-  /** Meant for another game, or for the evening before. */
-  private astray(client: string, evening: unknown) {
-    const meant = typeof evening === 'string' ? evening : (this.seen.get(client) ?? this.table.evening);
-    if (meant === this.table.evening) return null;
-    return {
-      status: 'anderer_abend',
-      grund: 'Inzwischen ist ein anderes Spiel oder ein neuer Abend offen. Lies zuerst mit lies_tisch nach.',
-    };
+  /** Meant for another game, or for the evening before. Without the mark nobody can tell. */
+  private astray(evening: unknown) {
+    if (evening === this.table.evening) return null;
+    return typeof evening === 'string'
+      ? { status: 'anderer_abend', grund: 'Inzwischen ist ein anderes Spiel oder ein neuer Abend offen. Lies zuerst mit lies_tisch nach.' }
+      : {
+          status: 'abend_fehlt',
+          grund: 'Gib abend mit, die Kennung steht in lies_tisch und in jeder Anfrage. So landet nichts im falschen Spiel.',
+        };
   }
 
   private async call(client: string, name: string, a: Record<string, unknown>, signal: AbortSignal): Promise<object> {
@@ -183,11 +176,9 @@ export class Mcp {
       return { status: 'abgeschaltet', grund: 'Die Spielleitung hat die Hilfe von der KI gerade ausgeschaltet.' };
     switch (name) {
       case 'lies_tisch':
-        this.saw(client);
         return this.readTable();
       case 'warte_auf_anfrage': {
         const r = await this.broker.next(helper, WAIT_MS, signal);
-        if (r) this.saw(client);
         return { anfrage: r?.data ?? null, ...(r ? { anleitung: GUIDE } : {}) };
       }
       case 'antworte':
@@ -207,7 +198,7 @@ export class Mcp {
       case 'notiere': {
         const text = String(a.text ?? '').trim();
         if (!text) throw new RpcError(-32602, 'text fehlt');
-        const astray = this.astray(client, a.abend);
+        const astray = this.astray(a.abend);
         if (astray) return astray;
         if (this.table.locked) return { status: 'uebung', grund: 'Gerade läuft eine Übung, die Notiz ginge danach verloren.' };
         if (this.table.state.notes.some((n) => n.text === text)) return { status: 'notiert' }; // sent twice
@@ -215,18 +206,18 @@ export class Mcp {
         return { status: 'notiert' };
       }
       case 'lies_abenteuer':
-        this.saw(client);
         return { spiel: this.table.adventure.title, abend: this.table.evening, abenteuer: this.table.adventure };
       case 'lade_abenteuer': {
         if (a.bestaetigt !== true) throw new RpcError(-32602, 'bestaetigt muss true sein');
         // the same call again must not throw away an evening that has begun
         if (JSON.stringify(a.abenteuer) === JSON.stringify(this.table.adventure))
-          return { status: 'geladen', titel: this.table.adventure.title };
-        const astray = this.astray(client, a.abend);
+          return { status: 'geladen', titel: this.table.adventure.title, abend: this.table.evening };
+        const astray = this.astray(a.abend);
         if (astray) return astray;
         const error = this.table.load(a.abenteuer);
-        if (!error) this.saw(client);
-        return error ? { status: 'ungueltig', grund: error } : { status: 'geladen', titel: this.table.adventure.title };
+        return error
+          ? { status: 'ungueltig', grund: error }
+          : { status: 'geladen', titel: this.table.adventure.title, abend: this.table.evening };
       }
     }
     throw new RpcError(-32602, `unknown tool ${name.slice(0, 60)}`);

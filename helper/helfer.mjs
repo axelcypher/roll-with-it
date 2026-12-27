@@ -528,8 +528,15 @@ if (address && code) {
     quit(1);
   }
 } else if (runningPid()) {
-  say('Der Helfer läuft schon.');
-  quit();
+  if (!outdated()) {
+    say('Der Helfer läuft schon.');
+    quit();
+  }
+  say('Der Helfer lief noch in einer anderen Fassung und wird ersetzt.');
+  if (!end(runningPid())) {
+    console.error(STUCK);
+    quit(1);
+  }
 }
 if (table?.token && env.RWI_CLAUDE && table.claude !== env.RWI_CLAUDE) {
   table.claude = env.RWI_CLAUDE; // after an update the program lies somewhere else
