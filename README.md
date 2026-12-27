@@ -16,25 +16,30 @@ scene aloud. The interface is German.
 ## Run it
 
 ```bash
-docker run -d -p 8080:8080 -v roll-with-it:/data ghcr.io/axelcypher/roll-with-it:v0.1.0
+docker run -d -p 8080:8080 -v roll-with-it:/data ghcr.io/axelcypher/roll-with-it:v0.2.0
 ```
 
 Open `/leitung`, enter the setup code from the log (`docker logs`) and choose your game master code. The same setup code resets it later. Players
 open `/`. Browsers allow the microphone only over https (or on localhost), so put a proxy with a certificate in front.
 
-| Variable            | Meaning                                                                                                                                                     |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SETUP_CODE`        | at least 8 letters or digits, allows to set the game master code; without it one is generated once and written to the log until the game master code is set |
-| `API_KEY`           | key of the MCP endpoint `/mcp`, at least 20 characters; empty switches it off                                                                               |
-| `PUBLIC_URL`        | address for the QR code and the link to join                                                                                                                |
-| `TRUST_PROXY`       | `1` behind a reverse proxy, so that wrong codes are counted per visitor. The port must then be reachable through the proxy only                             |
-| `DATABASE_PATH`     | SQLite file, default `/data/table.db` in the image                                                                                                          |
-| `SPEECH_MODEL_DIR`  | directory for the speech model (490 MB, fetched once); empty hides the microphone                                                                           |
-| `SPEECH_THREADS`    | processor threads for the speech recognition, default 4                                                                                                     |
-| `EVENT_HELPER_NAME` | how the helper behind the MCP event is called at the table                                                                                                  |
-| `CLIENT_HEADER`     | header in which a gateway names the calling client, default `x-mcp-agent`                                                                                   |
+| Variable               | Meaning                                                                                                                                                     |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SETUP_CODE`           | at least 8 letters or digits, allows to set the game master code; without it one is generated once and written to the log until the game master code is set |
+| `API_KEY`              | key of the MCP endpoint `/mcp`, at least 20 characters; empty switches it off                                                                               |
+| `PUBLIC_URL`           | address for the QR code and the link to join                                                                                                                |
+| `TRUST_PROXY`          | `1` behind a reverse proxy, so that wrong codes are counted per visitor. The port must then be reachable through the proxy only                             |
+| `DATABASE_PATH`        | SQLite file, default `/data/table.db` in the image                                                                                                          |
+| `SPEECH_MODEL_DIR`     | directory for the speech model (490 MB, fetched once); empty hides the microphone                                                                           |
+| `SPEECH_THREADS`       | processor threads for the speech recognition, default 4                                                                                                     |
+| `EVENT_HELPER_NAME`    | how the helper behind the MCP event is called at the table                                                                                                  |
+| `PAID_ANTHROPIC_KEY`   | key of the Claude API, asked as the last way out; empty switches it off                                                                                     |
+| `PAID_OPENAI_KEY`      | key of the OpenAI API, stands in when the Claude API fails; empty switches it off                                                                           |
+| `PAID_LIMIT`           | the most both may cost together per evening (noon to noon UTC) in dollars, default 5                                                                        |
+| `PAID_ANTHROPIC_MODEL` | `claude-opus-5-6` (default) or `claude-sonnet-5-6`                                                                                                          |
+| `PAID_OPENAI_MODEL`    | `gpt-6.2-sol` (default) or `gpt-6.1-terra`                                                                                                                  |
+| `CLIENT_HEADER`        | header in which a gateway names the calling client, default `x-mcp-agent`                                                                                   |
 
-`SETUP_CODE_FILE` and `API_KEY_FILE` read the value from a file.
+`SETUP_CODE_FILE`, `API_KEY_FILE`, `PAID_ANTHROPIC_KEY_FILE` and `PAID_OPENAI_KEY_FILE` read the value from a file.
 
 ## Helpers
 
@@ -44,6 +49,12 @@ falls back to Codex. It uses the sign-in of these programs, never an API key, an
 
 **Over MCP:** `/mcp` offers `antworte`, `lies_tisch`, `warte_auf_anfrage` and more, and the event `tisch.anfrage` for
 clients that can receive one. A helper on the computer is asked first; after 20 seconds of silence the event goes out.
+
+**Paid, as the last way out:** with a `PAID_…_KEY` a paid API is asked when nobody else answered or nobody else is
+connected, 35 seconds after the question at the latest. OpenAI only stands in when Claude fails. The highest possible
+price of a call is booked before it starts and corrected afterwards, so an evening never costs more than `PAID_LIMIT`.
+At the limit, with an empty credit or on any error the table simply goes on without it. "Tisch einrichten" shows the
+amount and a switch.
 
 ## The adventure
 

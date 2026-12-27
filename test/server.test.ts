@@ -318,11 +318,16 @@ test('a device that signed in before can not be locked out by others in the same
 test('after a restart a request that was under way is asked again', () => {
   const db = new Db(':memory:');
   const table = new Table(db);
-  table.apply({ type: 'act', id: 'act-1', at: 1, who: 'Tilda', text: 'Ich hebe den Topf hoch' });
+  table.apply({ type: 'act', id: 'act-1', at: Date.now(), who: 'Tilda', text: 'Ich hebe den Topf hoch' });
   table.apply({ type: 'aiWait', id: 'act-1', by: 'Claude' });
   const broker = new Broker(new Table(db), db);
   assert.equal(broker.current()?.about, 'act-1');
   broker.stop();
+  table.apply({ type: 'act', id: 'act-2', at: 1, who: 'Tilda', text: 'Ich hebe den Topf hoch' });
+  table.apply({ type: 'aiWait', id: 'act-2', by: 'Claude' });
+  const later = new Broker(new Table(db), db);
+  assert.equal(later.current(), null); // that plan is from another evening
+  later.stop();
   db.close();
 });
 

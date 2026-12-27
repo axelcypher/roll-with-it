@@ -21,6 +21,8 @@ function Qr({ text }: { text: string }) {
   );
 }
 
+const dollars = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' $';
+
 export function TablePanel(p: { adv: Adventure; s: State; view: LeadView; store: Store; close: () => void; out: () => void }) {
   const { adv, s, view, store } = p;
   const [message, setMessage] = useState('');
@@ -133,6 +135,25 @@ export function TablePanel(p: { adv: Adventure; s: State; view: LeadView; store:
         <button class="mini" onClick={() => attempt(async () => setPairing((await api<{ code: string }>('/api/lead/pairing', {})).code))}>
           Laptop verbinden
         </button>
+      )}
+      {view.paid && (
+        <>
+          <p class="kosten">
+            {view.paid.names.join(' und ')} {view.paid.names.length > 1 ? 'kosten' : 'kostet'} Geld und{' '}
+            {view.paid.names.length > 1 ? 'springen' : 'springt'} nur ein, wenn sonst niemand antwortet. Heute Abend:{' '}
+            {dollars(view.paid.spent)} von höchstens {dollars(view.paid.cap)}.{' '}
+            {!view.paid.on
+              ? 'Gerade ausgeschaltet.'
+              : view.paid.full
+                ? 'Die Grenze ist erreicht, es geht ohne weiter.'
+                : view.paid.trouble.length
+                  ? `${view.paid.trouble.join(' und ')} nimmt gerade nichts an, vielleicht ist das Guthaben leer.`
+                  : ''}
+          </p>
+          <button class="mini" onClick={() => attempt(() => api('/api/lead/paid', { on: !view.paid!.on }))}>
+            {view.paid.on ? 'Ausschalten' : 'Einschalten'}
+          </button>
+        </>
       )}
       {view.ears === 'loading' && <p>Die Spracherkennung wird gerade geladen, das passiert nur einmal.</p>}
       {view.ears === 'broken' && <p>Die Spracherkennung konnte nicht geladen werden. Ich versuche es alle 10 Minuten noch einmal.</p>}

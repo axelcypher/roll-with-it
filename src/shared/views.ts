@@ -10,6 +10,8 @@ export interface LeadView {
   times: { helper: string; count: number; ms: number }[];
   players: string[];
   join: { code: string; url: string };
+  /** The paid APIs: what they cost this evening, and which of them refuse at the moment. */
+  paid: { names: string[]; on: boolean; spent: number; cap: number; full: boolean; trouble: string[] } | null;
   ears: 'off' | 'loading' | 'ready' | 'broken';
   version: string;
 }
