@@ -160,6 +160,8 @@ export interface Action {
   calm: boolean; // the foes of this scene are beaten
   all: boolean; // an attack on every foe at once
   heal: string | null; // the hero who gets hit points back
+  friend: string | null; // another hero who gets it, not a foe
+  empty: boolean; // the potion or talent is used up already
   spends: string | null; // the talent of the hero that this uses up
   mate: number | null; // a foe that can still talk and act
   ask: number;

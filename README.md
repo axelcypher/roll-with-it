@@ -5,7 +5,8 @@ page tells you at once what to ask back, what to roll and against which number. 
 scene aloud. The interface is German.
 
 - **Works without AI.** Every outcome has a ready text. Helpers only add a second version that you can switch to; the
-  text on the screen never changes by itself, and nothing ever waits.
+  text on the screen never changes by itself, and nothing ever waits. If a helper is done before the die is entered, its
+  text comes first and the ready one is one tap away.
 - **Players join with a code** and get their sheet, their hit points and dice on the phone. They never see the game
   master page: it has its own code, and all secrets stay on the server.
 - **Microphone as an option.** It listens only while it is switched on. The speech is recognised on your own server and

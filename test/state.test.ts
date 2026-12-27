@@ -353,3 +353,111 @@ test('typed for the wrong hero: a spell that only the right one has becomes an a
   s = reduce(own, s, { type: 'who', who: right.name });
   assert.deepEqual([s.action!.skill, s.action!.all, s.action!.who, s.action!.id], ['Angriff', true, right.name, 'a1']);
 });
+
+test('what a hero does not do is not done', () => {
+  const plan = (text: string, who = 'Tilda', scene = 1) => run(freshState(adv), { type: 'scene', scene }, act(text, who)).action!;
+  for (const text of ['Ich schlage nicht zu', 'Ich erschlage Knurps nicht', 'Ich will keinen Streit']) {
+    const a = plan(text);
+    assert.deepEqual([a.sure, a.skill === 'Angriff'], [true, false], text);
+  }
+  assert.equal(plan('Ich greife nicht an, ich will nur reden').skill, 'Überzeugen');
+  assert.equal(plan('Ich hab keine Lust mehr und hau Knurps um').skill, 'Angriff');
+  assert.equal(plan('Ich lasse den Goblin nicht los').sure, false);
+  assert.equal(plan('Ich glaube dem Goblin nicht').skill, 'Motiv erkennen');
+  for (const text of ['Ich werfe meine Streitaxt weg', 'Ich zeige Knurps meine Streitaxt', 'Ich gebe dem Goblin meine Streitaxt'])
+    assert.equal(plan(text).skill, 'Überzeugen', text);
+  assert.equal(plan('Ich werfe meine Streitaxt auf den Goblin').skill, 'Angriff');
+});
+
+test('a plan against another hero hurts no foe', () => {
+  const s = run(freshState(adv), { type: 'scene', scene: 1 }, act('Ich schubs Finn in das Lagerfeuer'), { type: 'roll', id: 'a1', n: 19 });
+  assert.deepEqual([s.action!.friend, s.action!.foe, s.action!.skill], ['Finn', null, 'Athletik']);
+  assert.match(JSON.stringify(outcomeOf(adv, sceneOf(adv, s), s.action!)!.lines), /Finn hat damit/);
+  const after = run(s, { type: 'finish', id: 'a1', apply: true, note: 'n1' });
+  assert.deepEqual([after.foes, after.hp], [s.foes, s.hp]);
+});
+
+test('something holy heals nobody, and what is used up does not work again', () => {
+  const holy = run(freshState(adv), act('Ich trinke das heilige Wasser', 'Selma')).action!;
+  assert.deepEqual([holy.heal, holy.sure], [null, false]);
+  let s: State = { ...freshState(adv), hp: { ...freshState(adv).hp, Tilda: 3 } };
+  for (const id of ['a1', 'a2'])
+    s = run(s, act('Durchschnaufen', 'Tilda', id), { type: 'finish', id, apply: true, note: 'n' + id }, {
+      type: 'hp',
+      who: 'Tilda',
+      by: -99,
+    } as never);
+  s = run(s, act('Durchschnaufen', 'Tilda', 'a3'));
+  assert.equal(s.action!.empty, true);
+  const hp = s.hp.Tilda;
+  s = run(s, { type: 'finish', id: 'a3', apply: true, note: 'n3' });
+  assert.equal(s.hp.Tilda, hp);
+});
+
+test('a named talent or protecting spell needs no roll', () => {
+  const s = run(freshState(adv), { type: 'scene', scene: 1 }, act('Ich caste Schild', 'Selma'));
+  assert.deepEqual([s.action!.sure, s.action!.spends], [true, 'Große Zauber']);
+  assert.match(outcomeOf(adv, sceneOf(adv, s), s.action!)!.after, /^Schild/);
+  assert.equal(run(s, { type: 'who', who: 'Tilda' }).action!.sure, false);
+});
+
+test('the foe that was named is down: the next one is named instead', () => {
+  let s = run(freshState(adv), { type: 'scene', scene: 1 });
+  s = { ...s, foes: s.foes.map((row, i) => (i === 1 ? row.map((hp, j) => (j === 1 ? 0 : hp)) : row)) };
+  const a = run(s, act('Ich hau Goblin 2')).action!;
+  assert.notEqual(a.foe, 1);
+  assert.doesNotMatch(a.text, /Goblin 2/);
+  assert.match(a.why, /Goblin 2 liegt schon/);
+});
+
+test('a plan nobody understands does not move the scene on', () => {
+  const own = structuredClone(adv);
+  own.scenes[0]!.outcomes.k.effect = { done: true };
+  const s = reduce(own, reduce(own, freshState(own), act('Ich habe eine ganz komische Mütze')), { type: 'roll', id: 'a1', n: 20 });
+  assert.equal(outcomeOf(own, sceneOf(own, s), s.action!)!.effect, undefined);
+});
+
+test('questions, tricks once more and spells that are used up', () => {
+  const go = (texts: string[], who: string, scene = 1) =>
+    texts.reduce(
+      ({ s, seen }, text, i) => {
+        const id = 'q' + i;
+        let next = run(s, act(text, who, id));
+        const a = next.action!;
+        if (!a.sure) next = run(next, { type: 'roll', id, n: 12 });
+        return { s: run(next, { type: 'finish', id, apply: true, note: 'n' + i }), seen: [...seen, a] };
+      },
+      { s: run(freshState(adv), { type: 'scene', scene }), seen: [] as NonNullable<State['action']>[] },
+    ).seen;
+  assert.equal(go(['Sind die Goblins betrunken?'], 'Finn')[0]!.skill, 'Wahrnehmung');
+  assert.equal(go(['Wollt ihr was essen?'], 'Finn')[0]!.skill, 'Überzeugen');
+  const own = structuredClone(adv);
+  delete own.scenes[1]!.counter; // where something is counted, the same thing again is wanted
+  let o = reduce(own, reduce(own, freshState(own), { type: 'scene', scene: 1 }), act('Ich schleiche mich an', 'Finn', 'q1'));
+  o = reduce(own, o, { type: 'roll', id: 'q1', n: 12 });
+  assert.equal(reduce(own, o, act('Ich schleich mich nochmal an', 'Finn', 'q2')).action!.tired, true);
+  assert.deepEqual(
+    go(['Schild', 'Ich wirke Schild', 'Ich caste Schild'], 'Selma').map((a) => a.empty),
+    [false, false, true],
+  );
+  assert.equal(go(['Ich lass die Goblins in Ruhe'], 'Finn')[0]!.sure, true);
+});
+
+test('heroes talking to each other need no roll and no foe, and one blow hits one', () => {
+  const s = run(freshState(adv), { type: 'scene', scene: 1 }, act('Ich frag Finn, ob er einen Plan hat'));
+  assert.deepEqual([s.action!.sure, s.action!.friend, s.action!.key], [true, 'Finn', null]);
+  assert.equal(outcomeOf(adv, sceneOf(adv, s), s.action!)!.question, 'Finn, was sagst du?');
+  const two = run(freshState(adv), { type: 'scene', scene: 1 }, act('Ich schlag Goblin 2 und Goblin 3')).action!;
+  assert.match(two.why, /trifft nur einen/);
+});
+
+test('the same thing is only a repeat when the same is done with it', () => {
+  const twice = (a: string, b: string) => {
+    let s = run(freshState(adv), act(a, 'Finn', 'q1'), { type: 'roll', id: 'q1', n: 12 });
+    s = run(s, act(b, 'Finn', 'q2'));
+    return s.action!.tired;
+  };
+  assert.equal(twice('Ich hau auf den Tisch', 'Ich stell mich auf den Tisch'), false);
+  assert.equal(twice('Ich schleich mich zur Truhe', 'Ich klau die Truhe'), false);
+  assert.equal(twice('Ich hau auf den Tisch', 'Ich haue auf den Tisch'), true);
+});

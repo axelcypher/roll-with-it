@@ -1,6 +1,7 @@
 /** Neutral building blocks for telling an outcome without any AI. Names, tools and foes are filled in later. */
 import type { Kind, Outcome, Outcomes, Result } from './types.ts';
 
+export const PLAN = ['Der Plan ist einfach: ', 'Der Plan klingt gut: ', 'Das ist der Plan: '];
 export const RESULT_LINE: Record<Result, string[]> = {
   k: [
     'Und es klappt. Ganz genau so.',
@@ -238,4 +239,48 @@ export const CALM: Outcomes = {
     one: 'Es klappt nicht, aber es passiert auch nichts Schlimmes.',
     after: 'Keine Folge.',
   },
+};
+
+/** Something done to another hero: the table decides how serious it was. */
+export const FRIEND: Outcomes = {
+  k: {
+    lines: ['{H} hat damit überhaupt nicht gerechnet.'],
+    question: '{H}, was machst du jetzt?',
+    see: '{H} mit großen Augen',
+    hear: 'ein empörtes „He!“',
+    one: '{H} hat damit überhaupt nicht gerechnet.',
+    after: 'Kein Schaden. War es ernst gemeint, zieh {H} selbst ein paar TP ab.',
+  },
+  h: {
+    lines: ['Dabei verlieren beide das Gleichgewicht.'],
+    question: '{H}, was machst du jetzt?',
+    see: 'zwei, die fast umfallen',
+    hear: 'ein empörtes „He!“',
+    one: '{N} und {H} verlieren beide das Gleichgewicht.',
+    after: 'Kein Schaden. War es ernst gemeint, zieh {H} selbst ein paar TP ab.',
+  },
+  s: {
+    lines: ['{H} macht einfach einen Schritt zur Seite.'],
+    question: '{H}, was sagst du dazu?',
+    see: '{N} greift ins Leere',
+    hear: 'ein leises Lachen',
+    one: '{H} macht einfach einen Schritt zur Seite.',
+    after: 'Keine Folge.',
+  },
+};
+export const EMPTY: Outcome = {
+  lines: ['{N} versucht es, aber da ist nichts mehr.', 'Das war schon das letzte Mal.'],
+  question: '{N}, was machst du stattdessen?',
+  see: 'eine leere Hand',
+  hear: 'ein enttäuschtes Seufzen',
+  one: '{N} versucht es, aber da ist nichts mehr.',
+  after: 'Schon verbraucht, keine Wirkung.',
+};
+export const TALENT: Outcome = {
+  lines: ['{N} holt tief Luft und sammelt sich.', 'Dann ist die Kraft da, und alle spüren es.'],
+  question: '{N}, was machst du damit?',
+  see: '{N} steht auf einmal anders da',
+  hear: 'ein tiefer Atemzug',
+  one: '{N} sammelt sich, und alle spüren die Kraft.',
+  after: '',
 };
