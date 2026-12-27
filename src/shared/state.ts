@@ -13,6 +13,7 @@ import {
 } from './types.ts';
 import {
   ASK_OPTIONS,
+  askedFriend,
   findFriend,
   findKey,
   findSpend,
@@ -185,9 +186,10 @@ function act(adv: Adventure, before: State, op: Extract<ServerOp, { type: 'act' 
   const known = example ? -1 : findKey(text, scene);
   // "ich hau Finn eine und zieh am Seil" is about the rope
   const friend = example || idle || (known >= 0 && /,| und /.test(aim)) ? null : findFriend(aim, hero, adv.heroes, foes);
-  const found = friend ? -1 : known;
+  const asked = example || idle ? null : askedFriend(aim, hero, adv.heroes);
+  const found = friend || asked ? -1 : known;
   const key = scene.keys?.[found];
-  const heal = example || key || friend ? null : readHeal(aim, hero, adv.heroes, (h) => s.hp[h.name] ?? h.hp, foes);
+  const heal = example || key || friend || asked ? null : readHeal(aim, hero, adv.heroes, (h) => s.hp[h.name] ?? h.hp, foes);
   const talent = !example && !key && !heal && !idle && !!namedTalent(aim, hero);
   const sound = guessSkill(text, scene.foes.length > 0);
   const said = sound === 'Angriff' && (!scene.foes.length || friend) ? 'Athletik' : sound; // nobody to attack here
@@ -199,7 +201,7 @@ function act(adv: Adventure, before: State, op: Extract<ServerOp, { type: 'act' 
   const attack = skill === 'Angriff';
   const foe = attack && plan.foe == null && scene.foes.length ? (scene.foeIndex ?? 0) : plan.foe;
   const weapon = attack ? findWeapon(aim, hero, plan.tool) : null;
-  const wanted = example || idle ? null : spendOf(s, hero, aim, weapon);
+  const wanted = example || idle || asked ? null : spendOf(s, hero, aim, weapon);
   // a blow and a drink are two turns
   const later = attack && !heal && /trank/i.test(wanted ?? '');
   const spends = later ? null : wanted;
@@ -213,11 +215,13 @@ function act(adv: Adventure, before: State, op: Extract<ServerOp, { type: 'act' 
   const next = gone ? scene.foes[up!]!.name : '';
   const stale = !!key?.once && s.did.includes(`${s.scene}:${found}`);
   const alive = (s.foes[s.scene] ?? []).filter((hp) => hp > 0).length;
+  const all = attack && alive > 1 && (meansAll(aim) || (weapon != null && !!hero.weapons[weapon]!.all));
   const sure =
     stale ||
     !!(key?.win ?? key?.no) ||
     !!heal?.sure ||
     talent ||
+    !!asked ||
     empty ||
     (!example && isTrivial(text)) ||
     (weapon != null && foe != null && !!hero.weapons[weapon]!.sure);
@@ -245,15 +249,20 @@ function act(adv: Adventure, before: State, op: Extract<ServerOp, { type: 'act' 
     took: rules.took,
     stale,
     calm: scene.foes.length > 0 && !!sceneDone(adv, s),
-    all: attack && alive > 1 && (meansAll(aim) || (weapon != null && !!hero.weapons[weapon]!.all)),
+    all,
     spends,
-    friend,
+    friend: friend ?? asked,
     empty,
     heal: heal?.who ?? null,
     tired,
     target: base + (tired ? REPEAT : 0) + rules.dc,
     mode: rules.mode,
-    why: [rules.why, later && 'Den Trank danach als eigenen Zug eingeben.', gone && `${gone} liegt schon, jetzt trifft es ${next}.`]
+    why: [
+      rules.why,
+      !all && attack && scene.foes.filter((f) => text.includes(f.name)).length > 1 && 'Ein Angriff trifft nur einen.',
+      later && 'Den Trank danach als eigenen Zug eingeben.',
+      gone && `${gone} liegt schon, jetzt trifft es ${next}.`,
+    ]
       .filter(Boolean)
       .join(' '),
     guess: example || key || heal || sure ? 0 : guessed ? 1 : 2,

@@ -157,7 +157,12 @@ function baseOutcome(scene: Scene, a: Action, r: Result): Outcome {
   if (a.friend) return FRIEND[r];
   if (known) return known[r];
   // a plan that has nothing to do with the scene does not move it on
-  if ((a.free || ASIDE.test(a.skill)) && (scene.outcomes.k.effect?.done || scene.outcomes.k.effect?.counter) && !isAbout(a.text, scene))
+  if (
+    a.key == null &&
+    (a.free || ASIDE.test(a.skill)) &&
+    (scene.outcomes.k.effect?.done || scene.outcomes.k.effect?.counter) &&
+    !isAbout(a.text, scene)
+  )
     return CALM[r];
   if (a.calm) return CALM[r];
   if (LOOKS.test(a.skill)) return (scene.look ?? LOOK)[r];
@@ -175,6 +180,20 @@ export function kitOutcome(adv: Adventure, scene: Scene, a: Action, r: Result): 
   if (a.foeTurn) return foeOutcome(adv, scene, a, r);
   const v = a.variant % 3;
   if (a.empty) return EMPTY;
+  if (a.sure && a.friend)
+    return {
+      ...EASY,
+      lines: [
+        thirdPerson(
+          a.text,
+          heroOf(adv, a.who),
+          adv.heroes.map((h) => h.name),
+        ),
+        '{H} denkt kurz nach.',
+      ].filter(Boolean),
+      question: '{H}, was sagst du?',
+      one: '{H} denkt kurz nach.',
+    };
   if (a.heal) {
     const kind = a.heal === a.who ? 'self' : 'other';
     const how = !a.sure ? 'care' : /trank|fläschchen|elixier|phiole/i.test(a.text) ? 'potion' : 'spell';
@@ -184,7 +203,12 @@ export function kitOutcome(adv: Adventure, scene: Scene, a: Action, r: Result): 
       ...HEAL.rest,
       lines,
       one: lines.at(-1)!,
-      after: r === 's' ? 'Es hilft nicht. Jemand anderes kann es versuchen.' : `{H} bekommt ${back} TP zurück.`,
+      after:
+        r === 's'
+          ? 'Es hilft nicht. Jemand anderes kann es versuchen.'
+          : back >= heroOf(adv, a.heal).hp
+            ? '{H} hat wieder alle TP.'
+            : `{H} bekommt ${back} TP zurück.`,
     };
   }
   const base = baseOutcome(scene, a, r);

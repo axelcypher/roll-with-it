@@ -442,3 +442,11 @@ test('questions, tricks once more and spells that are used up', () => {
   );
   assert.equal(go(['Ich lass die Goblins in Ruhe'], 'Finn')[0]!.sure, true);
 });
+
+test('heroes talking to each other need no roll and no foe, and one blow hits one', () => {
+  const s = run(freshState(adv), { type: 'scene', scene: 1 }, act('Ich frag Finn, ob er einen Plan hat'));
+  assert.deepEqual([s.action!.sure, s.action!.friend, s.action!.key], [true, 'Finn', null]);
+  assert.equal(outcomeOf(adv, sceneOf(adv, s), s.action!)!.question, 'Finn, was sagst du?');
+  const two = run(freshState(adv), { type: 'scene', scene: 1 }, act('Ich schlag Goblin 2 und Goblin 3')).action!;
+  assert.match(two.why, /trifft nur einen/);
+});
