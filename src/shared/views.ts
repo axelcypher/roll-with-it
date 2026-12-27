@@ -46,6 +46,7 @@ export interface Said {
   cut?: boolean; // somebody fell into the word
   live?: { ms: number; gone: number }; // still being said: how long it takes, how much of it is over
 }
+export const MAX_SAY = 4000; // what the game master says at once
 /** The chat room of a rehearsal. Only the game master sees it. */
 export interface RoomView {
   active: boolean;
@@ -70,7 +71,8 @@ export interface RoomView {
     ask: string | null;
   }[];
   messages: Said[];
-  reading: { id: string; text: string } | null; // what the page of the game master shows to read aloud
+  faces: Record<string, string>; // name -> portrait, also when the rehearsal is over
+  reading: { id: string; text: string; ask?: string } | null; // what the page of the game master shows to read aloud; `ask`: a question before it
   used: { claude: number; codex: number; claudeMax: number; codexMax: number };
   ears: LeadView['ears'];
   version: string;

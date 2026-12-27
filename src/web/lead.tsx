@@ -1,9 +1,9 @@
 import { render } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { announce } from '../shared/announce.ts';
 import { dice } from '../shared/dice.ts';
 import { ASK, FAST, RESULT } from '../shared/words.ts';
 import {
-  ALMOST,
   bonusOf,
   damageDice,
   damageOf,
@@ -11,7 +11,6 @@ import {
   fill,
   heroDown,
   heroOf,
-  isSoft,
   outcomeOf,
   resultOf,
   rollBonus,
@@ -76,34 +75,6 @@ function markOf(s: State, name: string) {
       ? 'Nachteil'
       : 'Vorteil';
   return { text, why: own.map((n) => n.why).join(' ') };
-}
-
-function announce(adv: Adventure, scene: Scene, a: Action): [string, string, string] {
-  const hero = heroOf(adv, a.who);
-  if (a.foeTurn) {
-    const from = Math.max(2, hero.armor - (scene.foe?.bonus ?? 0));
-    return ['Wirf einen W20 und tipp die Zahl an.', `Ab einer ${from} trifft es. ${a.who} hat Rüstung ${hero.armor}.`, ''];
-  }
-  const weapon = weaponOf(hero, a);
-  const what =
-    a.skill === 'Angriff' ? 'einen Angriff' + (weapon ? ` (${weapon.name})` : '') : a.skill in hero.abilities ? 'auf ' + a.skill : a.skill;
-  const how = a.mode === 1 ? ' mit zwei Würfeln, der höhere zählt.' : a.mode === 2 ? ' mit zwei Würfeln, der niedrigere zählt.' : '.';
-  const from = a.target - rollBonus(hero, a);
-  const attack = a.skill === 'Angriff';
-  const chance =
-    from > 20 && !attack
-      ? ' Ganz sauber klappt das nur mit einer 20.' + (from - ALMOST < 20 ? ` Ab einer ${from - ALMOST} klappt es mit einem Haken.` : '')
-      : from < 2
-        ? ' Das klappt fast sicher.'
-        : ` Ab einer ${Math.min(20, from)} klappt es` +
-          (from > 2 || attack ? `, ab ${Math.max(attack ? 2 : 1, from - ALMOST)} mit einem Haken.` : '.');
-  if (from - ALMOST <= 1 && !attack) return ['Klar, versuch’s.', `Wirf ${what}${how}${chance}`, 'Richtig schiefgehen kann das nicht.'];
-  const price = a.example == null && scene.softPrice && isSoft(scene, a) ? scene.softPrice : scene.price;
-  return [
-    'Klar, versuch’s.' + (scene.foes.length && !a.calm ? ' Das kostet deine Aktion.' : ''),
-    `Wirf ${what}${how}${chance}`,
-    a.heal ? '' : a.calm ? 'Wenn es schiefgeht, ist es nicht schlimm.' : `Wenn es schiefgeht, ${price}.`,
-  ];
 }
 
 function Token(p: {
@@ -747,7 +718,7 @@ function Table({ store, adv, s, out }: { store: Store; adv: Adventure; s: State;
             onClick={() => store.do({ type: 'ai', on: !s.ai })}
           >
             <i aria-hidden="true" class={s.ai && !view.helpers.length ? 'leer' : ''} />
-            <span>{!s.ai ? 'KI aus' : (view.helpers[0] ?? 'Keine KI da')}</span>
+            <span>{!s.ai ? 'KI aus' : (view.helpers[0] ?? 'Keine KI-Hilfe')}</span>
           </button>
           <button
             class="ib"
@@ -1187,7 +1158,8 @@ function Live({ out }: { out: () => void }) {
   const store = useStore(out);
   const s = store.state;
   if (!s || !store.adventure) return <p class="lade">Einen Moment …</p>;
-  return <Table store={store} adv={store.adventure} s={s} out={out} />;
+  // a rehearsal is another table: half a sentence from the real evening does not belong there
+  return <Table key={String(store.view?.practice)} store={store} adv={store.adventure} s={s} out={out} />;
 }
 
 function Gate({ setUp, done }: { setUp: boolean; done: () => void }) {

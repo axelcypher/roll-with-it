@@ -3,12 +3,14 @@
  * shows and what was said, nothing else. The real evening is put aside before and comes back afterwards.
  */
 import { randomUUID } from 'node:crypto';
+import { announce } from '../shared/announce.ts';
 import { type Throw, throwAsked, throwSkill, throwWeapon } from '../shared/dice.ts';
 import { outcomeOf, sceneOf } from '../shared/rules.ts';
 import { freshState } from '../shared/state.ts';
 import type { Adventure, State } from '../shared/types.ts';
 import type { LeadView, Pace, PlayerView, RoomView, Said } from '../shared/views.ts';
 import { checkAdventure } from '../shared/adventure.ts';
+import { ASK } from '../shared/words.ts';
 import { CAST, type Model, type Provider, STAND_IN, URGES, type Why, systemOf, taskOf } from './cast.ts';
 import type { Db } from './db.ts';
 import { type Table, demo } from './table.ts';
@@ -21,6 +23,8 @@ const UNWATCHED_MS = 20_000; // the page of the chat room is closed
 const JOB_MS = 60_000;
 const UNASKED_JOB_MS = 20_000; // no computer took it
 const SEEN_MS = 45_000;
+const GONE_MS = 6000; // a computer that hung up may come back at once
+const UNTOLD_MS = 30_000; // so long a player waits for the game master to ask for the roll, as people do
 const REMIND_MS = 25_000;
 const STALE_MS = 20_000; // whoever could not get a word in for so long lets it be
 const MAX_TROUBLE = 5;
@@ -42,6 +46,8 @@ interface Saved {
   run: string;
   seats: { hero: string; cast: number }[];
   messages: Said[];
+  last: Said[]; // the rehearsal before, in case nobody says anything in this one
+  faces: Record<string, string>;
   next: number;
   day: number;
   used: Record<Provider, number>;
@@ -94,10 +100,11 @@ export class Practice {
   private lastLead = 0;
   private watched = 0; // when the page was seen last
   private watchers = 0;
-  private asked = new Map<string, { id: string; at: number; times: number; rolled: boolean }>();
+  private asked = new Map<string, { id: string; due: number; times: number; rolled: boolean }>();
   private eager = new Map<string, number>(); // hero -> the last roll that nobody had asked for
   private lastCut = '';
   private heard = new Map<string, number>(); // hero -> the last message in their last question
+  private there = ''; // the programs that the page knows about
   private waiting: { can: Provider[]; give: (j: Job | null) => void }[] = [];
   private computers = new Map<string, { can: Provider[]; at: number }>();
   private timer: NodeJS.Timeout;
@@ -120,6 +127,8 @@ export class Practice {
       run: '',
       seats: [],
       messages: [],
+      last: [],
+      faces: {},
       next: 1,
       day: 0,
       used: { claude: 0, codex: 0 },
@@ -178,6 +187,8 @@ export class Practice {
       pace,
       run: randomUUID().slice(0, 8),
       seats: free.slice(0, CAST.length).map((h, i) => ({ hero: h.name, cast: i })),
+      last: talked(this.s.messages) ? this.s.messages : this.s.last,
+      faces: { ...this.s.faces, ...Object.fromEntries(adventure.heroes.map((h) => [h.name, h.portrait])) },
       messages: [],
       next: 1,
     };
@@ -209,6 +220,8 @@ export class Practice {
     // never throw the evening away: it stays on the disk until it can be read
     if (checked && 'error' in checked) return `Dein Abend liegt noch beiseite, lässt sich aber nicht lesen: ${checked.error}`;
     this.clear();
+    if (!talked(this.s.messages)) next.messages = this.s.last;
+    else next.messages = this.s.messages.map(({ live: _, ...m }) => m);
     const adventure: Adventure = checked ? checked.adventure : this.table.adventure;
     const state = saved && checked ? { ...freshState(adventure), ...saved.state } : freshState(adventure);
     this.table.replace(adventure, state, { practice: JSON.stringify(next), practice_before: '' });
@@ -234,7 +247,10 @@ export class Practice {
     this.paused = on ? 'hand' : '';
     this.trouble = '';
     if (on) this.clear();
-    else this.lastLead = this.now();
+    else {
+      this.lastLead = this.now();
+      this.again();
+    }
     this.table.touch();
   }
   setPace(pace: Pace) {
@@ -270,13 +286,28 @@ export class Practice {
     this.add({ who: '', kind: 'say', text });
     this.chain = 0;
     this.alone = 0;
+    this.invite(text);
+    this.table.touch();
+  }
+  /** Who reacts to the game master. */
+  private invite(text: string) {
+    const called = /wirf|würf|w20/i.test(text) ? [...this.asked].filter(([, a]) => !a.rolled).map(([hero]) => hero) : [];
+    for (const [i, hero] of called.entries()) {
+      this.asked.set(hero, { ...this.asked.get(hero)!, due: this.now() + this.between([500, 2000]) + i * 1500 });
+    }
+    if (called.length) return; // everybody waits for the number
     const named = this.named(text, '');
     for (const h of named) this.plan(h, { kind: 'named' }, [300, 1200]);
     const { extra } = PACE[this.pace];
     const count = Math.max(named.length ? 0 : 1, Math.round(this.between(extra)));
     const later = named.length ? 1 : 0; // whoever is meant gets to answer first
     for (let i = later; i < count + later; i++) this.plan(this.pick(named), { kind: 'lead' }, [400 + i * 1500, 2000 + i * 3500]);
-    this.table.touch();
+  }
+  /** Nobody could answer the game master, because of a break or because the computer was gone: now they do. */
+  private again() {
+    if (!this.active || this.paused || !this.can().length || this.jobs.size || this.plans.size || this.queue.length || this.floor) return;
+    const last = this.s.messages.findLast((m) => m.kind !== 'info');
+    if (last && !last.who) this.invite(last.text);
   }
 
   // --- who says something, and when ---
@@ -322,21 +353,31 @@ export class Practice {
         this.asked.delete(hero);
         if (this.plans.get(hero)?.why.kind === 'roll') this.plans.delete(hero);
       } else if (old?.id !== id) {
-        this.asked.set(hero, { id: id!, at: this.now(), times: 0, rolled: false });
-        this.plan(hero, { kind: 'roll', again: false }, [500, 2000]);
+        // the same plan with another skill: the game master has already said that a roll is needed
+        const told = old && old.times > 0 && old.id.split('|')[0] === ask!.id;
+        this.asked.set(hero, { id: id!, due: this.now() + (told ? 2000 : UNTOLD_MS), times: 0, rolled: false });
       }
     }
   }
 
   tick() {
-    if (!this.active) return;
     const now = this.now();
-    let changed = false;
+    // the page learns that a computer is gone without waiting for something else to happen
+    let changed = this.can().join() !== this.there;
+    this.there = this.can().join();
+    if (!this.active) {
+      if (changed) this.table.touch();
+      return;
+    }
+    let lost = false;
     for (const j of [...this.jobs.values()]) {
       if (now - j.at < (j.sent ? JOB_MS : UNASKED_JOB_MS)) continue;
       this.jobs.delete(j.hero);
-      changed = true;
+      changed = lost = true;
+      if (j.sent) this.failed++;
     }
+    if (this.failed >= MAX_TROUBLE && !this.paused) this.halt('trouble', 'Es kommt keine Antwort mehr zurück.');
+    if (lost) this.again();
     if (this.floor && now >= this.floor.until) {
       this.settle(false);
       changed = true;
@@ -346,9 +387,9 @@ export class Practice {
     if (!this.paused && now - this.watched < UNWATCHED_MS) {
       if (!this.floor) changed = this.speak() || changed;
       for (const [hero, a] of this.asked) {
-        if (a.rolled || now - a.at < REMIND_MS || a.times >= 2 || this.jobs.has(hero)) continue;
-        this.asked.set(hero, { ...a, at: now, times: a.times + 1 });
-        this.plan(hero, { kind: 'roll', again: true }, [0, 500]);
+        if (a.rolled || now < a.due || a.times > 2 || this.jobs.has(hero)) continue;
+        this.asked.set(hero, { ...a, due: now + REMIND_MS, times: a.times + 1 });
+        this.plan(hero, { kind: 'roll', again: a.times > 0 }, [0, 0]);
       }
       const { gap, alone } = PACE[this.pace];
       const busy = this.floor || this.queue.length || this.jobs.size || this.plans.size;
@@ -495,7 +536,8 @@ export class Practice {
     const spoken = this.s.messages.filter((x) => x.kind !== 'info' && x.id !== this.floor?.id);
     const line = (x: Said) => (x.kind === 'roll' ? `(${x.who} würfelt ${x.text})` : `${x.who || 'Leitung'}: ${x.text}`);
     const tell = (list: Said[]) => (list.length ? list.map(line).join('\n') : '(noch nichts)');
-    const task = taskOf(me, why);
+    // the app already asks, but nobody at the table has said so yet
+    const task = taskOf(why.kind === 'roll' || this.asked.get(hero)?.times ? me : { ...me, ask: null }, why);
     const to = spoken.at(-1)?.id ?? from;
     const others = this.table.adventure.heroes.filter((h) => h.name !== hero && !this.table.state.away.includes(h.name));
     this.jobs.set(hero, {
@@ -559,9 +601,13 @@ export class Practice {
 
   /** A computer waits for something to do; null after `ms`. */
   next(computer: string, can: Provider[], ms: number, signal?: AbortSignal): Promise<Job | null> {
-    const before = this.can().join();
+    const before = this.can().length;
     this.computers.set(computer, { can, at: this.now() });
-    if (this.can().join() !== before) queueMicrotask(() => this.table.touch());
+    if (!before) {
+      // whatever the last computer was working on is lost
+      for (const j of [...this.jobs.values()]) if (j.sent) this.jobs.delete(j.hero);
+      if (!this.jobs.size) this.again();
+    }
     const job = [...this.jobs.values()].find((j) => !j.sent && can.includes(j.provider));
     if (job) return Promise.resolve(this.hand(job));
     return new Promise((done) => {
@@ -573,7 +619,12 @@ export class Practice {
       };
       const entry = { can, give };
       const timer = setTimeout(() => give(null), ms);
-      signal?.addEventListener('abort', () => give(null), { once: true });
+      const hungUp = () => {
+        if (!this.waiting.includes(entry)) return; // it got something to do
+        give(null);
+        this.computers.set(computer, { can, at: this.now() - SEEN_MS + GONE_MS });
+      };
+      signal?.addEventListener('abort', hungUp, { once: true });
       this.waiting.push(entry);
     });
   }
@@ -639,6 +690,7 @@ export class Practice {
           ask: ask && !s.rolls.some((r) => r.who === name) ? (ask.weapon ?? ask.skill) : null,
         };
       }),
+      faces: this.s.faces,
       messages: this.s.messages.map((m) => (f?.id === m.id ? { ...m, live: { ms: f.until - f.from, gone: now - f.from } } : m)),
       reading: this.active ? this.reading() : null,
       used: { ...used, claudeMax: MAX_DAY.claude, codexMax: MAX_DAY.codex },
@@ -653,10 +705,15 @@ export class Practice {
     const a = s.action;
     if (!a) return s.seen[s.scene] ? null : { id: 'open-' + s.scene, text: scene.open.join(' ') };
     const o = outcomeOf(adv, scene, a);
+    if (!o && !a.foeTurn && a.die == null) {
+      const text = announce(adv, scene, a).filter(Boolean).join(' ');
+      return { id: `ask-${a.id}-${a.skill}-${a.mode}-${a.target}`, text, ask: `${a.who}? ${ASK[a.ask % ASK.length]!}` };
+    }
     return o && { id: `${a.id}-${a.source}-${a.variant}`, text: [...o.lines, o.question].join(' ') };
   }
 }
 let DEMO: string | undefined;
+const talked = (list: Said[]) => list.some((m) => m.kind === 'say');
 
 /** What a model wrote, as something a person would say. */
 export function readAnswer(text: string, hero: string): { text: string; roll: string | null } | null {

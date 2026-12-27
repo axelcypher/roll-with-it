@@ -6,7 +6,7 @@ import { type IncomingMessage, type ServerResponse, createServer } from 'node:ht
 import { extname, join, normalize, sep } from 'node:path';
 import { sceneOf, weaponOf } from '../shared/rules.ts';
 import type { PhoneRoll } from '../shared/types.ts';
-import type { LeadView, Pace, PlayerView } from '../shared/views.ts';
+import { type LeadView, MAX_SAY, type Pace, type PlayerView } from '../shared/views.ts';
 import { Auth, Limiter, addressKeys, same } from './auth.ts';
 import { Broker } from './broker.ts';
 import type { Db, TokenRow } from './db.ts';
@@ -338,7 +338,7 @@ export function createApp(db: Db, cfg: Config) {
     'POST /api/room/say': async (c) => {
       need(c, 'lead');
       const { text } = await readJson(c.req);
-      if (typeof text !== 'string' || !text.trim() || text.length > 2000) throw new Refused(400, 'Der Text ist leer oder zu lang.');
+      if (typeof text !== 'string' || !text.trim() || text.length > MAX_SAY) throw new Refused(400, 'Der Text ist leer oder zu lang.');
       if (!practice.active) throw new Refused(409, 'Gerade läuft keine Übung.');
       practice.say(text.trim());
       json(c.res, 200, {});

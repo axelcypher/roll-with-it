@@ -1,7 +1,7 @@
 /** The chat room to practise in: models play the heroes, the game master talks to them beside the usual page. */
 import { render } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import type { Pace, RoomView, Said } from '../shared/views.ts';
+import { MAX_SAY, type Pace, type RoomView, type Said } from '../shared/views.ts';
 import { api, live, sayError, uid, useStored } from './common.ts';
 import { D20Icon, DownIcon, Logo, MicIcon, SendIcon, StopIcon, ThemeIcon } from './icons.tsx';
 import './lead.css';
@@ -21,6 +21,8 @@ const PAUSED: Record<Exclude<RoomView['paused'], ''>, string> = {
   limit: 'Die Bremse hat gegriffen, damit dein Abo nicht leer wird. In einer Stunde sind wieder Antworten frei, spätestens morgen Mittag.',
   trouble: 'Die KI-Spieler antworten gerade nicht.',
 };
+/** Whoever was interrupted: only what was said to the end, if there is a whole sentence. */
+const whole = (m: Said) => (m.cut && m.text.match(/^.*[.!?…](?=\s)/)?.[0]) || m.text.replace(/ –$/, '');
 type Try = (fn: () => Promise<unknown>) => Promise<boolean>;
 
 function Choice<T extends string>(p: { label: string; value: T; options: [T, string][]; pick: (v: T) => void }) {
@@ -60,6 +62,7 @@ function Speech({ m }: { m: Said }) {
 function Talk({ view, take }: { view: RoomView; take?: (m: Said) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const size = useRef('');
   const [below, setBelow] = useState(false);
   const down = () => box.current?.scrollTo({ top: box.current.scrollHeight });
   useLayoutEffect(() => {
@@ -70,7 +73,9 @@ function Talk({ view, take }: { view: RoomView; take?: (m: Said) => void }) {
     watch.observe(e);
     return () => watch.disconnect();
   }, []);
-  const faces = new Map(view.players.map((p) => [p.name, p.portrait]));
+  const { faces } = view;
+  // the last words of everybody can be taken over at a glance, older ones when pointed at
+  const latest = new Set(view.players.map((p) => view.messages.findLast((m) => m.who === p.name && m.kind === 'say')?.id));
   return (
     <div class="verlauf">
       <div
@@ -81,6 +86,11 @@ function Talk({ view, take }: { view: RoomView; take?: (m: Said) => void }) {
         aria-label="Gespräch am Tisch"
         onScroll={(e) => {
           const t = e.currentTarget;
+          // the window became smaller: nobody scrolled
+          const now = `${t.clientWidth}x${t.clientHeight}`;
+          const same = size.current === now;
+          size.current = now;
+          if (!same && stick.current) return down();
           stick.current = t.scrollHeight - t.scrollTop - t.clientHeight < 60;
           if (stick.current) setBelow(false);
         }}
@@ -104,7 +114,7 @@ function Talk({ view, take }: { view: RoomView; take?: (m: Said) => void }) {
               );
             return (
               <div key={m.id} class={same ? 'sp gleich' : 'sp'}>
-                {!same && faces.has(m.who) && <img src={PORTRAITS[faces.get(m.who)!]} alt="" />}
+                {!same && faces[m.who] && <img src={PORTRAITS[faces[m.who]!]} alt="" />}
                 <div>
                   {!same && <b>{m.who}</b>}
                   {m.kind === 'roll' ? (
@@ -119,7 +129,11 @@ function Talk({ view, take }: { view: RoomView; take?: (m: Said) => void }) {
                   )}
                 </div>
                 {take && m.kind === 'say' && !m.live && (
-                  <button class="mini nimm" title={`Als Vorhaben von ${m.who} auf die Leitungsseite geben`} onClick={() => take(m)}>
+                  <button
+                    class={latest.has(m.id) ? 'mini nimm letzte' : 'mini nimm'}
+                    title={`Als Vorhaben von ${m.who} auf die Leitungsseite geben`}
+                    onClick={() => take(m)}
+                  >
                     Übernehmen
                   </button>
                 )}
@@ -191,6 +205,7 @@ function Players({ view }: { view: RoomView }) {
 
 function Computer({ view, attempt }: { view: RoomView; attempt: Try }) {
   const [code, setCode] = useState('');
+  const [copied, setCopied] = useState(false);
   const windows = /win/i.test(navigator.platform);
   const names = { claude: 'Claude Code', codex: 'Codex' };
   if (view.can.length === 2) return <p class="bereit">Claude Code und Codex sind bereit.</p>;
@@ -200,6 +215,7 @@ function Computer({ view, attempt }: { view: RoomView; attempt: Try }) {
         Nur {names[view.can[0]!]} ist bereit. Die Übung geht trotzdem, die anderen Plätze übernimmt dann auch {names[view.can[0]!]}.
       </p>
     );
+  const command = `${windows ? 'curl.exe' : 'curl'} -fsSO ${location.origin}/helfer.mjs\nnode helfer.mjs --stopp\nnode helfer.mjs --start ${location.origin} ${code}`;
   return (
     <div class="anschluss">
       <p>
@@ -209,7 +225,12 @@ function Computer({ view, attempt }: { view: RoomView; attempt: Try }) {
       {code ? (
         <>
           <p>Im Terminal, gilt 10 Minuten und nur einmal:</p>
-          <pre>{`${windows ? 'curl.exe' : 'curl'} -fsSO ${location.origin}/helfer.mjs\nnode helfer.mjs --stopp\nnode helfer.mjs --start ${location.origin} ${code}`}</pre>
+          <pre>{command}</pre>
+          {'clipboard' in navigator && (
+            <button class="mini" onClick={() => navigator.clipboard.writeText(command).then(() => setCopied(true))}>
+              {copied ? 'Kopiert' : 'Kopieren'}
+            </button>
+          )}
         </>
       ) : (
         <button class="mini" onClick={() => attempt(async () => setCode((await api<{ code: string }>('/api/lead/pairing', {})).code))}>
@@ -279,6 +300,7 @@ function Start({ view, attempt, look }: { view: RoomView; attempt: Try; look: ()
 function Composer({ view, attempt }: { view: RoomView; attempt: Try }) {
   const [text, setText] = useState('');
   const [sent, setSent] = useState('');
+  const [asked, setAsked] = useState('');
   const [busy, setBusy] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const mic = useMic((t) => {
@@ -304,13 +326,24 @@ function Composer({ view, attempt }: { view: RoomView; attempt: Try }) {
       {fresh && (
         <div class="vorlage">
           <p>{fresh.text}</p>
+          {fresh.ask && asked !== fresh.id && (
+            <button
+              class="mini"
+              title={fresh.ask}
+              onClick={async () => {
+                if (await attempt(() => api('/api/room/say', { text: fresh.ask }))) setAsked(fresh.id);
+              }}
+            >
+              Erst nachfragen
+            </button>
+          )}
           <button
             class="mini"
             onClick={async () => {
               if (await attempt(() => api('/api/room/say', { text: fresh.text }))) setSent(fresh.id);
             }}
           >
-            Vorlesen
+            {fresh.ask ? 'Ansagen' : 'Vorlesen'}
           </button>
         </div>
       )}
@@ -327,6 +360,7 @@ function Composer({ view, attempt }: { view: RoomView; attempt: Try }) {
           )}
         </p>
       )}
+      {text.length >= MAX_SAY && <p class="hoer">Mehr als {MAX_SAY} Zeichen gehen nicht auf einmal. Schick das schon einmal ab.</p>}
       <form
         class={'inp' + (mic.state === 'on' ? ' hoert' : '')}
         onSubmit={(e) => {
@@ -339,7 +373,7 @@ function Composer({ view, attempt }: { view: RoomView; attempt: Try }) {
           rows={1}
           aria-label="Was sagst du als Spielleitung?"
           placeholder="Sag etwas zur Runde"
-          maxLength={2000}
+          maxLength={MAX_SAY}
           value={text}
           onInput={(e) => setText(e.currentTarget.value)}
           onKeyDown={(e) => {
@@ -394,7 +428,7 @@ function Room({ out }: { out: () => void }) {
     }
   };
   const take = async (m: Said) => {
-    const op = { type: 'act', id: uid(), at: Date.now(), who: m.who, text: m.text.replace(/ –$/, '') };
+    const op = { type: 'act', id: uid(), at: Date.now(), who: m.who, text: whole(m) };
     if (await attempt(() => api('/api/lead/op', { key: uid(), op, for: view.table })))
       setNote(`Liegt als Vorhaben von ${m.who} auf der Leitungsseite.`);
   };
@@ -433,7 +467,7 @@ function Room({ out }: { out: () => void }) {
                   {view.paused ? 'Weiter' : 'Pause'}
                 </button>
                 <button class="mini" onClick={() => setSure(true)}>
-                  Übung beenden
+                  Beenden
                 </button>
               </>
             )}
@@ -466,7 +500,10 @@ function Room({ out }: { out: () => void }) {
                   {PAUSED[view.paused]} {view.trouble}
                 </p>
               ) : !view.can.length ? (
-                <p>Der Rechner mit den Spielern ist weg. Läuft der Helfer dort noch?</p>
+                <p>
+                  Der Rechner mit den Spielern ist weg. Starte dort den Helfer neu, mit <code>node helfer.mjs --start</code>. Danach geht es
+                  von selbst weiter.
+                </p>
               ) : note ? (
                 <p>{note}</p>
               ) : (

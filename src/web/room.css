@@ -127,6 +127,7 @@
   scrollbar-width: thin;
   scrollbar-color: var(--line) transparent;
   outline-offset: -2px;
+  mask-image: linear-gradient(transparent, #000 26px);
 }
 .zeilen {
   display: flex;
@@ -212,19 +213,14 @@
   opacity: 0;
 }
 .sp:hover .nimm,
-.nimm:focus-visible {
+.nimm:focus-visible,
+.rw .nimm.letzte {
   opacity: 1;
-}
-@media (hover: none) {
-  .rw .nimm {
-    opacity: 1;
-  }
 }
 .rw .unten {
   position: absolute;
   bottom: 12px;
-  left: 50%;
-  transform: translateX(-50%);
+  right: 18px;
   background: var(--gold);
   color: var(--auf);
 }
@@ -254,6 +250,7 @@
   align-self: center;
   margin: 0;
   padding: 7px 0 0;
+  scrollbar-width: thin;
   border: 0;
   outline: 0;
   resize: none;
@@ -329,6 +326,11 @@
   font-size: 14.5px;
   line-height: 1.6;
 }
+@container (min-width: 1640px) {
+  .raum > :is(.tafel, .los) {
+    zoom: 1.2;
+  }
+}
 .fuss {
   display: flex;
   align-items: center;
@@ -349,6 +351,11 @@
     order: 9;
     width: 100%;
     flex-wrap: wrap;
+    gap: 8px;
+  }
+  .raum .regler :is(.op, .mini) {
+    padding: 0 11px;
+    font-size: 14.5px;
   }
   .tafel {
     grid-template-columns: minmax(0, 1fr);
@@ -370,13 +377,13 @@
     flex: 1 0 72px;
   }
   .platz .kopf {
-    width: 54px;
-    height: 54px;
+    width: 44px;
+    height: 44px;
   }
   .platz .kopf img {
-    inset: 4px;
-    width: 46px;
-    height: 46px;
+    inset: 3px;
+    width: 38px;
+    height: 38px;
   }
   .platz h2 {
     font-size: 16px;
@@ -399,18 +406,56 @@
   }
   .raum .sp {
     flex-wrap: wrap;
+    font-size: 17px;
   }
   .raum .sp > div {
-    flex: 1;
+    flex: 1 1 calc(100% - 56px);
   }
+  /* under the text; older ones only when tapped, so that the talk stays readable */
   .rw .nimm {
     min-height: 32px;
-    margin-left: 56px;
+    margin: 4px 0 0 56px;
+  }
+  .raum .gleich .nimm {
+    margin-left: 0;
+  }
+  .raum .sp:not(:hover) .nimm:not(.letzte, :focus-visible) {
+    display: none;
+  }
+  .fuss {
+    flex-wrap: wrap;
+    gap: 14px 24px;
+  }
+  .fuss .link {
+    white-space: nowrap;
+  }
+  .vorlage {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+  .vorlage p {
+    flex: 1 1 100%;
+  }
+  .raum pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
+/* the keyboard of a phone is open: only the talk counts */
+@media (max-height: 560px) and (max-width: 600px) {
+  .raum .runde,
+  .raum .regler {
+    display: none;
   }
 }
 @media (hover: hover) {
-  .raum .sp:not(:hover) .nimm:not(:focus-visible) {
+  .raum .sp:not(:hover) .nimm:not(:focus-visible, .letzte) {
     position: absolute;
     right: 0;
   }
+}
+
+.stand code {
+  font: inherit;
+  white-space: nowrap;
 }

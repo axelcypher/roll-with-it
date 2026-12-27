@@ -316,3 +316,57 @@ test('the limit of the hour also counts what was used before a restart', async (
   later.tick();
   assert.equal(later.view('off', 'x').paused, 'limit');
 });
+
+test('a question from a break, or while the computer was gone, is still answered', async (t) => {
+  const { p, clock, jobs, run } = room(t);
+  p.start(true, 'calm', []);
+  p.pause(true);
+  p.say('Selma, was siehst du?');
+  await run(10_000);
+  assert.equal(jobs.length, 0);
+  p.pause(false);
+  await run(3000, () => says('Nichts.'));
+  assert.equal(jobs[0]?.hero, 'Selma');
+  await run(20_000, () => says('Nichts.'));
+
+  p.say('Finn, und du?');
+  for (let i = 0; i < 4 * 60; i++, clock.now += 250) p.tick(); // nobody there
+  assert.deepEqual(p.view('off', 'x').can, []);
+  const before = jobs.length;
+  await run(3000, () => says('Ich auch nicht.'));
+  assert.equal(jobs[before]?.hero, 'Finn');
+});
+
+test('a player waits for the game master to ask for the roll, but not for ever', async (t) => {
+  const { p, table, asks, run } = room(t);
+  p.start(true, 'calm', []);
+  const rolled = () => table.state.rolls.length;
+  asks.set('Tilda', { id: 'a1', skill: 'Athletik', mode: 0, weapon: null });
+  table.touch();
+  p.say('Wie genau machst du das?');
+  await run(15_000, () => says('Einfach so.'));
+  assert.equal(rolled(), 0);
+  p.say('Wirf Athletik.');
+  await run(5000, () => says('Los!', 'Athletik'));
+  assert.equal(rolled(), 1);
+  asks.set('Finn', { id: 'a2', skill: 'Athletik', mode: 0, weapon: null });
+  table.touch();
+  await run(40_000, () => says('Los!', 'Athletik'));
+  assert.equal(rolled(), 2);
+});
+
+test('the page offers the words before a roll, and an empty rehearsal keeps the last talk', async (t) => {
+  const { p, table, run, said } = room(t);
+  p.start(true, 'calm', []);
+  table.apply({ type: 'act', id: 'act-1', at: 1, who: 'Tilda', text: 'Ich werfe den Topf um' });
+  assert.match(p.view('off', 'x').reading!.text, /Wirf /);
+  p.say('Los geht es.');
+  await run(20_000, () => says('Jawohl.'));
+  p.end();
+  const before = said().length;
+  assert.ok(before > 1);
+  p.start(true, 'calm', []);
+  p.end();
+  assert.equal(said().length, before);
+  assert.ok(p.view('off', 'x').faces.Tilda);
+});
