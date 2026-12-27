@@ -11,6 +11,7 @@ import type { Table } from './table.ts';
 export const PASS_ON_MS = 20_000; // then the next helper gets the request as well
 export const GIVE_UP_MS = 60_000;
 export const HELPER_SEEN_MS = 45_000;
+const SETTLE_MS = 1500; // a paid way waits until the plan is no longer being changed
 const FRESH_MS = 10 * 60_000;
 
 const WORD: Record<Result, 'klappt' | 'haken' | 'scheitert'> = { k: 'klappt', h: 'haken', s: 'scheitert' };
@@ -36,6 +37,7 @@ export interface Request {
 }
 export interface PushWay {
   name: string;
+  last?: boolean; // costs money: only when everybody else stayed silent or nobody else is there
   ready(): boolean;
   push(request: Request): Promise<void>;
 }
@@ -254,12 +256,18 @@ export class Broker {
     }
     // a laptop helper is around but busy: it gets a short head start before the event goes out
     if (!r.asked.length && this.hasPuller() && Date.now() - r.at < 3000) return;
-    const way = this.pushWays.find((w) => w.ready() && !r.asked.includes(w.name));
+    const way = this.pushWays.find((w) => w.ready() && !r.asked.includes(w.name) && (!w.last || this.nobodyElse(r)));
     if (!way) return;
     this.mark(r, way.name);
     way.push(r).catch(() => {
       r.askedAt = 0; // could not be delivered: pass it on with the next tick
     });
+  }
+
+  private nobodyElse(r: Request) {
+    const age = Date.now() - r.at;
+    if (age < SETTLE_MS) return false;
+    return r.asked.length > 0 || age > PASS_ON_MS || !this.hasPuller();
   }
 
   private tick() {

@@ -10,6 +10,7 @@ export interface LeadView {
   times: { helper: string; count: number; ms: number }[];
   players: string[];
   join: { code: string; url: string };
+  paid: { name: string; on: boolean; spent: number; cap: number; full: boolean; trouble: boolean } | null; // the paid API
   ears: 'off' | 'loading' | 'ready' | 'broken';
   version: string;
 }

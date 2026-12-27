@@ -14,6 +14,7 @@ import { Ears, MAX_SECONDS, SAMPLE_RATE } from './ears.ts';
 import { Events, type post } from './events.ts';
 import { ACTION_SCHEMA, GUIDE, IDEA_SCHEMA } from './guide.ts';
 import { Mcp } from './mcp.ts';
+import { Paid, type PaidConfig } from './paid.ts';
 import { readOp } from './ops.ts';
 import { Table } from './table.ts';
 
@@ -28,6 +29,7 @@ export interface Config {
   threads: number;
   eventHelper: string; // how the helper behind the event is called at the table
   clientHeader: string;
+  paid?: PaidConfig; // missing = no paid API
   send?: typeof post;
 }
 
@@ -69,6 +71,15 @@ export function createApp(db: Db, cfg: Config) {
   const broker = new Broker(table, db);
   const events = new Events(db, cfg.eventHelper, cfg.send);
   broker.pushWays.push(events);
+  const paid = cfg.paid
+    ? new Paid(
+        db,
+        cfg.paid,
+        (id, raw) => broker.answer(cfg.paid!.name, id, raw),
+        () => table.touch(),
+      )
+    : null;
+  if (paid) broker.pushWays.push(paid);
   const mcp = new Mcp(table, broker, events, cfg.version);
   const ears = new Ears(cfg.modelDir, cfg.threads, () => table.touch());
   // counted apart: a player who mistypes the join code must not lock out the game master in the same network
@@ -157,6 +168,7 @@ export function createApp(db: Db, cfg: Config) {
     ],
     join: { code: auth.joinCode, url: cfg.publicUrl },
     ears: ears.state,
+    paid: paid?.state ?? null,
     version: cfg.version,
   });
   const playerView = (hash: string): PlayerView => {
@@ -283,6 +295,13 @@ export function createApp(db: Db, cfg: Config) {
       await readJson(c.req);
       auth.newJoinCode();
       table.touch();
+      json(c.res, 200, {});
+    },
+    'POST /api/lead/paid': async (c) => {
+      need(c, 'lead');
+      const { on } = await readJson(c.req);
+      if (!paid || typeof on !== 'boolean') throw new Refused(400, 'Unbekannter Schritt');
+      paid.turn(on);
       json(c.res, 200, {});
     },
     'POST /api/lead/pairing': async (c) => {

@@ -1,0 +1,185 @@
+import assert from 'node:assert/strict';
+import { type IncomingMessage, createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { type TestContext, test } from 'node:test';
+import { createApp } from '../src/server/app.ts';
+import { PASS_ON_MS } from '../src/server/broker.ts';
+import { Db } from '../src/server/db.ts';
+import { Paid } from '../src/server/paid.ts';
+
+type Json = Record<string, any>;
+const outcome = (word: string) => ({ vorlesen: [word], frage: 'Und jetzt?', sieht: 'a', hoert: 'b', satz: word, wirkung: [], notiz: '' });
+const good = { klappt: outcome('ja'), haken: outcome('halb'), scheitert: outcome('nein') };
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+/** Stands in for the paid API: counts the calls and answers what the test wants. */
+async function start(t: TestContext, cap = 5) {
+  const calls: { body: Json; key: string }[] = [];
+  const reply = { status: 200, text: JSON.stringify(good), stop: 'end_turn', out: 1000, cut: false };
+  const api = createServer(async (req: IncomingMessage, res) => {
+    let text = '';
+    for await (const part of req) text += part;
+    calls.push({ body: JSON.parse(text), key: String(req.headers.authorization) });
+    if (reply.cut) return void res.destroy();
+    res.writeHead(reply.status, { 'content-type': 'application/json' });
+    res.end(
+      JSON.stringify(
+        reply.status === 200
+          ? {
+              id: 'msg_1',
+              type: 'message',
+              role: 'assistant',
+              model: 'claude-opus-5-6',
+              content: [{ type: 'text', text: reply.text }],
+              stop_reason: reply.stop,
+              usage: { input_tokens: 5000, output_tokens: reply.out },
+            }
+          : { type: 'error', error: { type: 'x', message: 'no' } },
+      ),
+    );
+  });
+  await new Promise<void>((done) => api.listen(0, '127.0.0.1', done));
+  const db = new Db(':memory:');
+  const paid = {
+    key: 'paid-key',
+    name: 'Kasse',
+    model: 'claude-opus-5-6',
+    cap,
+    url: `http://127.0.0.1:${(api.address() as AddressInfo).port}`,
+  };
+  const app = createApp(db, {
+    dist: '/nowhere',
+    version: 'test',
+    apiKey: '',
+    setupCode: 'SETUP-CODE',
+    publicUrl: '',
+    trustProxy: false,
+    modelDir: '',
+    threads: 1,
+    eventHelper: 'Bote',
+    clientHeader: 'x',
+    paid,
+  });
+  const errors: string[] = [];
+  t.mock.method(console, 'error', (...a: unknown[]) => errors.push(a.join(' ')));
+  t.after(() => {
+    app.close();
+    db.close();
+    api.close();
+  });
+  const act = (id: string, who = 'Tilda') =>
+    app.table.apply({ type: 'act', id, at: Date.now(), who, text: 'Ich werfe den Topf nach dem Koch' });
+  const way = app.broker.pushWays.at(-1) as Paid;
+  return { app, db, way, calls, reply, errors, act, paid };
+}
+const until = async (ok: () => boolean) => {
+  for (let i = 0; i < 80 && !ok(); i++) await wait(50);
+  assert.ok(ok());
+};
+
+test('with nobody else the paid API answers once, after the plan has settled', async (t) => {
+  const { app, act, calls, way } = await start(t);
+  act('act-1');
+  await wait(300);
+  assert.equal(calls.length, 0);
+  act('act-2');
+  await until(() => app.table.state.action?.ai.status === 'ready');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]!.key, 'Bearer paid-key');
+  assert.equal(calls[0]!.body.model, 'claude-opus-5-6');
+  assert.equal(app.table.state.action?.ai.by, 'Kasse');
+  assert.equal(way.state.spent, 0.04); // 5000 in at 4 $ and 1000 out at 20 $ per million
+});
+
+test('a connected helper comes first, the paid API only after its silence', async (t) => {
+  const { app, act, calls } = await start(t);
+  const got = app.broker.next('Laptop', 60_000);
+  act('act-1');
+  const r = (await got)!;
+  await wait(2500);
+  assert.equal(calls.length, 0);
+  r.askedAt -= PASS_ON_MS;
+  await until(() => calls.length === 1);
+});
+
+test('the limit of the evening holds, also after a restart', async (t) => {
+  const { app, db, act, calls, way, paid } = await start(t, 0.3);
+  act('act-1');
+  await until(() => way.state.spent === 0.04);
+  db.set('paid_spent', db.get('paid_spent')!.split(' ')[0] + ' 0.2');
+  assert.equal(way.ready(), false);
+  assert.equal(
+    new Paid(
+      db,
+      paid,
+      () => ({ status: 'angenommen' }),
+      () => {},
+    ).state.full,
+    true,
+  );
+  act('act-2');
+  await wait(2700);
+  assert.equal(calls.length, 1);
+  assert.notEqual(app.table.state.action?.ai.status, 'wait');
+  db.set('paid_spent', '2020-01-01 0.2');
+  assert.equal(way.ready(), true); // another evening
+});
+
+test('two calls at the same moment do not get past the limit together', async (t) => {
+  const { app, act, calls, way } = await start(t, 0.2);
+  act('act-1');
+  const r = app.broker.current()!;
+  await Promise.allSettled([way.push(r), way.push(r), way.push(r)]);
+  assert.equal(calls.length, 1);
+});
+
+test('an empty credit is silent, costs nothing and is not asked again and again', async (t) => {
+  const { app, act, calls, reply, way, errors } = await start(t);
+  reply.status = 400;
+  act('act-1');
+  await until(() => way.state.trouble);
+  assert.equal(way.state.spent, 0);
+  act('act-2');
+  await wait(2700);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(app.broker.helpers(), []);
+  assert.ok(errors.length && !errors.join().includes('paid-key') && !errors.join().includes('Topf'));
+});
+
+test('a call without an answer stays booked, and a useless answer changes nothing', async (t) => {
+  const { app, act, reply, way, calls } = await start(t);
+  reply.cut = true;
+  act('act-1');
+  await until(() => calls.length === 1);
+  await wait(100);
+  assert.ok(way.state.spent > 0.12);
+  const before = way.state.spent;
+  reply.cut = false;
+  reply.stop = 'max_tokens';
+  act('act-2');
+  await until(() => way.state.spent === Number((before + 0.04).toFixed(6)));
+  assert.equal(app.table.state.action?.ai.outcomes, undefined);
+});
+
+test('switched off means no call', async (t) => {
+  const { app, act, calls, way } = await start(t);
+  way.turn(false);
+  assert.deepEqual(app.broker.helpers(), []);
+  act('act-1');
+  await wait(2700);
+  assert.equal(calls.length, 0);
+});
+
+test('a model without a known price is refused', () => {
+  const db = new Db(':memory:');
+  const make = (model: string, cap: number) =>
+    new Paid(
+      db,
+      { key: 'k', name: 'K', model, cap },
+      () => ({ status: 'angenommen' }),
+      () => {},
+    );
+  assert.throws(() => make('something', 5));
+  assert.throws(() => make('claude-opus-5-6', Number.NaN));
+  db.close();
+});

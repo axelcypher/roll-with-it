@@ -16,7 +16,7 @@ scene aloud. The interface is German.
 ## Run it
 
 ```bash
-docker run -d -p 8080:8080 -v roll-with-it:/data ghcr.io/axelcypher/roll-with-it:v0.1.0
+docker run -d -p 8080:8080 -v roll-with-it:/data ghcr.io/axelcypher/roll-with-it:v0.2.0
 ```
 
 Open `/leitung`, enter the setup code from the log (`docker logs`) and choose your game master code. The same setup code resets it later. Players
@@ -32,9 +32,13 @@ open `/`. Browsers allow the microphone only over https (or on localhost), so pu
 | `SPEECH_MODEL_DIR`  | directory for the speech model (490 MB, fetched once); empty hides the microphone                                                                           |
 | `SPEECH_THREADS`    | processor threads for the speech recognition, default 4                                                                                                     |
 | `EVENT_HELPER_NAME` | how the helper behind the MCP event is called at the table                                                                                                  |
+| `PAID_API_KEY`      | key of the Claude API for the paid helper; empty switches it off                                                                                            |
+| `PAID_LIMIT`        | the most it may cost per evening (noon to noon UTC) in dollars, default 5                                                                                   |
+| `PAID_MODEL`        | `claude-opus-5-6` (default) or `claude-sonnet-5-6`                                                                                                          |
+| `PAID_HELPER_NAME`  | how the paid helper is called at the table, default `Claude API`                                                                                            |
 | `CLIENT_HEADER`     | header in which a gateway names the calling client, default `x-mcp-agent`                                                                                   |
 
-`SETUP_CODE_FILE` and `API_KEY_FILE` read the value from a file.
+`SETUP_CODE_FILE`, `API_KEY_FILE` and `PAID_API_KEY_FILE` read the value from a file.
 
 ## Helpers
 
@@ -44,6 +48,11 @@ falls back to Codex. It uses the sign-in of these programs, never an API key, an
 
 **Over MCP:** `/mcp` offers `antworte`, `lies_tisch`, `warte_auf_anfrage` and more, and the event `tisch.anfrage` for
 clients that can receive one. A helper on the computer is asked first; after 20 seconds of silence the event goes out.
+
+**Paid, as the last way out:** with `PAID_API_KEY` the Claude API is asked when nobody else answered within their 20
+seconds, or when nobody else is connected. The highest possible price of a call is booked before it starts and
+corrected afterwards, so an evening never costs more than `PAID_LIMIT`. At the limit, with an empty credit or on any
+error the table simply goes on without it. "Tisch einrichten" shows the amount and a switch.
 
 ## The adventure
 
