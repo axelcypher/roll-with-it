@@ -1,7 +1,24 @@
 /** The rules at the table: bonus, target, result, and what follows. Pure functions, used by server and page. */
-import { ALL_DOWN, ALL_HIT, CALM, DONE, DOWN, EASY, FOE_TURNS, HEAL, HITS, LEAD, LOOK, RESULT_LINE, WITH } from './kit.ts';
+import {
+  ALL_DOWN,
+  ALL_HIT,
+  CALM,
+  DONE,
+  DOWN,
+  EASY,
+  EMPTY,
+  FOE_TURNS,
+  FRIEND,
+  HEAL,
+  HITS,
+  LEAD,
+  LOOK,
+  RESULT_LINE,
+  TALENT,
+  WITH,
+} from './kit.ts';
 import type { Action, Adventure, Hero, Outcome, Result, Scene, State } from './types.ts';
-import { ABILITY_OF, healDice, isTrivial, kindOf, thirdPerson } from './words.ts';
+import { ABILITY_OF, healDice, isTrivial, kindOf, namedTalent, thirdPerson } from './words.ts';
 
 export const ALMOST = 4; // up to 4 below the target still works, but
 export const REPEAT = 5; // the same trick again is that much harder
@@ -53,7 +70,7 @@ export function sceneDone(adv: Adventure, s: State): NonNullable<Scene['done']> 
 
 export function resultOf(adv: Adventure, scene: Scene, a: Action, die: number): Result {
   const hero = heroOf(adv, a.who);
-  if (a.sure) return a.stale || (a.key != null && scene.keys?.[a.key]?.no) ? 's' : 'k';
+  if (a.sure) return a.empty || a.stale || (a.key != null && scene.keys?.[a.key]?.no) ? 's' : 'k';
   if (a.foeTurn) return die === 20 || (die > 1 && die + (scene.foe?.bonus ?? 0) >= hero.armor) ? 's' : 'k';
   if (die === 20) return 'k'; // nobody wants to roll a 20 and fail
   if (a.skill === 'Angriff' && die === 1) return 's';
@@ -80,7 +97,7 @@ export function fill(text: string, adv: Adventure, scene: Scene, a: Action): str
     W: a.tool || 'dem Ding',
     Z: foe?.name ?? 'Der Gegner',
     L: (a.mate == null ? undefined : scene.foes[a.mate]?.name) ?? foe?.name ?? 'Der Gegner',
-    H: a.heal ?? a.who,
+    H: a.heal ?? a.friend ?? a.who,
     G: foe?.name ?? scene.foeAny ?? 'Einer der Gegner',
     er: f ? 'sie' : 'er',
     Er: f ? 'Sie' : 'Er',
@@ -135,7 +152,10 @@ export const LOOKS = /^(Wahrnehmung|Nachforschungen|Geschichte|Naturkunde|Motiv 
 /** What the scene has to say about this result. */
 function baseOutcome(scene: Scene, a: Action, r: Result): Outcome {
   const known = a.key == null ? undefined : scene.keys?.[a.key]?.outcomes;
+  if (a.friend) return FRIEND[r];
   if (known) return known[r];
+  // nobody knows what this plan is about, so it does not move the scene on
+  if ((a.free || a.skill === 'Konstitution') && (scene.outcomes.k.effect?.done || scene.outcomes.k.effect?.counter)) return CALM[r];
   if (a.calm) return CALM[r];
   if (LOOKS.test(a.skill)) return (scene.look ?? LOOK)[r];
   if (r === 's' && scene.softFail && isSoft(scene, a)) {
@@ -151,6 +171,7 @@ function baseOutcome(scene: Scene, a: Action, r: Result): Outcome {
 export function kitOutcome(adv: Adventure, scene: Scene, a: Action, r: Result): Outcome {
   if (a.foeTurn) return foeOutcome(adv, scene, a, r);
   const v = a.variant % 3;
+  if (a.empty) return EMPTY;
   if (a.heal) {
     const kind = a.heal === a.who ? 'self' : 'other';
     const how = !a.sure ? 'care' : /trank|fläschchen|elixier|phiole/i.test(a.text) ? 'potion' : 'spell';
@@ -168,7 +189,9 @@ export function kitOutcome(adv: Adventure, scene: Scene, a: Action, r: Result): 
   const names = adv.heroes.map((h) => h.name);
   const plan = thirdPerson(a.text, heroOf(adv, a.who), names);
   const quoted = / hat einen Plan: /.test(plan);
-  if (a.sure && isTrivial(a.text)) return { ...EASY, lines: [plan || EASY.one] };
+  if (a.sure && isTrivial(a.text)) return { ...EASY, lines: [plan || EASY.one, 'Keiner hat etwas dagegen.'] };
+  const talent = a.sure && a.key == null && a.weapon == null ? namedTalent(a.text, heroOf(adv, a.who)) : null;
+  if (talent) return { ...TALENT, after: `${talent.name}: ${talent.text}` };
   if (plan)
     lead.splice(0, 2, r === 'k' || quoted ? plan : 'Der Plan ist einfach: ' + plan, RESULT_LINE[r][a.variant % RESULT_LINE[r].length]!);
   if (a.tool && !(plan && a.text.includes(a.tool.split(' ').pop()!))) lead[1] = WITH[r][v]!;

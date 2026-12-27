@@ -23,8 +23,12 @@ const QUESTION = /^(was|wie|wo|wer|welche[rs]?|wann|warum|woher|wohin)\b/i;
 const SMALL_TALK = /sp[äa]t|wie viel uhr|(machen|macht|mache|tun|tut) (wir|ihr|ich)\b|\bjetzt$|dran/i;
 const GUESS: [RegExp, string][] = [
   [/\b(block|wehre? .*ab|weiche? .*aus|flieh|flücht|rette mich|hau\w* ab\b|(renn|lauf)\w* weg)/i, 'Akrobatik'],
-  [/\bob\b.*\b(lüg|ehrlich|wahrheit|vorhat|vorhaben|meint|traue)|durchschau|\bmerk\w* .*\blüg/i, 'Motiv erkennen'],
+  [
+    /\b(glaub|trau)\w* .*\bnicht\b|\bob\b.*\b(lüg|ehrlich|wahrheit|vorhat|vorhaben|meint|traue)|durchschau|\bmerk\w* .*\blüg/i,
+    'Motiv erkennen',
+  ],
   [/\b(biete?|(ver)?schenke?|versprech\w*|bezahl\w*|bestech\w*)\b/i, 'Überzeugen'],
+  [/\b(geb|gib|reich|überreich)\w* .*(trank|geschenk)/i, 'Überzeugen'],
   [/donnerwoge|\bblitz|beschwör|verwandl|verhex|hypnotis|teleport/i, 'Arkane Kunde'],
   [/\bSchlaf\b/, 'Arkane Kunde'],
   [/\b(gebe?|stell\w*|leg\w*|werfe?) mich\b.*\b(als|tot)\b|\btot ?stell|tue? so|verkleid|lüg|täusch|behaupt|verkauf|bluff/i, 'Täuschen'],
@@ -33,7 +37,7 @@ const GUESS: [RegExp, string][] = [
     'Angriff',
   ],
   [/\b(werf|wirf|schmeiß|schleuder)[a-z]* (?!mich).*\b(nach|auf|gegen)\b/i, 'Angriff'],
-  [/feuerpfeil|feuerball|feuerblitz|geschoss|armbrust|\b(ab)?(schieß|feuere)/i, 'Angriff'],
+  [/feuerpfeil|feuerball|feuerblitz|geschoss|armbrust|\b(ab|be)?(schieß|feuere)/i, 'Angriff'],
   [/(schubs|stoß|werf|wirf|schmeiß|tret|schieb)\w* (?!mich).*\b(ins|in das) (lager)?feuer/i, 'Angriff'],
   [/magi|zauber|\bschlaf (auf|gegen|für)\b|rune|geisterhand/i, 'Arkane Kunde'],
   [/polizei|feueralarm/i, 'Täuschen'],
@@ -173,10 +177,23 @@ export const kindOf = (skill: string): Kind =>
 
 /** "Ich red mit ihm" -> "Ich rede mit ihm" */
 const full = (text: string) => text.replace(/^ich ([a-zäöüß]+)/i, (all, v) => (VERB.test(v) && !/e$/.test(v) ? all + 'e' : all));
+/** "Ich schlage nicht zu": where the plan begins with what the hero does not do. */
+const refusal = (text: string) => {
+  const [all, first = '', rest = ''] =
+    text.match(/^((?:ich|wir) .*?)(?:(?:[,.;!?]+ ?|\s(?=(?:und|aber|also|sondern|dass|damit|sodass|ob|weil|wenn|bis)\s))(.*))?$/i) ?? [];
+  if (!all || !/\b(nicht|kein(e|en|em|er)?)\b/i.test(first)) return null;
+  // "ich lasse nicht los", "ich glaube ihm nicht": that is something to do
+  if (/^(ich|wir) (lass|geb|halt|hör|weich|glaub|trau)/i.test(first)) return null;
+  return /^(dass|damit|sodass|ob|weil|wenn|bis)\b/i.test(rest) ? '' : rest;
+};
+/** Nothing but "I do not". */
+export const refrains = (text: string) => refusal(text)?.replace(/[^a-zäöüß]/gi, '') === '';
 /** "Ich greife nicht an, sondern rede" is about talking. */
-const meant = (text: string) => {
-  const rest = text.match(/\bnicht\b.*?\bsondern (.*)$/i)?.[1];
-  return rest ? 'Ich ' + rest.replace(/^ich /i, '') : text;
+export const meant = (text: string) => {
+  const rest = text.match(/\bnicht\b.*?\bsondern (.*)$/i)?.[1] ?? refusal(text);
+  if (!rest) return text;
+  const does = rest.replace(/^((und|aber|also|sondern|dann|jetzt) )+/i, '').replace(/^(ich|wir) /i, '');
+  return 'Ich ' + does.replace(/^([a-zäöüß]+) ich\b/i, '$1');
 };
 /** "Tilda und ich greifen an", "wir greifen an" -> "Ich greife an", to understand it. */
 export const solo = (said: string, text = meant(said)) =>
@@ -187,20 +204,22 @@ export const proper = (text: string, names: string[]) =>
     .map((n) => n.replace(/^(der|die|das) /i, ''))
     .reduce((t, n) => t.replace(new RegExp(`(?<![a-zäöüß])${n.replace(/[^a-zäöüß0-9 -]/gi, '\\$&')}(?![a-zäöüß])`, 'gi'), () => n), text);
 
+const ARMS = '(schwert|bogen|speer|dolch|axt|beil|kolben|hammer|armbrust|keule|waffe)';
+/** Laying the sword down, showing it or giving it away is no attack. */
+const PEACE = new RegExp(
+  `\\b(leg|werf|wirf|schmeiß|steck|lass)\\w* (mein\\w*|das|die|den|alle|unsere) (\\S+ )?\\S*${ARMS}\\w* .*\\b(weg|nieder|hin|ab|fallen|ein|zur seite|(auf den|zu) boden|in den schnee)\\b` +
+    `|\\b(zeig|geb|gib|schenk|überreich|biet)\\w* (?!.*\\bmit\\b).*${ARMS}`,
+  'i',
+);
+
 /** The kind of roll a plan sounds like. With foes around, naming a weapon means using it. */
 export function guessSkill(plan: string, foes = false): string | null {
   const text = solo(plan);
   // a question about the scene is answered by looking and listening
   if (QUESTION.test(plan.trim())) return SMALL_TALK.test(plan) ? null : 'Wahrnehmung';
+  if (foes && PEACE.test(text)) return 'Überzeugen';
   const found = GUESS.find(([re]) => re.test(text))?.[1] ?? null;
-  if (
-    foes &&
-    WEAPON.test(text.toLowerCase()) &&
-    !/\bnicht\b/.test(text) &&
-    (!found || kindOf(found) !== 'talk') &&
-    found !== 'Fingerfertigkeit'
-  )
-    return 'Angriff';
+  if (foes && WEAPON.test(text.toLowerCase()) && (!found || kindOf(found) !== 'talk') && found !== 'Fingerfertigkeit') return 'Angriff';
   return found;
 }
 
@@ -213,6 +232,10 @@ export function findWeapon(text: string, hero: Hero, tool: string): number | nul
   if (exact >= 0) return exact;
   const alike = names.findIndex((n) => t.includes(n.match(WEAPON)?.[0] ?? '\n'));
   if (alike >= 0) return alike;
+  if (/schieß|schoss/.test(t)) {
+    const far = names.findIndex((n) => /bogen|armbrust|pfeil|geschoss|schleuder/.test(n));
+    if (far >= 0) return far;
+  }
   // "meinen Gürtel" is no weapon of the sheet either
   if (/\bmein(e|en|em|er)? (?!Waffe)[A-ZÄÖÜ]/.test(text)) return null;
   const bare = /faust|fäust|kopf|zähn|beiß|tret|tritt|ohrfeig|box|werf|wirf|schmeiß|schleuder|schubs|stoß|schieb/.test(t);
@@ -228,7 +251,8 @@ const loose = (text: string) =>
     .replace(/(?<![a-zäöü])['’]s(?![a-zäöü])/g, 'das');
 /** The first thing the scene already knows about this plan, or -1. */
 export function findKey(text: string, scene: Scene): number {
-  const said = loose(text);
+  if (refrains(text)) return -1;
+  const said = loose(meant(text));
   const t = said + ' \n ' + loose(solo(text));
   const words = t.split(/[^a-zäöüß0-9]+/);
   const has = (part: string) => {
@@ -319,7 +343,7 @@ export function thirdPerson(plan: string, hero: Hero, names: string[]): string {
     return /(^| )(ich|mein\w*|mich|mir|uns|unser\w*)( |$)/i.test(t) ? `{N} hat einen Plan: „${t}“.` : t + '.';
   const m = t.match(/^ich ([a-zäöüß]+)(.*)$/i);
   // letters in an order that no German word has: a typo would be read aloud
-  if (/kc|hcs|shc|hcn|cih|\bihc|([a-zäöüß])\1\1/i.test(t)) return '';
+  if (/kc|hcs|shc|hcn|hct|chn\b|cih|\bihc|([a-zäöüß])\1\1/i.test(t)) return '';
   // "Feuerpfeil auf den Wolf", "wir klettern hoch"
   if (!m) return /[„“"?]/.test(plan) ? '' : `{N} hat einen Plan: „${t[0]!.toUpperCase() + t.slice(1)}“.`;
   // more than one sentence, direct speech or "we": word for word is safer
@@ -331,6 +355,7 @@ export function thirdPerson(plan: string, hero: Hero, names: string[]): string {
         VERB.test(v) || /^(bin|habe?|kann|will|muss)$/.test(v) || (/e$/.test(v) && !NOT_A_VERB.test(v)) ? inflect(v) : v,
       )
       .replace(/(^|\s)ich (bin|habe?|kann|will|muss)(?![a-zäöüß])/g, (_, a, v) => a + he + ' ' + inflect(v))
+      .replace(/(^|\s)ich ([a-zäöüß]+)(?![a-zäöüß])/g, (all, a, v) => (VERB.test(v) ? a + he + ' ' + inflect(v) : all))
       .replace(/(^|\s)(mich|mir)(?![a-zäöüß])/g, (_, a, p) => a + (own ? 'sich' : p === 'mich' ? (f ? 'sie' : 'ihn') : f ? 'ihr' : 'ihm'))
       .replace(/(^|\s)ich(?![a-zäöüß])/g, '$1' + he)
       .replace(/(^|\s)mein(e[mnrs]?)?(?![a-zäöüß])/g, (_, a, z) => a + (f ? 'ihr' : 'sein') + (z || ''));
@@ -390,6 +415,9 @@ export const plain = (s: string) =>
     .toLowerCase()
     .replace(/[^a-zäöüß0-9]+/g, ' ')
     .trim();
+/** How somebody feels is no plan. */
+const TIRED =
+  /^(ich |wir )((bin|sind) (so |echt |total |ganz |voll )*(müde|hungrig|durstig|satt|traurig|gelangweilt|fertig|platt)|hab\w* (\S+ )?(hunger|durst|langeweile))(?![a-zäöüß])(\W*$|,? und (setz|ruh|leg|schlaf|gähn|geh schlafen)\w*( mich)?( \w+)?\W*$)/i;
 /** Anybody can do that: waiting, asking the time, walking somewhere. No die needed. */
 export const isTrivial = (plan: string, text = solo(plan)) =>
   text.length < 90 &&
@@ -397,6 +425,8 @@ export const isTrivial = (plan: string, text = solo(plan)) =>
   (/^(ich |wir )?(warten?|mach\w* (gar )?(nix|nichts)|mach\w* ((erst ?mal|kurz|jetzt|eine?) )*pause|(geh\w*|muss) (mal |kurz |schnell )*(aufs|auf das) klo|gucke? (nur )?zu|schaue? (nur )?zu|haue ab|schlage vor|setze mich|stehe auf|bleibe|gehe|laufe|folge|nicke|lächle|mache nichts|tue nichts|sage nichts|passe)\b(?!.*\b(und|auf (ihn|sie|es|den|die|das|einen)|gegen|damit)\b)/i.test(
     text.trim(),
   ) ||
+    refrains(text) ||
+    TIRED.test(text) ||
     (QUESTION.test(text.trim()) && SMALL_TALK.test(text)));
 export const meansAll = (text: string) =>
   /\b(allen?|jeden|sämtliche|beiden?) (\w+ )?[A-ZÄÖÜ]|\b(alle|allen) (gleichzeitig|auf einmal)\b|\bsie alle\b/.test(text);
@@ -428,7 +458,11 @@ export function healDice(text: string, hero: Hero): Pick<Heal, 'sure' | 'dice' |
       .every((w) => t.includes(w.slice(0, Math.max(6, Math.ceil(w.length * 0.55)))));
   });
   if (named) return { sure: true, dice: named.dice, talent: named.name };
-  if (!/\bheil(|e|en|t|ung|zauber|end)|wunden? (heil|versorg|verbind)|verarzt|verband|verbinde.*wunde|erste hilfe|wiederbeleb/.test(t))
+  if (
+    !/\bheil(|e|en|t|ung|zauber|ende[ns]?)(?![a-zäöüß])|wunden? (heil|versorg|verbind)|verarzt|verband|verbinde.*wunde|erste hilfe|wiederbeleb/.test(
+      t,
+    )
+  )
     return null;
   // a talent like "second wind" only helps its owner, so it has to be named
   const spell = heals.find((h) => /heil|wunde/.test(h.name) && !/trank/.test(h.name));
@@ -454,17 +488,19 @@ export function findSpend(text: string, hero: Hero, weapon: number | null, used:
     (x) =>
       stems(x.name).every((w) => note.toLowerCase().includes(w)) ||
       (weapon == null &&
-        (healing || /zauber|wirk|^\S+!?$/.test(t)) &&
+        (healing || /zauber|wirk|cast|nutz|^\S+!?$/.test(t)) &&
         x.text.split(/, | und /).some((w) => w.length > 5 && t.includes(w.toLowerCase()))),
   );
   const all = [...named, ...paid];
   return (all.find((x) => used(x.name) < x.uses) ?? all.at(-1))?.name ?? null;
 }
-export function readHeal(text: string, hero: Hero, heroes: Hero[], hp: (h: Hero) => number): Heal | null {
+export function readHeal(text: string, hero: Hero, heroes: Hero[], hp: (h: Hero) => number, foes: string[] = []): Heal | null {
   const how = healDice(text, hero);
-  if (!how || /goblin|gegner/i.test(text)) return null;
+  if (!how || refrains(text) || ['Gegner', ...foes].some((f) => text.toLowerCase().includes(f.toLowerCase()))) return null;
   // a potion that is sold, poured out or thrown heals nobody
-  if (/\b(ver)?(kauf|schütt|gieß|gies|kipp|werf|wirf|schmeiß|tausch|schenk|klau|stehl|biet|zerbrech|zeig)/i.test(text)) return null;
+  const poured = heroes.some((h) => h !== hero && text.includes(h.name)) && /\b(mund|hals|rachen|kehle|gesicht|wunden?|zu)\b/i.test(text);
+  if (!poured && /\b(ver)?(kauf|schütt|gieß|gies|kipp|werf|wirf|schmeiß|tausch|schenk|klau|stehl|biet|zerbrech|zeig)/i.test(text))
+    return null;
   const whom = text.replace(/\bvon \S+/gi, '');
   const named = heroes.find(
     (h) => h !== hero && new RegExp('(?<![a-zäöüß])' + h.name.replace(/[^a-zäöüß0-9 -]/gi, '\\$&'), 'i').test(whom),
@@ -481,4 +517,30 @@ export function readHeal(text: string, hero: Hero, heroes: Hero[], hp: (h: Hero)
   )
     return null;
   return { ...how, who: (named ?? (self ? hero : (down ?? hero))).name };
+}
+
+/** Nothing but the name of a talent or of one of the big spells: "Kampfrausch!", "Ich caste Schild". */
+export function namedTalent(text: string, hero: Hero): { name: string; text: string } | null {
+  const said = plain(text)
+    .replace(/^(ich )?((be)?nutze?|aktivier\w*|wirke?|caste?|zauber\w*|mache?|starte?|geh\w* in|verfall\w* in|setze?)\b/, '')
+    .replace(/^ (jetzt |mal |den |die |das |mein\w* )*/, '')
+    .replace(/ (ein|auf mich)$/, '')
+    .trim();
+  const own = hero.talents.find((t) => plain(t.name) === said);
+  if (own) return own;
+  // a sleeping spell is for somebody, so it takes a roll
+  const spell = hero.talents
+    .filter((t) => t.uses > 0)
+    .flatMap((t) => t.text.split(/, | und /))
+    .find((s) => s.length > 4 && plain(s) === said && !/schlaf|heil/i.test(s) && !hero.weapons.some((w) => w.name === s));
+  return spell ? { name: spell, text: 'Der Zauber wirkt.' } : null;
+}
+/** The hero of the table who gets it: "Ich schubs Finn ins Feuer". */
+export function findFriend(text: string, hero: Hero, heroes: Hero[], foes: string[]): string | null {
+  if (foes.some((f) => text.toLowerCase().includes(f.toLowerCase()))) return null;
+  const verb =
+    '(hau|schlag|erschlag|schubs|stoß|stups|tret|box|greif|attackier|schieß|beiß|prügel|verprügel|verhau|ohrfeig|würg|stech|erstech|kneif)';
+  const hit = (name: string) =>
+    new RegExp(`\\b${verb}e?( auf| nach)?( de[nmr]| die)? ${name.replace(/[^a-zäöüß0-9 -]/gi, '\\$&')}(?![a-zäöüß])`, 'i');
+  return heroes.find((h) => h !== hero && hit(h.name).test(text))?.name ?? null;
 }

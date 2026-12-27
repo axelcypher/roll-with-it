@@ -353,3 +353,66 @@ test('typed for the wrong hero: a spell that only the right one has becomes an a
   s = reduce(own, s, { type: 'who', who: right.name });
   assert.deepEqual([s.action!.skill, s.action!.all, s.action!.who, s.action!.id], ['Angriff', true, right.name, 'a1']);
 });
+
+test('what a hero does not do is not done', () => {
+  const plan = (text: string, who = 'Tilda', scene = 1) => run(freshState(adv), { type: 'scene', scene }, act(text, who)).action!;
+  for (const text of ['Ich schlage nicht zu', 'Ich erschlage Knurps nicht', 'Ich will keinen Streit']) {
+    const a = plan(text);
+    assert.deepEqual([a.sure, a.skill === 'Angriff'], [true, false], text);
+  }
+  assert.equal(plan('Ich greife nicht an, ich will nur reden').skill, 'Überzeugen');
+  assert.equal(plan('Ich hab keine Lust mehr und hau Knurps um').skill, 'Angriff');
+  assert.equal(plan('Ich lasse den Goblin nicht los').sure, false);
+  assert.equal(plan('Ich glaube dem Goblin nicht').skill, 'Motiv erkennen');
+  for (const text of ['Ich werfe meine Streitaxt weg', 'Ich zeige Knurps meine Streitaxt', 'Ich gebe dem Goblin meine Streitaxt'])
+    assert.equal(plan(text).skill, 'Überzeugen', text);
+  assert.equal(plan('Ich werfe meine Streitaxt auf den Goblin').skill, 'Angriff');
+});
+
+test('a plan against another hero hurts no foe', () => {
+  const s = run(freshState(adv), { type: 'scene', scene: 1 }, act('Ich schubs Finn in das Lagerfeuer'), { type: 'roll', id: 'a1', n: 19 });
+  assert.deepEqual([s.action!.friend, s.action!.foe, s.action!.skill], ['Finn', null, 'Athletik']);
+  assert.match(JSON.stringify(outcomeOf(adv, sceneOf(adv, s), s.action!)!.lines), /Finn hat damit/);
+  const after = run(s, { type: 'finish', id: 'a1', apply: true, note: 'n1' });
+  assert.deepEqual([after.foes, after.hp], [s.foes, s.hp]);
+});
+
+test('something holy heals nobody, and what is used up does not work again', () => {
+  const holy = run(freshState(adv), act('Ich trinke das heilige Wasser', 'Selma')).action!;
+  assert.deepEqual([holy.heal, holy.sure], [null, false]);
+  let s: State = { ...freshState(adv), hp: { ...freshState(adv).hp, Tilda: 3 } };
+  for (const id of ['a1', 'a2'])
+    s = run(s, act('Durchschnaufen', 'Tilda', id), { type: 'finish', id, apply: true, note: 'n' + id }, {
+      type: 'hp',
+      who: 'Tilda',
+      by: -99,
+    } as never);
+  s = run(s, act('Durchschnaufen', 'Tilda', 'a3'));
+  assert.equal(s.action!.empty, true);
+  const hp = s.hp.Tilda;
+  s = run(s, { type: 'finish', id: 'a3', apply: true, note: 'n3' });
+  assert.equal(s.hp.Tilda, hp);
+});
+
+test('a named talent or protecting spell needs no roll', () => {
+  const s = run(freshState(adv), { type: 'scene', scene: 1 }, act('Ich caste Schild', 'Selma'));
+  assert.deepEqual([s.action!.sure, s.action!.spends], [true, 'Große Zauber']);
+  assert.match(outcomeOf(adv, sceneOf(adv, s), s.action!)!.after, /^Schild/);
+  assert.equal(run(s, { type: 'who', who: 'Tilda' }).action!.sure, false);
+});
+
+test('the foe that was named is down: the next one is named instead', () => {
+  let s = run(freshState(adv), { type: 'scene', scene: 1 });
+  s = { ...s, foes: s.foes.map((row, i) => (i === 1 ? row.map((hp, j) => (j === 1 ? 0 : hp)) : row)) };
+  const a = run(s, act('Ich hau Goblin 2')).action!;
+  assert.notEqual(a.foe, 1);
+  assert.doesNotMatch(a.text, /Goblin 2/);
+  assert.match(a.why, /Goblin 2 liegt schon/);
+});
+
+test('a plan nobody understands does not move the scene on', () => {
+  const own = structuredClone(adv);
+  own.scenes[0]!.outcomes.k.effect = { done: true };
+  const s = reduce(own, reduce(own, freshState(own), act('Ich habe eine ganz komische Mütze')), { type: 'roll', id: 'a1', n: 20 });
+  assert.equal(outcomeOf(own, sceneOf(own, s), s.action!)!.effect, undefined);
+});
