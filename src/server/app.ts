@@ -12,6 +12,7 @@ import type { post } from './events.ts';
 import { type Game, createGame } from './game.ts';
 import { Oidc, type OidcConfig, OidcError, SIGN_IN_MS } from './oidc.ts';
 import type { PaidConfig } from './paid.ts';
+import { QuestBoard } from './quest.ts';
 import { type Ctx, HEADERS, type Handler, Refused, cookies, json, readJson } from './web.ts';
 
 export interface Config {
@@ -78,7 +79,10 @@ export function createApp(db: Db, cfg: Config) {
    * The game that every installation has. The API key, the event, the paid APIs and the helpers that were connected in it
    * belong to it alone, or to all games of the operator when OIDC_OPERATOR names one.
    */
-  const main = createGame(db, cfg, ears, '', !!accounts, { mcp, helpElsewhere: helpElsewhere('') });
+  const quest = new QuestBoard(db);
+  const main = createGame(db, cfg, ears, '', !!accounts, { mcp, helpElsewhere: helpElsewhere(''), quest });
+  quest.events = main.events;
+  quest.wake = () => helped().practice.wake();
   games.set('', main);
   const rules = oidc && cfg.oidc ? sha([cfg.oidc.issuer, cfg.oidc.clientId, ...cfg.oidc.allowed].join('\n')) : '';
   main.auth.accountRules(rules);
@@ -91,6 +95,7 @@ export function createApp(db: Db, cfg: Config) {
             auth: main.auth,
             mcp,
             helpElsewhere: helpElsewhere(id),
+            quest,
           })
         : createGame(accounts!.db(id), { ...cfg, apiKey: '', setupCode: '', paid: undefined }, ears, id, true);
     game.auth.accountRules(rules);
@@ -206,12 +211,61 @@ export function createApp(db: Db, cfg: Config) {
     return { account, game };
   };
 
+  /** The HeroQuest board is for everybody who sits in a game of the operator, as game master or as player. */
+  const quester = (c: Ctx): (() => boolean) | null => {
+    const jar = cookies(c.req);
+    for (const [role, token] of [
+      ['lead', jar.rwi_lead],
+      ['player', jar.rwi_player],
+    ] as const) {
+      const game = gameOf(token);
+      const mine = () => game === main || (!!operator() && ownerOf(game.id) === operator() && games.get(game.id) === game);
+      const may = () => mine() && game.auth.who(token)?.role === role;
+      if (may()) return may;
+    }
+    return null;
+  };
+  const needQuester = (c: Ctx) => {
+    const may = quester(c);
+    if (!may) throw new Refused(401, 'Bitte mit dem Beitrittscode anmelden.');
+    return may;
+  };
+
   // --- routes ---
   const routes: Record<string, Handler> = {
     'GET /health': (c) => json(c.res, 200, { status: 'ok', version: cfg.version }),
     'GET /helfer.mjs': async (c) => {
       c.res.writeHead(200, { ...HEADERS, 'content-type': TYPES['.mjs']!, 'cache-control': 'no-cache' });
       c.res.end(await readFile(HELPER));
+    },
+
+    // HeroQuest
+    'GET /api/heroquest/status': (c) => json(c.res, 200, { in: !!quester(c) }),
+    'GET /api/heroquest/live': (c) => quest.stream(c.res, needQuester(c)),
+    'POST /api/heroquest/op': async (c) => {
+      needQuester(c);
+      if (!quest.apply(await readJson(c.req))) throw new Refused(400, 'Das ging nicht.');
+      json(c.res, 200, {});
+    },
+    'POST /api/heroquest/ask': async (c) => {
+      const may = needQuester(c);
+      const { photo = '', when } = await readJson(c.req, 4 * 1024 * 1024);
+      if (!may()) throw new Refused(401, 'Bitte neu anmelden.');
+      if (typeof photo !== 'string' || (photo && !/^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(photo))) throw new Refused(400, 'Das ist kein JPEG.');
+      if (photo && (when === 'vorher' || when === 'nachher')) {
+        quest.keep(photo, when);
+        return json(c.res, 200, {});
+      }
+      const why = quest.ask(photo);
+      if (why) throw new Refused(409, why);
+      json(c.res, 200, {});
+    },
+
+    'GET /api/heroquest/photo': (c) => {
+      needQuester(c);
+      const jpeg = quest.jpeg(Number(c.url.searchParams.get('id')));
+      if (!jpeg) throw new Refused(404, 'Dieses Foto gibt es nicht.');
+      c.res.writeHead(200, { ...HEADERS, 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=86400' }).end(jpeg);
     },
 
     // game master
@@ -427,7 +481,7 @@ export function createApp(db: Db, cfg: Config) {
     const path =
       c.url.pathname === '/'
         ? '/index.html'
-        : /^\/(leitung|uebung)\/?$/.test(c.url.pathname)
+        : /^\/(leitung|uebung|heroquest)\/?$/.test(c.url.pathname)
           ? c.url.pathname.replace(/\/?$/, '.html')
           : c.url.pathname;
     let name: string;
@@ -483,6 +537,7 @@ export function createApp(db: Db, cfg: Config) {
     ears,
     close() {
       if (!games.size) return;
+      quest.close();
       for (const g of games.values()) g.close();
       ears.stop();
       server.close();

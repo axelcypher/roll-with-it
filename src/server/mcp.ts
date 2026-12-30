@@ -5,6 +5,7 @@ import type { Broker } from './broker.ts';
 import { DeliveryError, EVENT, type Events, ParamError } from './events.ts';
 import { ACTION_SCHEMA, GUIDE, IDEA_SCHEMA } from './guide.ts';
 import { PAIR_MS } from './auth.ts';
+import { QUEST_GUIDE, type QuestBoard } from './quest.ts';
 import type { Table } from './table.ts';
 
 const PROTOCOLS = ['2025-03-26', '2025-06-18', '2025-11-25'];
@@ -67,6 +68,50 @@ const TOOLS = [
     ),
     annotations: { destructiveHint: true },
   },
+  {
+    name: 'heroquest_lies',
+    description:
+      'Zeigt das HeroQuest-Brett der Seite /heroquest: Helden, Monster mit ihren erlaubten Feldern, und ob gerade jemand auf die Züge der Monster wartet (anfrage). Gibt es ein Foto vom echten Brett, kommt es als Bild mit. Mit warten bis zu 50 Sekunden auf die nächste Anfrage warten.',
+    inputSchema: object({ warten: { type: 'boolean', description: 'Erst antworten, wenn die Monster dran sind' } }),
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'heroquest_antworte',
+    description: `Sagt die Züge der Monster an, wenn heroquest_lies eine anfrage nennt.\n\n${QUEST_GUIDE}`,
+    inputSchema: object(
+      {
+        anfrage: s('Kennung aus heroquest_lies oder dem Ereignis'),
+        zuege: {
+          type: 'array',
+          description: 'Jedes Monster einmal, in der Reihenfolge, in der sie ziehen',
+          items: object(
+            {
+              id: s('Kennung des Monsters; neue vom Foto heißen neu1, neu2 in der Reihenfolge von figuren'),
+              nach: s('Zielfeld wie F7, auch das eigene'),
+              angriff: { type: ['string', 'null'], description: 'Kennung des Helden oder null' },
+              erst: s('Reihenfolge', { enum: ['ziehen', 'angreifen'] }),
+              satz: s('Was es tut, höchstens zwölf Wörter'),
+            },
+            ['id', 'nach'],
+          ),
+        },
+        figuren: {
+          type: 'array',
+          description:
+            'Nur mit Foto: wo die Figuren wirklich stehen. Bekannte mit id, neue Monster mit art. Unsichere weglassen und in hinweis nennen',
+          items: object({
+            id: s('Bekannte Figur'),
+            art: s('Art eines neuen Monsters'),
+            feld: { type: ['string', 'null'], description: 'Feld wie C4, null = nicht mehr da' },
+          }),
+        },
+        absicht: s('Was die Monster vorhaben, in einem Satz; nur für deine nächste Antwort', { maxLength: 400 }),
+        hinweis: s('Was am Tisch jemand prüfen soll', { maxLength: 300 }),
+        name: s('Name des Helfers', { maxLength: 30 }),
+      },
+      ['anfrage', 'zuege'],
+    ),
+  },
 ];
 
 const EVENT_DEFINITION = {
@@ -77,12 +122,13 @@ const EVENT_DEFINITION = {
   inputSchema: object({}),
   payloadSchema: {
     type: 'object',
-    required: ['anfrage', 'art', 'frist_s', 'frist_bis', 'szene', 'gruppe', 'geheim', 'zuletzt'],
+    required: ['anfrage', 'art', 'frist_s', 'frist_bis'],
     properties: {
       anfrage: s('Kennung für antworte'),
+      anleitung: s('Nur bei heroquest: was zu tun ist'),
       spiel: s('Titel des Abenteuers'),
       abend: s('Wechselt mit jedem Spiel und jedem neuen Anfang. Bei einer anderen Kennung gilt nichts mehr von früher'),
-      art: s('aktion oder einfall', { enum: ['aktion', 'einfall'] }),
+      art: s('aktion, einfall oder heroquest. Bei heroquest gilt nur anleitung', { enum: ['aktion', 'einfall', 'heroquest'] }),
       frist_s: { type: 'integer', description: 'Sekunden, in denen die Antwort noch gut kommt' },
       frist_bis: s('Dasselbe als Zeitpunkt in UTC'),
       figur: { type: 'object', description: 'Wer handelt, mit Zustand (nur bei aktion)' },
@@ -128,13 +174,15 @@ export class Mcp {
   private events: Events;
   private version: string;
   private pairing: () => { url: string; code: string } | null;
+  private quest?: QuestBoard;
   private loaded: { before: string; after: string } | null = null; // the evenings around the last loaded adventure
-  constructor(table: Table, broker: Broker, events: Events, version: string, pairing: Mcp['pairing']) {
+  constructor(table: Table, broker: Broker, events: Events, version: string, pairing: Mcp['pairing'], quest?: QuestBoard) {
     this.table = table;
     this.broker = broker;
     this.events = events;
     this.version = version;
     this.pairing = pairing;
+    this.quest = quest;
   }
 
   private readTable() {
@@ -226,6 +274,11 @@ export class Mcp {
         this.loaded = { before, after: this.table.evening };
         return { status: 'geladen', titel: this.table.adventure.title, abend: this.table.evening };
       }
+      case 'heroquest_lies':
+        if (a.warten === true) await this.quest?.wait(WAIT_MS, signal);
+        return this.quest?.view() ?? {};
+      case 'heroquest_antworte':
+        return this.quest?.answer(helper, a.anfrage, a) ?? {};
     }
     throw new RpcError(-32602, `unknown tool ${name.slice(0, 60)}`);
   }
@@ -249,8 +302,16 @@ export class Mcp {
       case 'tools/call': {
         const args = (p.arguments ?? {}) as Record<string, unknown>;
         if (typeof args !== 'object' || Array.isArray(args)) throw new RpcError(-32602, 'arguments must be an object');
-        const result = await this.call(client, String(p.name ?? '').replace(/^rollwithit_/, ''), args, signal);
-        return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
+        const name = String(p.name ?? '').replace(/^rollwithit_/, '');
+        const result = await this.call(client, name, args, signal);
+        const photo = name === 'heroquest_lies' && this.quest?.image();
+        return {
+          content: [
+            { type: 'text', text: JSON.stringify(result) },
+            ...(photo ? [{ type: 'image', data: photo, mimeType: 'image/jpeg' }] : []),
+          ],
+          structuredContent: result,
+        };
       }
       case 'events/subscribe':
         return this.events.subscribe(client, p);

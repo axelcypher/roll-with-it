@@ -254,7 +254,7 @@ class Claude {
     if (child?.pid && children.has(child)) kill(child.pid);
   }
   /** `evening`: what was said in another one must not be known here. */
-  async ask(question, evening) {
+  async ask(question, evening, image) {
     await (claudeChecked ??= checkClaude().catch((e) => {
       claudeChecked = null; // the next question looks again
       throw e;
@@ -273,9 +273,9 @@ class Claude {
         this.stop();
       }, ANSWER_MS);
       this.pending = { done: end(done), fail: end(fail) };
-      this.child.stdin.write(
-        JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: question }] } }) + '\n',
-      );
+      const content = [{ type: 'text', text: question }];
+      if (image) content.unshift({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: image } });
+      this.child.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content } }) + '\n');
     }).then((text) => {
       if (++this.answers >= RENEW_AFTER && !this.long) {
         this.stop();
@@ -330,12 +330,15 @@ const NO_TOOLS = ['shell_tool', 'unified_exec', 'apply_patch_freeform', 'view_im
 ]);
 
 /** Codex starts anew for every question, so it is only the second choice. */
-async function codex(system, question, name = codexModel) {
+async function codex(system, question, name = codexModel, image = '') {
   await checkCodex();
+  const picture = join(dir, `foto-${files + 1}.jpg`);
+  if (image) writeFileSync(picture, Buffer.from(image, 'base64'));
   const out = join(dir, `antwort-${++files}.txt`);
   const child = run('codex', [
     ...['exec', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '--sandbox', 'read-only'],
     ...NO_TOOLS,
+    ...(image ? ['--image=' + picture] : []),
     ...['-c', 'web_search="disabled"', '-c', 'model_reasoning_effort="low"', '--output-last-message', out],
     ...['--model', name],
     '-',
@@ -356,6 +359,7 @@ async function codex(system, question, name = codexModel) {
         fail(new Error(trouble.trim().split('\n').pop() || `Codex endet mit ${n}`));
       }
       rmSync(out, { force: true });
+      rmSync(picture, { force: true });
     });
   });
 }
@@ -675,7 +679,7 @@ const playerChecked = new Set();
 
 async function play(job) {
   if (!PLAYERS[job.provider]?.includes(job.model)) throw new Error('Dieses Modell spielt nicht mit');
-  if (job.provider === 'codex') return codex(job.system, job.full, job.model);
+  if (job.provider === 'codex') return codex(job.system, job.full, job.model, job.image);
   let t = talks.get(job.talk);
   if (t && (t.at !== job.from || t.claude.model !== job.model || t.claude.system !== job.system || t.claude.answers >= TALK_LASTS)) {
     t.claude.stop();
@@ -689,7 +693,7 @@ async function play(job) {
   }
   t.used = Date.now();
   try {
-    const text = await t.claude.ask(known ? job.news : job.full);
+    const text = await t.claude.ask(known ? job.news : job.full, undefined, job.image);
     t.at = job.to;
     return text;
   } catch (e) {
@@ -716,7 +720,7 @@ async function players() {
     }
     let job;
     try {
-      ({ job } = await call('/api/helper/play/next', { can }));
+      ({ job } = await call('/api/helper/play/next', { can, sees: true }));
     } catch (e) {
       if (e instanceof Gone) return; // the other loop says it
       await wait(5000); // also an app that does not know this yet
@@ -724,7 +728,7 @@ async function players() {
     }
     if (!job) continue;
     const [now] = job.talk.split('.');
-    if (run !== now) say('Eine Übung läuft, ich spiele mit.');
+    if (run !== now && now !== 'heroquest') say('Eine Übung läuft, ich spiele mit.');
     run = now;
     play(job)
       .then(

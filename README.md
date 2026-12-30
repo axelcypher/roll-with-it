@@ -123,6 +123,16 @@ The real evening is put aside at the start and comes back unchanged at the end. 
 at most 300 answers per hour (everybody talks less when half of them are used) and 600 (Claude) or 250 (Codex) per day, silence after 8 minutes without the game master,
 and nobody says anything while the page is closed. The paid API is never asked during a rehearsal.
 
+## HeroQuest
+
+`/heroquest` is a page of its own for the board game, made for the phone and independent of the table above. Everybody who
+is signed in as game master or player shares one board: body points, figures on the printed board (front side), open doors
+and blocked squares. Either you move the monsters yourselves and take a photo before and after each round, or Claude or
+Codex does it through the helper on your computer. The app works out which squares a monster may reach and replaces
+moves that break the rules; without a helper simple rules move the monsters. With a photo the helper first reads where the
+figures stand. Photos stay in the database of the server. Over MCP the same goes with `heroquest_lies` and
+`heroquest_antworte`. The page knows only what you put on it: no quests, no secrets.
+
 ## The adventure
 
 A small adventure to practise is built in. Your own one is a JSON file: save the current one under "Tisch einrichten"
