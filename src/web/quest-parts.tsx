@@ -432,6 +432,29 @@ export function MoveRow({ q, m, act, roll }: { q: QuestView; m: Move; act?: Act;
   );
 }
 
+/** Whom the dice of the app favour, for the DM only. */
+export function Lucks({ q, act }: { q: QuestView; act: Act }) {
+  return (
+    <>
+      <h2>Würfel der App</h2>
+      <div class="wahl">
+        {(
+          [
+            ['normal', 'Normal'],
+            ['monster', 'Vorteil Monster'],
+            ['held', 'Vorteil Spieler'],
+          ] as const
+        ).map(([to, label]) => (
+          <button key={to} aria-pressed={q.luck === to} onClick={() => act({ type: 'luck', to })}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <p class="still">Gilt für Angriff und Abwehr, nicht für echte Würfel. Das siehst nur du.</p>
+    </>
+  );
+}
+
 export function Levels({ q, act }: { q: QuestView; act: Act }) {
   return (
     <>

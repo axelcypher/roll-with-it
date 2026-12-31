@@ -73,6 +73,8 @@ export interface Item {
   counts?: string; // id of a display that goes on when this is taken away or used
   good?: Good; // somebody can pick it up
 }
+/** Whom the dice of the app favour. Only the DM ever learns of it. */
+export type Luck = 'normal' | Fig['side'];
 export type Level = 'gnädig' | 'normal' | 'gemein';
 export interface Move {
   id: string;
@@ -172,6 +174,7 @@ export interface Quest {
   open: string; // one digit for every square, row by row: 1 = uncovered
   turn: string; // id of the hero whose turn it is, "monster", or nothing if nobody keeps track
   level: Level;
+  luck: Luck; // for the DM only
   rules: Rules; // for new monsters; those on the board stay as they are
   rolls: Roll[]; // the last ones, the newest at the end
   blow: Blow | null; // a hero was hit and has not rolled yet
@@ -267,6 +270,7 @@ export const freshQuest = (): Quest => ({
   open: '0'.repeat(W * H),
   turn: '',
   level: 'normal',
+  luck: 'normal',
   rules: ORIGINAL,
   rolls: [],
   blow: null,
@@ -307,6 +311,7 @@ export type QuestOp =
   | { type: 'guard'; id: string; shields?: number } // the hero of the open blow: from real dice, or the server rolls for a player who tapped
   | { type: 'turn'; to: string } // id of a hero, "monster", "next" or nothing
   | { type: 'level'; to: Level }
+  | { type: 'luck'; to: Luck }
   | { type: 'board'; to: BoardName }
   | { type: 'rules'; to: string } // name of a set
   | { type: 'rulesave'; rules: Rules }
@@ -490,6 +495,7 @@ export function pub(q: Quest): Quest {
     maybe: Object.fromEntries(Object.entries(q.maybe ?? {}).filter(([id]) => q.unsure.includes(id) && seen(id))),
     plan: q.plan && { ...q.plan, moves: q.plan.moves.filter((m) => seen(m.id)) },
     rolls: q.rolls.filter((r) => !r.hid),
+    luck: 'normal',
     blow: q.blow && seen(q.blow.from) ? q.blow : null,
   };
 }
