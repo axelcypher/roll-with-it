@@ -1,3 +1,5 @@
+import type { Rank } from '../shared/quest.ts';
+
 /** Drawn trimmings of the page of the DM: settings around the faces, signs of the states, torches, icons. */
 const around = (n: number, f: (a: number) => string) => Array.from({ length: n }, (_, i) => f((i * 360) / n)).join('');
 const SPIKES = around(
@@ -8,6 +10,7 @@ const SPIKES = around(
       `<g transform="rotate(${a} 60 60)">`,
     ) + '</g>',
 );
+const GILT = SPIKES.replaceAll('#a59cab', '#ffd873').replaceAll('#4b444f', '#a4621f');
 const NOTCHES = around(
   28,
   (a) => `<path d="M57 4.500L62.500 11.500" transform="rotate(${a} 60 60)" stroke="#6b3710" stroke-width="2.200"/>`,
@@ -49,15 +52,39 @@ export const TrimDefs = () => (
   <linearGradient id="eisen" x2=".6" y2="1"><stop stop-color="#a59cab"/><stop offset=".5" stop-color="#575059"/><stop offset="1" stop-color="#231e26"/></linearGradient>
   <symbol id="ring-held" viewBox="-6 -6 132 132"><circle cx="60" cy="60" r="52" fill="none" stroke="#17100c" stroke-width="12"/><circle cx="60" cy="60" r="52" fill="none" stroke="url(#gold)" stroke-width="8.500"/>${NOTCHES}<circle cx="60" cy="60" r="47.600" fill="none" stroke="#3d1f0a" stroke-width="1.500"/>${GEMS}</symbol>
   <symbol id="ring-monster" viewBox="-6 -6 132 132">${SPIKES}<circle cx="60" cy="60" r="51.500" fill="none" stroke="#120e14" stroke-width="11"/><circle cx="60" cy="60" r="51.500" fill="none" stroke="url(#eisen)" stroke-width="7.500"/><circle cx="60" cy="60" r="51.500" fill="none" stroke="#120e14" stroke-width="3" stroke-dasharray="1 25.960" stroke-linecap="round"/></symbol>
+  <symbol id="krone" viewBox="0 0 48 34"><path d="M5 31L1.500 8L13 17L24 2L35 17L46.500 8L43 31Z" fill="url(#gold)" stroke="#17100c" stroke-width="3" stroke-linejoin="round"/><path d="M6.500 26H41.500" stroke="#6b3710" stroke-width="2.500"/><circle cx="24" cy="19" r="4" fill="#c22d22" stroke="#17100c" stroke-width="1.500"/></symbol>
+  <symbol id="ring-mini" viewBox="-6 -6 132 132">${GILT}<circle cx="60" cy="60" r="51.500" fill="none" stroke="#17100c" stroke-width="14"/><circle cx="60" cy="60" r="51.500" fill="none" stroke="#ffc63d" stroke-width="10"/><circle cx="60" cy="60" r="54" fill="none" stroke="#fff0b8" stroke-width="2"/></symbol>
+  <symbol id="ring-boss" viewBox="-6 -6 132 132">${GILT}<circle cx="60" cy="60" r="50.500" fill="none" stroke="#17100c" stroke-width="18"/><circle cx="60" cy="60" r="50.500" fill="none" stroke="#ffc63d" stroke-width="14"/><circle cx="60" cy="60" r="50" fill="none" stroke="#b3201a" stroke-width="4.500"/><circle cx="60" cy="60" r="56" fill="none" stroke="#fff0b8" stroke-width="1.500"/></symbol>
   <symbol id="flamme" viewBox="0 0 24 34"><path d="M12 0C14 7 22 11 21 21C20 29 16 33 12 33S3 29 3 21C3 15 7 14 7 8C10 10 11 5 12 0Z" fill="#e2521b"/><path d="M12.500 9C14 14 18 16 17.500 23C17 29 14.500 32 12 32S6.500 29 6.500 23C6.500 19 9 18 9.500 14C11.500 15 12 12 12.500 9Z" fill="#ffab2e"/><path d="M12 18C13 21 15 22 14.700 26C14.500 29.500 13.500 31 12 31S9.300 29.500 9.300 26C9.300 23.500 11.500 22 12 18Z" fill="#fff2b3"/></symbol>
   </defs>`,
     }}
   />
 );
-export const Ring = ({ hero }: { hero: boolean }) => (
-  <svg class="ring" viewBox="0 0 132 132" aria-hidden="true">
-    <use href={hero ? '#ring-held' : '#ring-monster'} />
+const Ring = ({ hero, rank }: { hero: boolean; rank?: Rank }) => (
+  <svg class={rank ? `ring ${rank}` : 'ring'} viewBox="0 0 132 132" aria-hidden="true">
+    <use href={hero ? '#ring-held' : rank ? `#ring-${rank}` : '#ring-monster'} />
   </svg>
+);
+/** Gold around a monster that is more than its kind, a boss wears a crown. */
+export const Gilt = ({ at: [x, y], boss, r = 0.55 }: { at: [number, number]; boss: boolean; r?: number }) => (
+  <g class={boss ? 'elite boss' : 'elite'} fill="none">
+    <circle cx={x + 0.5} cy={y + 0.5} r={r} stroke="#15110f" stroke-width={boss ? 0.3 : 0.22} />
+    <circle cx={x + 0.5} cy={y + 0.5} r={r} stroke="#ffc63d" stroke-width={boss ? 0.21 : 0.14} />
+    {boss && <circle cx={x + 0.5} cy={y + 0.5} r={r} stroke="#b3201a" stroke-width="0.06" />}
+    {boss && <use href="#krone" x={x + 0.1} y={y - 0.42} width="0.8" height="0.57" />}
+  </g>
+);
+
+/** The setting around a face, with a crown for a boss. */
+export const Setting = ({ hero, rank }: { hero: boolean; rank?: Rank }) => (
+  <>
+    <Ring hero={hero} rank={rank} />
+    {rank === 'boss' && (
+      <svg class="krone" viewBox="0 0 48 34" aria-hidden="true">
+        <use href="#krone" />
+      </svg>
+    )}
+  </>
 );
 export const Torch = () => (
   <span class="fackel" aria-hidden="true">

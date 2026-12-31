@@ -17,6 +17,8 @@ import {
   nameOf,
   squareOf,
   openBlow,
+  RANKS,
+  shownRank,
 } from '../shared/quest.ts';
 import { ApiError, api, live, sayError, useStored } from './common.ts';
 import { Door } from './door.tsx';
@@ -69,7 +71,7 @@ import {
   usePhotos,
   useStory,
 } from './quest-parts.tsx';
-import { BackIcon, Crest, DiceIcon, Divider, Ring as Setting, Sign, Torch, TrimDefs } from './quest-trim.tsx';
+import { BackIcon, Crest, DiceIcon, Divider, Gilt, Setting, Sign, Torch, TrimDefs } from './quest-trim.tsx';
 import { BigPicture } from './quest-pics.tsx';
 import './quest.css';
 import './quest-play.css';
@@ -218,6 +220,7 @@ function Row({
   const about = [
     !f.hp ? (f.side === 'held' ? 'gefallen' : 'besiegt') : f.at ? nameOf(f.at) : 'nicht auf dem Brett',
     ...(f.max > 3 && f.hp > 0 && f.hp <= f.max / 3 ? ['schwer verletzt'] : []),
+    ...(shownRank(q, f) ? [RANKS[shownRank(q, f)]] : []),
     ...(f.states ?? []),
   ].join(', ');
   return (
@@ -226,7 +229,7 @@ function Row({
         <button class="wer" aria-pressed={on} onClick={pick}>
           <span class="fass">
             <Face name={faceOf(f)} />
-            <Setting hero={f.side === 'held'} />
+            <Setting hero={f.side === 'held'} rank={shownRank(q, f)} />
           </span>
           <span>
             <strong>{called(f)}</strong>
@@ -537,6 +540,7 @@ function Board({
           <g key={f.id} opacity={f.hid ? 0.75 : 1}>
             <ellipse cx={f.at[0] + 0.64} cy={f.at[1] + 0.78} rx="0.58" ry="0.5" fill="#000" opacity="0.55" />
             <use class={fresh(f.id).trim()} href={kopf(faceOf(f))} x={f.at[0] - 0.09} y={f.at[1] - 0.09} width="1.18" height="1.18" />
+            {shownRank(q, f) && <Gilt at={f.at} boss={shownRank(q, f) === 'boss'} r={0.6} />}
             {f.kind && !FACES[f.kind] && (
               <g class="kuerzel">
                 <circle cx={f.at[0] + 0.12} cy={f.at[1] + 0.86} r="0.27" />
@@ -622,6 +626,7 @@ function Screen({ q, up }: { q: QuestView; up: boolean }) {
   const blow = openBlow(q);
   return (
     <div class="hq tv">
+      <TrimDefs />
       <Board
         {...{ q, picked: q.turn, tool: 'wahl', kind: '', near: false }}
         setNear={() => {}}

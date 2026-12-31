@@ -178,6 +178,9 @@ through the turn of the monsters with one button. Undo replaces questions. What 
 around it come from `scripts/trim.py`. The server sends covered things to nobody else: not to players, not to a helper, not over MCP. An adventure
 comes in as JSON on the page of the DM or with `heroquest_abenteuer` over MCP. No quest is part of this repository.
 
+A monster whose values are not the usual ones gets a ring of gold on the page of the DM, and a crown as a boss: with three or more
+points above the usual ones in body, attack and defence together. Under "Werte" the DM can choose otherwise. Players and the big screen see the ring too, until the DM hides it under "Mehr".
+
 An adventure can bring texts to read aloud, events and displays of its own. A display (`anzeigen`) counts something, with every round
 or by hand, such as strokes of a bell; the DM decides who sees it. An event (`ereignisse`) comes at a round, at a value of a display,
 when a room is uncovered, a door opens, a hero stands on a square, a monster falls, or only when the DM wants it. The page says when
