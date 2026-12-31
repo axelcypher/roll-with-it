@@ -20,6 +20,7 @@ const PLAIN = [
   'board',
   'level',
   'luck',
+  'plain',
   'rules',
   'plan',
   'log',

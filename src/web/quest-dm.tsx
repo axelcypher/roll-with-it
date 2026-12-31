@@ -12,6 +12,8 @@ import {
   type Move,
   type QuestOp,
   type QuestView,
+  RANKS,
+  type Rank,
   STATES,
   diceOf,
   isOpen,
@@ -26,6 +28,7 @@ import {
   strikes,
   usesOf,
   openBlow,
+  rankOf,
 } from '../shared/quest.ts';
 import { useStored } from './common.ts';
 
@@ -75,7 +78,7 @@ import { RuleSets } from './quest-rules.tsx';
 import { NOW, topicsOf } from '../shared/quest-topics.ts';
 import { Settings, askedTopic } from './settings.tsx';
 import { EventCard, EventList, ScriptBar, UsesList } from './quest-script.tsx';
-import { BackIcon, BookIcon, CameraIcon, Crest, DiceIcon, Divider, Ring, Sign, SwordIcon, Torch, TrimDefs } from './quest-trim.tsx';
+import { BackIcon, BookIcon, CameraIcon, Crest, DiceIcon, Divider, Setting, Sign, SwordIcon, Torch, TrimDefs } from './quest-trim.tsx';
 import './quest.css';
 import './quest-dm.css';
 import { type For, Mark, Words } from './quest-words.tsx';
@@ -108,15 +111,16 @@ const Icon = ({ d, name }: { d: string; name?: string }) => (
 const DOOR = 'M6 21V8A6 6 0 0 1 18 8V21ZM3 21H21M14.500 13V14.500';
 const brief = (kind: string) =>
   kind.replace('Anderes Monster', 'Anderes').replace('Abscheulichkeit', 'Abscheul.').replace('Schreckenskrieger', 'Krieger');
-const Head = ({ f }: { f: Fig }) => (
+const Head = ({ f, rank }: { f: Fig; rank?: Rank }) => (
   <b class="fass">
     <Face name={faceOf(f)} />
-    <Ring hero={f.side === 'held'} />
+    <Setting hero={f.side === 'held'} rank={rank} />
   </b>
 );
 const NOW_DM = [
   ...NOW,
   ['Würfel der App', 'Vorteil Glück Monster Spieler Wahrscheinlichkeit', 'd'] as const,
+  ['Goldener Ring', 'Boss Miniboss Elite Krone Werte Spieler ausblenden', 'd'] as const,
   ['Wer ist dran?', 'Zug Zugfolge Reihenfolge zeigen'] as const,
 ];
 const alive = (f: Fig) => f.hp > 0;
@@ -124,6 +128,7 @@ const alive = (f: Fig) => f.hp > 0;
 /** A figure in the overview: the picture picks it, the heart takes a point away. */
 function Stone({
   f,
+  rank,
   alone,
   on,
   turn,
@@ -133,6 +138,7 @@ function Stone({
   hit,
 }: {
   f: Fig;
+  rank: Rank;
   alone: boolean; // no other of its kind, so no number
   on: boolean;
   turn: boolean;
@@ -148,10 +154,10 @@ function Stone({
       <button
         class="wahlbild"
         aria-pressed={on}
-        aria-label={[`${f.name} wählen`, ...(f.states ?? []), ...(ask ? ['zu prüfen'] : [])].join(', ')}
+        aria-label={[`${f.name} wählen`, ...(rank ? [RANKS[rank]] : []), ...(f.states ?? []), ...(ask ? ['zu prüfen'] : [])].join(', ')}
         onClick={pick}
       >
-        <Head f={f} />
+        <Head f={f} rank={rank} />
         {n && <i>{n}</i>}
         {!!f.states?.length && (
           <em>
@@ -322,7 +328,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
   const solid = (at: Sq) =>
     q.blocks.includes(at.join()) || q.items.some((i) => !i.edge && ITEMS[i.kind]![2] && squares(i).some((s) => s.join() === at.join()));
 
-  const set = (f: Fig, to: Partial<Fig>) => act({ type: 'set', id: f.id, to });
+  const set = (f: Fig, to: Extract<QuestOp, { type: 'set' }>['to']) => act({ type: 'set', id: f.id, to });
   const points = (f: Fig, by: number) => act({ type: 'hp', id: f.id, by });
   const alter = (i: Item, to: Partial<Item>) => act({ type: 'itemset', id: i.id, to });
   const undone = useRef({ id: 0, until: 0 });
@@ -460,6 +466,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
     <Stone
       key={f.id}
       f={f}
+      rank={rankOf(q, f)}
       alone={monsters.filter((o) => o.kind === f.kind).length < 2}
       on={fig?.id === f.id}
       turn={q.turn === f.id || now?.id === f.id}
@@ -680,6 +687,16 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
               <Wants q={q} act={act} />
               <Levels q={q} act={act} />
               <Lucks q={q} act={act} />
+              <h2>Goldener Ring</h2>
+              <div class="wahl">
+                <button aria-pressed={!q.plain} onClick={() => act({ type: 'plain', on: false })}>
+                  Alle sehen ihn
+                </button>
+                <button aria-pressed={!!q.plain} onClick={() => act({ type: 'plain', on: true })}>
+                  Nur ich
+                </button>
+              </div>
+              <p class="still">Er zeigt Miniboss und Boss, auch den Spielern und auf dem Fernseher, aber keine Werte.</p>
               <h2>Wer ist dran?</h2>
               <div class="wahl">
                 <button aria-pressed={!q.turn} onClick={() => q.turn && act({ type: 'turn', to: '' })}>
@@ -773,7 +790,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
     );
     return (
       <>
-        {top(called(f), 'Werte', <Head f={f} />)}
+        {top(called(f), 'Werte', <Head f={f} rank={rankOf(q, f)} />)}
         <div class="viel">
           {value('Körperkraft, höchstens', 'max', 1)}
           {value('Intelligenz', 'mind')}
@@ -837,6 +854,25 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
           />
           {f.side === 'monster' && (
             <>
+              <h2>Goldener Ring</h2>
+              <div class="wahl">
+                {(
+                  [
+                    [null, 'Nach Werten'],
+                    ['', 'Kein Ring'],
+                    ['mini', 'Miniboss'],
+                    ['boss', 'Boss'],
+                  ] as const
+                ).map(([rank, label]) => (
+                  <button key={label} aria-pressed={(f.rank ?? null) === rank} onClick={() => set(f, { rank })}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <p class="still">
+                Nach Werten: Gold, sobald ein Wert vom Standard abweicht, Boss ab 3 Punkten mehr bei Körperkraft, Angriff und Abwehr
+                zusammen. {q.plain ? 'Das siehst nur du.' : 'Den Ring sehen alle, ausblenden geht unter „Mehr“.'}
+              </p>
               <Line to="gm" label="Notiz, nur für dich" maxLength={300} value={f.note ?? ''} send={(note) => set(f, { note })} />
               <Kinds f={f} act={act} />
             </>
@@ -874,7 +910,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
 
   const canPanel = (f: Fig) => (
     <>
-      {top(called(f), 'Fähigkeiten, antippen heißt verbraucht', <Head f={f} />)}
+      {top(called(f), 'Fähigkeiten, antippen heißt verbraucht', <Head f={f} rank={rankOf(q, f)} />)}
       <div class="viel">
         <Abilities f={f} act={act} />
       </div>
@@ -902,11 +938,13 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
             <>
               Angriff&nbsp;{f.attack}, Abwehr&nbsp;{f.defend}
               <br />
-              {[f.at ? nameOf(f.at) : 'nicht auf dem Brett', f.hid && 'verdeckt'].filter(Boolean).join(', ')}{' '}
+              {[rankOf(q, f) && RANKS[rankOf(q, f)], f.at ? nameOf(f.at) : 'nicht auf dem Brett', f.hid && 'verdeckt']
+                .filter(Boolean)
+                .join(', ')}{' '}
               {f.note && <Mark to="gm">{f.note}</Mark>}
             </>
           ),
-          <Head f={f} />,
+          <Head f={f} rank={rankOf(q, f)} />,
           <span class="kraft">
             <button data-oft aria-label="Ein Punkt weniger" disabled={!f.hp} onClick={() => points(f, -1)}>
               −
@@ -1274,7 +1312,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
           f.side === 'held'
             ? 'greift an. Tipp auf das Ziel, dann auf seine Totenköpfe.'
             : 'greift an. Tipp auf das Ziel, dann wird gewürfelt.',
-          <Head f={f} />,
+          <Head f={f} rank={rankOf(q, f)} />,
         )}
         <Count label="Angriff, Würfel" n={Math.max(1, f.attack + plus[0])} min={1} max={12} set={(n) => setPlus([n - f.attack, plus[1]])} />
         <Count label="Abwehr, mehr oder weniger" n={plus[1]} min={-6} max={6} set={(n) => setPlus([plus[0], n])} />
@@ -1358,7 +1396,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
     return (
       <>
         <div class="wen">
-          <Head f={f} />
+          <Head f={f} rank={rankOf(q, f)} />
           <p class="zugsatz">
             <strong>{called(f)}</strong> {said.filter(Boolean).join(m.first === 'angreifen' ? ', dann ' : ' und ')}
             <small>
@@ -1506,7 +1544,11 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
     if (panel === 'treffer' && aim && striker && struck)
       return (
         <>
-          {top(`${called(striker)} greift ${called(struck)} an`, 'Wie viele Totenköpfe zeigen die echten Würfel?', <Head f={striker} />)}
+          {top(
+            `${called(striker)} greift ${called(struck)} an`,
+            'Wie viele Totenköpfe zeigen die echten Würfel?',
+            <Head f={striker} rank={rankOf(q, striker)} />,
+          )}
           <Tally face="kopf" max={Math.max(6, aim.attack)} set={(skulls) => (act({ type: 'fight', ...aim, skulls }), shut())} />
         </>
       );

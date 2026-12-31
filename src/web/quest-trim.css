@@ -680,3 +680,27 @@
     font-size: 19px;
   }
 }
+
+/* a monster that is more than its kind */
+:is(.dm, .sp) .fass .ring:is(.mini, .boss) {
+  inset: -18%;
+  width: 136%;
+  height: 136%;
+  filter: drop-shadow(0 0 4px #ffc63dcc) drop-shadow(0 2px 2px #000b);
+}
+:is(.dm, .sp) .fass .krone {
+  position: absolute;
+  top: -15px;
+  left: 50%;
+  width: 26px;
+  height: 18px;
+  margin-left: -13px;
+  filter: drop-shadow(0 1px 2px #000);
+  pointer-events: none;
+}
+.dm .monster:has(.krone) .fass {
+  margin-top: 7px;
+}
+:is(.dm, .sp) .tot .fass :is(.ring, .krone) {
+  filter: grayscale(1) brightness(0.5);
+}

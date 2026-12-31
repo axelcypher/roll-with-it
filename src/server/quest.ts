@@ -11,6 +11,7 @@ import {
   type Item,
   type Level,
   MONSTERS,
+  RANKS,
   type Move,
   type Pic,
   type Quest,
@@ -529,6 +530,10 @@ export class QuestBoard {
           to.note = t.note.trim().slice(0, 300);
           said.push('Notiz geändert');
         }
+        if (a.dm && fig.side === 'monster' && (t.rank === null || (typeof t.rank === 'string' && Object.hasOwn(RANKS, t.rank)))) {
+          to.rank = t.rank ?? undefined;
+          said.push(t.rank === null ? 'Ring nach den Werten' : t.rank ? `gilt als ${RANKS[t.rank]}` : 'ohne Ring');
+        }
         if (!said.length) return true;
         if (to.at !== undefined) {
           this.learnFrom(fig, to.at);
@@ -707,6 +712,10 @@ export class QuestBoard {
         if (!a.dm || !Object.hasOwn(LUCK, op.to)) return false;
         this.step(a, `Würfel: ${LUCK[op.to]}`, { luck: op.to });
         return true;
+      case 'plain':
+        if (!a.dm || typeof op.on !== 'boolean') return false;
+        this.step(a, op.on ? 'Goldene Ringe nur für den DM' : 'Goldene Ringe für alle', { plain: op.on });
+        return true;
       case 'board': {
         if (!isBoard(op.to)) return false;
         if (guarded) return 'Das macht der DM.';
@@ -804,7 +813,7 @@ export class QuestBoard {
         )
           return 'Das macht der DM.';
         // which rules count is up to the DM, also in an older game
-        if (guarded) Object.assign(state, { rules: q.rules, level: q.level, luck: q.luck });
+        if (guarded) Object.assign(state, { rules: q.rules, level: q.level, luck: q.luck, plain: q.plain });
         this.store('laden');
         this.drop();
         this.other = null;
@@ -879,6 +888,7 @@ export class QuestBoard {
       want: q.want,
       level: q.level,
       luck: q.luck,
+      plain: q.plain,
       rules: q.rules,
       figs: q.figs.filter((f) => f.side === 'held').map(rested),
       away: q.away.map(rested),

@@ -21,6 +21,7 @@ import {
   isOpen,
   planMoves,
   pub,
+  rankOf,
   roomAt,
   stops,
   strikes,
@@ -893,6 +894,65 @@ test('the DM may favour one side with the dice of the app, and nobody else learn
   assert.doesNotMatch(JSON.stringify([view(quest, ANNA), pub(quest.state), quest.view()]), /Vorteil|"luck":"held"/);
   quest.apply({ type: 'reset' }, DM);
   assert.equal(quest.state.luck, 'held');
+});
+
+test('a monster with values of its own stands out, for the players until the DM hides it', (t) => {
+  const { quest } = table(t);
+  quest.setPin('x:y');
+  const add = (kind: string) => (quest.apply({ type: 'add', side: 'monster', kind, at: [2, 1] }, DM), quest.state.figs.at(-1)!.id);
+  const id = add('Ork');
+  const rank = () =>
+    rankOf(
+      quest.state,
+      quest.state.figs.find((f) => f.id === id)!,
+    );
+  const set = (to: object, a = DM) => quest.apply({ type: 'set', id, to }, a);
+  assert.equal(rank(), '');
+  // the set for five gives an ork two points: neither the old nor the new one is special
+  quest.apply({ type: 'rules', to: 'Fünf Helden' }, DM);
+  assert.equal(rank(), '');
+  add('Ork');
+  const other = quest.state.figs.at(-1)!;
+  assert.deepEqual([other.max, rankOf(quest.state, other)], [2, '']);
+  // damage is no value of its own, a changed value is
+  quest.apply({ type: 'hp', id: other.id, by: -1 }, DM);
+  assert.equal(rankOf(quest.state, quest.state.figs.at(-1)!), '');
+  set({ attack: 4 });
+  assert.equal(rank(), 'mini');
+  set({ max: 4 });
+  assert.equal(rank(), 'boss');
+  quest.apply({ type: 'hp', id, by: -3 }, DM);
+  assert.equal(rank(), 'boss');
+  const page = (a: typeof ANNA): QuestView => (quest as any).page(a);
+  const told = () => page(ANNA).figs.find((f) => f.id === id)?.rank;
+  assert.deepEqual([told(), page(ANNA).figs.filter((f) => f.rank).length], ['boss', 1]);
+  // the DM has the last word, nobody else does
+  set({ rank: '' });
+  assert.equal(rank(), '');
+  set({ rank: 'boss' }, ANNA);
+  set({ rank: 'toString' });
+  assert.equal(rank(), '');
+  set({ rank: 'mini' });
+  assert.equal(rank(), 'mini');
+  assert.equal(told(), 'mini');
+  assert.equal(quest.apply({ type: 'plain', on: true }, ANNA), false);
+  assert.equal(quest.apply({ type: 'plain', on: true }, DM), true);
+  assert.doesNotMatch(JSON.stringify([pub(quest.state), page(ANNA), quest.view()]), /"rank"|"plain"|Miniboss|Ringe/);
+  assert.equal(rank(), 'mini');
+  quest.apply({ type: 'plain', on: false }, DM);
+  // who is covered stays covered
+  quest.apply({ type: 'show', id, on: false }, DM);
+  assert.doesNotMatch(JSON.stringify(page(ANNA)), /"rank"/);
+  quest.apply({ type: 'show', id, on: true }, DM);
+  set({ rank: null });
+  assert.equal(rank(), 'boss');
+  assert.equal(
+    rankOf(
+      quest.state,
+      quest.state.figs.find((f) => f.id === 'h1')!,
+    ),
+    '',
+  );
 });
 
 test('dice without a fight touch nothing, and what the DM rolls for hidden monsters stays with the DM', (t) => {
