@@ -1,5 +1,5 @@
 /** What a step changed on the HeroQuest board, small enough to keep, and how to take it back while others go on playing. */
-import type { Fig, Item, Quest } from '../shared/quest.ts';
+import { type Fig, type Item, type Quest, covered, isOpen } from '../shared/quest.ts';
 
 /** `a` before, `b` after. With an id it is about a figure or an item, with a field about one value of it. */
 export interface Change {
@@ -42,8 +42,17 @@ export function diff(a: Quest, b: Quest): Change[] {
 
 /** Null: somebody changed the same thing since. */
 export function takeBack(q: Quest, changes: Change[]): Quest | null {
-  const next = { ...q } as Quest & Record<string, unknown>;
-  for (const { k, id, f, a, b, n } of changes) {
+  let next = { ...q } as Quest & Record<string, unknown>;
+  // back to the other side of the board: whatever was put on this one goes, it has no place there
+  const side = changes.find((c) => c.k === 'board');
+  if (side) {
+    const open = changes.find((c) => c.k === 'open')?.b as string | undefined;
+    next = { ...next, ...{ doors: [], blocks: [], items: [], plan: null, unsure: [], maybe: {}, gone: [], flip: undefined } };
+    next = { ...next, open: open ?? q.open, figs: q.figs.map((f) => (f.at ? { ...f, at: null } : f)) };
+  }
+  // the highest value first, the points are measured by it
+  const sorted = [...changes].sort((x, y) => Number(y.f === 'max') - Number(x.f === 'max'));
+  for (const { k, id, f, a, b, n } of sorted) {
     if (k === 'figs' || k === 'items') {
       const list = next[k] as Thing[];
       const now = list.find((t) => t.id === id);
@@ -53,7 +62,10 @@ export function takeBack(q: Quest, changes: Change[]): Quest | null {
         else if (!now) put(list.toSpliced(n ?? list.length, 0, a as Thing));
         continue;
       }
-      if (!now) return null;
+      if (!now) {
+        if (side) continue;
+        return null;
+      }
       let to = a;
       if (COUNTS.includes(f) && typeof now[f] === 'number') {
         const top = f === 'hp' ? (now as Fig).max : Infinity;
@@ -71,5 +83,6 @@ export function takeBack(q: Quest, changes: Change[]): Quest | null {
       (next as Record<string, unknown>)[k] = a;
     }
   }
+  if (side && next.fog) next.figs = next.figs.map((f) => (f.side === 'monster' && f.at && !f.hid && !isOpen(next, f.at) ? covered(f) : f));
   return next;
 }

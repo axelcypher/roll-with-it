@@ -48,6 +48,7 @@ export interface Move {
   target: string | null; // id of a hero
   say: string;
   done?: boolean; // somebody did it at the table
+  hit?: boolean; // the first of two attacks is rolled
 }
 export type Mind = 'hand' | 'claude' | 'astra';
 /** A photo of the real board; the picture itself and how things stood lie in the database. */
@@ -185,6 +186,10 @@ export const freshQuest = (): Quest => ({
   rules: ORIGINAL,
   rolls: [],
   aim: '',
+  // named here, so that nothing of the game before stays
+  gone: [],
+  flip: undefined,
+  maybe: {},
 });
 
 export type QuestOp =

@@ -88,7 +88,8 @@ export function placeThings(q: Quest, raw: unknown): Pick<Quest, 'doors' | 'bloc
       const sameDoor = (other: string) => near(other) <= 1.01 || (rooms(q.board, other) === rooms(q.board, key) && near(other) <= 2.5);
       const closed = items.filter((i) => i.edge).sort((x, y) => near(x.edge!) - near(y.edge!));
       const known =
-        closed.find((i) => !i.hid && sameDoor(i.edge!)) ?? (doubt ? undefined : closed.find((i) => i.hid && near(i.edge!) <= 1.01));
+        closed.find((i) => !i.hid && sameDoor(i.edge!)) ??
+        (doubt ? undefined : closed.find((i) => i.hid && near(i.edge!) <= (i.kind === 'geheimtuer' ? 0 : 1.01)));
       if (known) {
         show(known);
         if (r.offen === true && !doubt && !doors.includes(known.edge!)) doors = [...doors, known.edge!];
@@ -120,8 +121,15 @@ export function placeThings(q: Quest, raw: unknown): Pick<Quest, 'doors' | 'bloc
     const name = kind === 'moebel' || kind === 'falle' ? (FURNITURE.find((n) => n === r.name) ?? '') : '';
     const put = { kind, at, w, h, name };
     const same = (i: Item) => !i.edge && i.kind !== 'notiz' && alike(i.kind, kind) && gap(i, put) <= 0;
-    const known =
-      items.find((i) => !i.hid && same(i)) ?? (doubt ? undefined : items.find((i) => i.hid && i.kind !== 'unbekannt' && same(i)));
+    // a secret comes out only when the photo shows that very kind of thing there, or right beside it in the same room
+    const ready = (i: Item) =>
+      i.hid &&
+      !i.edge &&
+      i.kind === kind &&
+      kind !== 'unbekannt' &&
+      gap(i, put) <= 0 &&
+      roomAt(q.board, ...i.at) === roomAt(q.board, ...at);
+    const known = items.find((i) => !i.hid && same(i)) ?? (doubt ? undefined : items.find(ready));
     if (known) {
       show(known);
       continue;
