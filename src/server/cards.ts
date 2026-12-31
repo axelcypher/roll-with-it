@@ -1,10 +1,11 @@
 /** Cards of one's own for the board game. They have nothing to do with the board itself. */
 import { createHash, randomUUID } from 'node:crypto';
-import { type Card, SIZE, type Size, readCard, readSize } from '../shared/cards.ts';
+import { type Backs, type Card, SIZE, type Size, readBack, readCard, readSize } from '../shared/cards.ts';
 import type { Db } from './db.ts';
 import { type Ctx, HEADERS, type Handler, Refused, body, json, readJson } from './web.ts';
 
 const MAX_CARDS = 500;
+const MAX_PILES = 100;
 const MAX_PICTURE = 12 * 1024 * 1024;
 
 const typeOf = (b: Buffer): string | null => {
@@ -23,6 +24,7 @@ export function cardRoutes(db: Db, need: (c: Ctx) => () => unknown): Record<stri
       return SIZE;
     }
   };
+  const backs = (): Backs => JSON.parse(db.get('card_backs') ?? '{}') as Backs;
   const inside = async <T>(c: Ctx, read: () => Promise<T>): Promise<T> => {
     const may = need(c);
     const v = await read();
@@ -32,7 +34,11 @@ export function cardRoutes(db: Db, need: (c: Ctx) => () => unknown): Record<stri
   return {
     'GET /api/karten': (c) => {
       need(c);
-      json(c.res, 200, { size: size(), cards: db.cards().map(({ id, rev, json: j }) => ({ ...JSON.parse(j), id, rev }) as Card) });
+      json(c.res, 200, {
+        size: size(),
+        backs: backs(),
+        cards: db.cards().map(({ id, rev, json: j }) => ({ ...JSON.parse(j), id, rev }) as Card),
+      });
     },
     'POST /api/karten/save': async (c) => {
       const v = await inside(c, () => readJson(c.req));
@@ -60,6 +66,18 @@ export function cardRoutes(db: Db, need: (c: Ctx) => () => unknown): Record<stri
       if (!next) throw new Refused(400, 'Die Breite muss zwischen 40 und 100 mm liegen, die Höhe zwischen 55 und 150 mm.');
       db.set('card_size', JSON.stringify(next));
       json(c.res, 200, next);
+    },
+    /** The picture on the back of all cards of one pile; without one the back is the drawn one again. */
+    'POST /api/karten/back': async (c) => {
+      const next = readBack(await inside(c, () => readJson(c.req)));
+      if (!next) throw new Refused(400, 'Der Stapel braucht einen Namen.');
+      const { pile, picture, view } = next;
+      if (picture && !db.hasPicture(picture)) throw new Refused(400, 'Dieses Bild ist nicht auf dem Server.');
+      const all = Object.entries(backs()).filter(([k]) => k !== pile);
+      if (picture && all.length >= MAX_PILES) throw new Refused(409, `Mehr als ${MAX_PILES} Rückseiten gehen nicht.`);
+      if (picture) all.push([pile, { picture, view }]);
+      db.set('card_backs', JSON.stringify(Object.fromEntries(all)));
+      json(c.res, 200, {});
     },
     'POST /api/karten/picture': async (c) => {
       const data = await inside(c, () => body(c.req, MAX_PICTURE));

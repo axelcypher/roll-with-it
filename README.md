@@ -152,11 +152,15 @@ otherwise it waits for the button on the phone.
 
 ### Cards of your own
 
-`/karten` makes cards in the look of the game, for the same people as the board: heroes with front and back, and equipment.
+`/karten` makes cards in the look of the game, for the same people as the board: heroes with front and
+back, monsters, equipment, spells, artifacts, treasure and an overview of rules.
 The frames are drawn for this app; nothing of the original is part of it. The page gives you a request to copy into an image
 generator, takes the picture (PNG, JPEG or WebP, also with a transparent background) and saves while you type. "PDF erstellen"
 puts the cards on A4 at 600 dpi with marks to cut along; the backs come on the page after them, turned over the long side.
 The size of a card is a setting on the page and starts at 63 × 88 mm: measure one of yours before you print.
+
+Cards of one pile (`fields.back`, for example "Feuerzauber") share the picture on their back, so that nobody can tell them
+apart; it is kept per pile in the setting `card_backs`.
 
 A card is `{ kind, fields, picture, view }`, and `picture` is the SHA-256 of its file. So cards and pictures can go to another
 server together, for example beside an adventure. A card that was removed stays in the database. A new kind of card is an entry

@@ -1,20 +1,22 @@
 /** Puts cards on sheets of A4, with marks to cut along, and the backs on the page after them. */
-import { A4, BLEED, type Card, type Size, sheetOf } from '../shared/cards.ts';
+import { A4, BLEED, type Backs, type Card, type Size, backFor, pileOf, sheetOf } from '../shared/cards.ts';
 import { type Jpeg, type PdfPage, pdfOf } from '../shared/pdf.ts';
 import { type Side, paint } from './card-art.ts';
 
 const K = 600 / 25.4; // 600 dots per inch
 
-export async function printCards(cards: Card[], size: Size, backs: boolean, step: (part: number) => void): Promise<Blob> {
+export async function printCards(cards: Card[], size: Size, backs: Backs | null, step: (part: number) => void): Promise<Blob> {
   const { spots, backs: turned, marks } = sheetOf(size);
   const canvas = document.createElement('canvas');
   const known = new Map<string, Jpeg>();
-  const total = new Set(cards.map((c) => c.id)).size * (backs ? 2 : 1);
+  const keyOf = (card: Card, side: Side) =>
+    side === 'back' && pileOf(card) !== null ? `pile ${card.kind === 'monster'} ${pileOf(card)}` : `${card.id} ${side}`;
+  const total = new Set(cards.flatMap((c) => [keyOf(c, 'front'), ...(backs ? [keyOf(c, 'back')] : [])])).size;
   const jpeg = async (card: Card, side: Side): Promise<Jpeg> => {
-    const key = side === 'back' && card.kind === 'ausruestung' ? 'ausruestung' : `${card.id} ${side}`;
+    const key = keyOf(card, side);
     const old = known.get(key);
     if (old) return old;
-    const { missing } = await paint(canvas, card, side, size, K, true);
+    const { missing } = await paint(canvas, card, side, size, K, { bleed: true, back: backs && backFor(backs, card) });
     if (missing) throw new Error(`Das Bild von „${card.fields.name}“ konnte nicht geladen werden.`);
     const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', 0.92));
     if (!blob) throw new Error('Der Speicher dieses Geräts reicht nicht. Drucke weniger Karten auf einmal.');
