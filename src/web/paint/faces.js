@@ -1,165 +1,138 @@
 /* Busts in a square of 100, light from the top left. s() is the part that lies in shadow. */
-const FACE = 'M33 42C32 22 68 22 67 42L65 58C63 70 56 77 50 77C44 77 37 70 35 58Z';
-const SIDE = 'M53 27C62 27 68 33 67 42L65 58C63 70 56 77 50 77C56 70 58 60 57 50C57 42 56 34 53 27Z';
 const F = {
-  Barbar: (
-    p,
-  ) => `<path d="M0 100C4 80 22 73 38 71H62C78 73 96 80 100 100Z" fill="${p.skin}"/><path d="M62 71C78 73 96 80 100 100H70C74 88 70 78 62 71Z" fill="${p.skin2}"/>
-  <path d="M8 84L70 100H40L4 92Z" fill="${p.lea}"/><path d="M26 44C16 8 84 6 76 44C82 58 84 72 78 84C74 78 70 80 68 72L66 40H34L32 72C28 80 26 78 22 84C16 72 20 58 26 44Z" fill="${p.red}"/>
-  <path d="M60 14C82 18 80 36 76 44C82 58 84 72 78 84C74 78 70 80 68 72L66 40Z" fill="${p.red2}"/>
-  <path d="${FACE}" fill="${p.skin}"/><path d="${SIDE}" fill="${p.skin2}"/>
-  <path d="M31 36C42 31 58 31 69 36V42C58 37 42 37 31 42Z" fill="${p.lea}"/><circle cx="50" cy="36" r="3.4" fill="${p.gold}"/>
-  <path d="M37 47L48 50M63 47L52 50" stroke="${p.ink}" stroke-width="3.6" stroke-linecap="round"/><path d="M41 53H46M54 53H59" stroke="${p.ink}" stroke-width="3" stroke-linecap="round"/>
-  <path d="M50 52L47 61H53" fill="none" stroke="${p.line}" stroke-width="2.4" stroke-linejoin="round"/><path d="M43 68C48 66 52 66 57 68" stroke="${p.ink}" stroke-width="2.8" fill="none" stroke-linecap="round"/><path d="M60 46L63 60" stroke="${p.blood}" stroke-width="2.2"/>`,
-  Zwerg: (p) => `<path d="M0 100C6 82 20 78 34 76H66C80 78 94 82 100 100Z" fill="${p.steel2}"/>
-  <path d="M30 40H70V60H30Z" fill="${p.skin}"/><path d="M54 40H70V60H56Z" fill="${p.skin2}"/>
-  <path d="M24 42C22 10 78 10 76 42L74 46H26Z" fill="${p.steel}"/><path d="M56 19C74 22 77 32 76 42L74 46H60C62 36 60 26 56 19Z" fill="${p.steel2}"/>
-  <path d="M46 18H54V56L50 60L46 56Z" fill="${p.gold}"/><path d="M22 40H78V48H22Z" fill="${p.gold}"/><path d="M58 40H78V48H60Z" fill="${p.gold2}"/><path d="M27 44h.1M36 44h.1M64 44h.1M73 44h.1" stroke="${p.ink}" stroke-width="3.4" stroke-linecap="round"/>
-  <path d="M36 53H43M57 53H64" stroke="${p.ink}" stroke-width="3.6" stroke-linecap="round"/><ellipse cx="50" cy="61" rx="7" ry="5.500" fill="${p.skin}"/>
-  <path d="M26 52C24 78 34 98 50 100C66 98 76 78 74 52C70 62 60 63 56 65C52 68 48 68 44 65C40 63 30 62 26 52Z" fill="${p.orange}"/><path d="M74 52C70 62 60 63 56 65C62 76 58 92 50 100C66 98 76 78 74 52Z" fill="${p.orange2}"/>
-  <path d="M42 73C47 77 53 77 58 73" stroke="${p.ink}" stroke-width="2.600" fill="none" stroke-linecap="round"/><path d="M38 72C38 82 41 90 46 96M61 74C61 84 58 91 54 96M50 80V94" stroke="${p.orange3}" stroke-width="2.4" fill="none"/>`,
-  Elf: (
-    p,
-  ) => `<path d="M6 100C10 82 24 78 40 72H60C76 78 90 82 94 100Z" fill="${p.green}"/><path d="M60 72C76 78 90 82 94 100H64C68 90 66 80 60 72Z" fill="${p.green2}"/>
-  <path d="M28 44C22 8 78 8 72 44L78 88C70 92 66 84 65 70H35C34 84 30 92 22 88Z" fill="${p.blond}"/><path d="M58 16C76 20 74 36 72 44L78 88C70 92 66 84 65 70Z" fill="${p.blond2}"/>
-  <path d="M35 46L15 32C17 46 25 56 36 57Z" fill="${p.skin}"/><path d="M65 46L85 32C83 46 75 56 64 57Z" fill="${p.skin2}"/><path d="M33 50L21 38M67 50L79 38" stroke="${p.line}" stroke-width="2"/>
-  <path d="M35 42C34 26 66 26 65 42L63 58C60 70 54 78 50 78C46 78 40 70 37 58Z" fill="${p.skin}"/><path d="M54 30C63 31 65 36 65 42L63 58C60 70 54 78 50 78C56 70 57 60 57 50Z" fill="${p.skin2}"/>
-  <path d="M33 42C36 26 48 26 50 28C54 25 64 28 67 42C60 38 54 34 50 30C46 35 40 39 33 42Z" fill="${p.blond}"/><path d="M34 40C44 37 56 37 66 40" stroke="${p.steel}" stroke-width="2.8" fill="none"/><path d="M50 35L53 40L50 45L47 40Z" fill="${p.gem}"/>
-  <path d="M38 49L47 51M62 49L53 51" stroke="${p.ink}" stroke-width="2.4" stroke-linecap="round"/><path d="M41 55H46M54 55H59" stroke="${p.ink}" stroke-width="3.2" stroke-linecap="round"/><path d="M50 55L48 63H52" stroke="${p.line}" stroke-width="2" fill="none"/><path d="M45 69C48 70 52 70 55 69" stroke="${p.ink}" stroke-width="2.4" fill="none" stroke-linecap="round"/>`,
-  Zauberer: (
-    p,
-  ) => `<path d="M4 100C8 80 24 74 38 70H62C76 74 92 80 96 100Z" fill="${p.blue}"/><path d="M62 70C76 74 92 80 96 100H64Z" fill="${p.blue2}"/>
-  <path d="M34 42H66V60H34Z" fill="${p.skin}"/><path d="M55 42H66V60H57Z" fill="${p.skin2}"/>
-  <path d="M30 48C24 70 34 96 50 100C66 96 76 70 70 48C68 58 60 60 55 61C52 62 48 62 45 61C40 60 32 58 30 48Z" fill="${p.white}"/><path d="M70 48C68 58 60 60 55 61C64 74 60 92 50 100C66 96 76 70 70 48Z" fill="${p.white2}"/>
-  <path d="M37 50C40 47 45 48 47 50M63 50C60 47 55 48 53 50" stroke="${p.white}" stroke-width="4" fill="none" stroke-linecap="round"/><path d="M41 55H46M54 55H59" stroke="${p.ink}" stroke-width="3.2" stroke-linecap="round"/><path d="M50 52L46 63H54Z" fill="${p.skin2}"/>
-  <path d="M44 69C48 71 52 71 56 69" stroke="${p.ink}" stroke-width="2.4" fill="none" stroke-linecap="round"/><path d="M42 74C42 82 45 90 49 95M58 75C58 84 56 90 53 94" stroke="${p.white3}" stroke-width="2.2" fill="none"/>
-  <path d="M30 40C34 22 40 10 62 2C58 8 60 14 64 22C67 28 69 34 70 40Z" fill="${p.blue}"/><path d="M52 7C56 4 59 3 62 2C58 8 60 14 64 22C67 28 69 34 70 40H56C58 28 56 16 52 7Z" fill="${p.blue2}"/>
-  <path d="M10 44C22 34 78 34 90 44C78 52 22 52 10 44Z" fill="${p.blue}"/><path d="M54 37C70 37 84 40 90 44C82 49 68 50 56 50C62 46 60 40 54 37Z" fill="${p.blue2}"/><path d="M31 37C42 34 58 34 69 37L70 41C58 38 42 38 30 41Z" fill="${p.gold}"/><path d="M44 18l2 4 4 .5-3 3 1 4-4-2-4 2 1-4-3-3 4-.5z" fill="${p.gold}"/>`,
-  Waldläufer: (
-    p,
-  ) => `<path d="M12 14L30 40M17 6L38 34" stroke="${p.lea}" stroke-width="3.5"/><path d="M4 12L10 4L22 16L15 23ZM10 2L17 -4L28 8L21 14Z" fill="${p.white}"/>
-  <path d="M2 100C6 80 20 74 34 70H66C80 74 94 80 98 100Z" fill="${p.moss}"/><path d="M66 70C80 74 94 80 98 100H66Z" fill="${p.moss2}"/>
-  <path d="M50 6C22 10 18 40 24 74C34 86 66 86 76 74C82 40 78 10 50 6Z" fill="${p.moss}"/><path d="M50 6C78 10 82 40 76 74C70 82 60 84 54 84C68 66 70 28 50 6Z" fill="${p.moss2}"/>
-  <path d="M50 18C32 24 30 44 33 66C40 80 60 80 67 66C70 44 68 24 50 18Z" fill="${p.dark}"/><path d="M37 44C40 32 60 32 63 44L62 58C60 68 54 74 50 74C46 74 40 68 38 58Z" fill="${p.skin}"/><path d="M37 44C40 32 60 32 63 44V47C54 43 46 43 37 47Z" fill="${p.brown}"/><path d="M54 45C60 46 63 47 63 47L62 58C60 68 54 74 50 74C55 66 56 56 54 45Z" fill="${p.skin2}"/>
-  <path d="M39 50L47 52M61 50L53 52" stroke="${p.ink}" stroke-width="3" stroke-linecap="round"/><path d="M42 56H46M54 56H58" stroke="${p.ink}" stroke-width="3.2" stroke-linecap="round"/><path d="M38 61C44 58 56 58 62 61C61 70 55 76 50 77C45 76 39 70 38 61Z" fill="${p.brown}"/><path d="M45 66H55" stroke="${p.ink}" stroke-width="2.4" stroke-linecap="round"/>
-  <path d="M26 78C38 90 62 90 74 78L78 88C62 100 38 100 22 88Z" fill="${p.lea}"/><circle cx="50" cy="91" r="4.500" fill="${p.gold}"/>`,
-  Goblin: (
-    p,
-  ) => `<path d="M14 100C18 84 30 80 40 76H60C70 80 82 84 86 100Z" fill="${p.lea}"/><path d="M60 76C70 80 82 84 86 100H62Z" fill="${p.brown}"/>
-  <path d="M34 42L0 26C4 46 16 60 36 62Z" fill="${p.gob}"/><path d="M66 42L100 26C96 46 84 60 64 62Z" fill="${p.gob2}"/><path d="M32 48L12 36M68 48L88 36" stroke="${p.gob3}" stroke-width="4" stroke-linecap="round"/>
-  <path d="M28 42C28 16 72 16 72 42C76 58 66 82 50 82C34 82 24 58 28 42Z" fill="${p.gob}"/><path d="M56 23C68 25 72 34 72 42C76 58 66 82 50 82C62 70 64 40 56 23Z" fill="${p.gob2}"/>
-  <path d="M30 38L47 46M70 38L53 46" stroke="${p.ink}" stroke-width="4" stroke-linecap="round"/><ellipse cx="40" cy="49" rx="6" ry="4.500" fill="${p.eye}"/><ellipse cx="60" cy="49" rx="6" ry="4.500" fill="${p.eye}"/><path d="M41 46.500V51.500M59 46.500V51.500" stroke="${p.ink}" stroke-width="2.600"/>
-  <path d="M50 46L41 63C46 67 54 67 59 63Z" fill="${p.gob}"/><path d="M50 46L52 66C55 66 57 65 59 63Z" fill="${p.gob3}"/>
-  <path d="M33 66C42 73 58 73 67 66C64 78 36 78 33 66Z" fill="${p.ink}"/><path d="M37 69L40 75L43 71L46 77L50 72L54 77L57 71L60 75L63 69" fill="${p.white}"/>`,
-  Ork: (
-    p,
-  ) => `<path d="M0 100C4 76 24 72 36 70H64C76 72 96 76 100 100Z" fill="${p.steel2}"/><path d="M2 92C8 76 22 74 34 76L30 100H0Z" fill="${p.steel}"/><path d="M12 78L8 64L20 74M88 78L92 64L80 74" fill="${p.white2}"/>
-  <path d="M30 46L16 40C16 52 22 60 32 60ZM70 46L84 40C84 52 78 60 68 60Z" fill="${p.ork2}"/>
-  <path d="M29 40C28 16 72 16 71 40L76 64C74 80 62 88 50 88C38 88 26 80 24 64Z" fill="${p.ork}"/><path d="M56 22C68 24 71 32 71 40L76 64C74 80 62 88 50 88C62 76 64 44 56 22Z" fill="${p.ork2}"/>
-  <path d="M26 42C22 6 78 6 74 42C62 34 38 34 26 42Z" fill="${p.steel}"/><path d="M58 15C74 20 75 32 74 42C70 39 66 37 62 36C64 28 62 20 58 15Z" fill="${p.steel2}"/><path d="M46 8L50 0L54 8V36H46Z" fill="${p.steel3}"/>
-  <path d="M30 45L47 51M70 45L53 51" stroke="${p.ink}" stroke-width="5" stroke-linecap="round"/><path d="M38 53H46M54 53H62" stroke="${p.eye}" stroke-width="4" stroke-linecap="round"/>
-  <path d="M42 64C44 58 56 58 58 64Z" fill="${p.ork3}"/><path d="M34 73C42 69 58 69 66 73" stroke="${p.ink}" stroke-width="4" fill="none" stroke-linecap="round"/><path d="M34 74L36 58L43 71ZM66 74L64 58L57 71Z" fill="${p.white}"/>`,
-  'Anderes Monster': (
-    p,
-  ) => `<path d="M2 100C6 78 20 72 30 66H70C80 72 94 78 98 100Z" fill="${p.vio2}"/><path d="M50 4C20 10 14 46 20 82C36 94 64 94 80 82C86 46 80 10 50 4Z" fill="${p.vio}"/><path d="M50 4C80 10 86 46 80 82C72 88 62 90 54 90C72 68 72 26 50 4Z" fill="${p.vio2}"/>
-  <path d="M50 20C30 26 28 50 31 72C40 82 60 82 69 72C72 50 70 26 50 20Z" fill="${p.dark}"/><path d="M36 46L47 52C44 56 38 55 36 46ZM64 46L53 52C56 56 62 55 64 46Z" fill="${p.eye}"/><path d="M40 66L43 70L46 66L50 71L54 66L57 70L60 66" stroke="${p.eye}" stroke-width="2" fill="none" opacity=".75"/>`,
+  Barbar:
+    () => `<path d="M-6 86L4 96L16 84L108 4L98 -6L6 74Z" fill="#26303a"/><path d="M12 80L103 1L98 -4L8 75Z" fill="#8fa3b3"/><path d="M12 80L103 1L100.500 -1.500L10 77.500Z" fill="#dbe6ec"/><path d="M4 70L19 86" stroke="#c98a35" stroke-width="6" stroke-linecap="round"/>
+  <path d="M-4 104C0 80 16 74 36 70H64C84 74 100 80 104 104Z" fill="#c4804f"/><path d="M64 70C84 74 100 80 104 104H70C78 92 74 78 64 70Z" fill="#8a4f2f"/><path d="M8 84C14 78 24 76 32 76C24 80 16 86 12 94Z" fill="#e8b083"/><path d="M50 84V100M30 92C38 98 46 96 50 90C54 96 62 98 70 92" stroke="#8a4f2f" stroke-width="2.200" fill="none"/>
+  <path d="M50 3C28 3 21 20 22 40C23 58 17 74 21 93C27 97 33 92 36 86L38 60H62L64 86C67 92 73 97 79 93C83 74 77 58 78 40C79 20 72 3 50 3Z" fill="#3c2417"/><path d="M58 4C74 8 79 22 78 40C77 58 83 74 79 93C73 97 67 92 64 86L62 56Z" fill="#22130c"/>
+  <path d="M39 62H61V76C56 82 44 82 39 76Z" fill="#a4643c"/><path d="M33 38C33 20 67 20 67 38L66 57C65 66 58 75 50 75C42 75 35 66 34 57Z" fill="#cf8d5b"/><path d="M55 25C64 27 67 32 67 38L66 57C65 66 58 75 50 75C57 66 60 56 59 46Z" fill="#9a5a36"/>
+  <path d="M50 9C38 12 33 22 33 40L30 62C27 48 28 22 50 9C72 22 73 48 70 62L67 40C67 22 62 12 50 9Z" fill="#3c2417"/><path d="M50 9C41 14 36 24 35 34M44 6C34 10 28 20 27 34M24 50C23 64 21 76 24 90" stroke="#7a4c2d" stroke-width="1.800" fill="none"/>
+  <path d="M31 32C42 27 58 27 69 32V37.500C58 33 42 33 31 37.500Z" fill="#8c2f1c"/><path d="M50 27.500L54 32L50 36.500L46 32Z" fill="#e8edf0"/>
+  <path d="M36 42L48 46.500M64 42L52 46.500" stroke="#22130c" stroke-width="4" stroke-linecap="round"/><path d="M39 49.500C41 47.500 45 48 47 50C44 51.500 41 51.500 39 49.500ZM61 49.500C59 47.500 55 48 53 50C56 51.500 59 51.500 61 49.500Z" fill="#fff4e2"/><circle cx="43.800" cy="49.600" r="1.700" fill="#1b2e3a"/><circle cx="56.200" cy="49.600" r="1.700" fill="#1b2e3a"/>
+  <path d="M50 47L46.500 58.500C48 60.500 52 60.500 53.500 58.500" fill="none" stroke="#7a4128" stroke-width="2.200"/><path d="M42 65.500C47 63.500 53 63.500 58 65.500" stroke="#4a2013" stroke-width="2.800" fill="none" stroke-linecap="round"/><path d="M39 53L41 62" stroke="#e8b083" stroke-width="2" stroke-linecap="round"/>`,
+  Zwerg:
+    () => `<path d="M72 40L82 6L104 20L100 58Z" fill="#17131a"/><path d="M76 38L84 10L101 21L97 53Z" fill="#9fb0bd"/><path d="M84 10L101 21L97 53L92 47L94 25Z" fill="#e2a83c"/><path d="M83 22L88 28L83 34" stroke="#4a5b68" stroke-width="2.200" fill="none"/>
+  <path d="M-4 100C-4 74 10 66 26 68L34 100ZM104 100C104 74 90 66 74 68L66 100Z" fill="#17100c"/><path d="M0 100C0 78 12 70 25 71L31 100Z" fill="#e2a83c"/><path d="M100 100C100 78 88 70 75 71L69 100Z" fill="#a8701f"/><path d="M6 92C8 82 14 78 23 78M94 92C92 82 86 78 77 78" stroke="#ffe19a" stroke-width="2.600" fill="none"/><path d="M4 99L29 96" stroke="#5b2f7a" stroke-width="5"/>
+  <path d="M24 46C18 20 34 9 50 9C58 9 62 9 66 4C64 -4 76 -9 82 -2C89 0 88 11 80 11C82 18 74 20 70 17C78 26 79 36 76 48Z" fill="#17131a"/><path d="M30 34C32 20 42 14 56 14M37 36C40 24 50 18 64 18M66 12C70 12 74 8 76 4" stroke="#5a5468" stroke-width="2" fill="none"/><path d="M64 8L71 16" stroke="#dfe7ee" stroke-width="4.500" stroke-linecap="round"/>
+  <path d="M27 42C27 24 73 24 73 42V58C70 68 30 68 27 58Z" fill="#a2633d"/><path d="M58 29C70 31 73 35 73 42V58C71 64 62 66 55 66C62 56 64 42 58 29Z" fill="#70402a"/><path d="M25 48C20 46 20 58 26 60ZM75 48C80 46 80 58 74 60Z" fill="#8a5233"/><circle cx="22.500" cy="63" r="4" fill="none" stroke="#ffcf5a" stroke-width="2.400"/>
+  <path d="M26 38C34 30 66 30 74 38L72 50L56 47L50 56L44 47L28 50Z" fill="#17131a"/><path d="M28.500 39C36 32.500 64 32.500 71.500 39L70 47L56 44L50 52L44 44L30 47Z" fill="#b9c8d3"/><path d="M50 34C60 34 68 36 71.500 39L70 47L56 44L50 52Z" fill="#7e909d"/><path d="M50 27L55 37L50 47L45 37Z" fill="#f3b93f"/><path d="M50 27L55 37L50 47Z" fill="#b57b25"/>
+  <path d="M33 50L45 53.500M67 50L55 53.500" stroke="#120c0a" stroke-width="4.600" stroke-linecap="round"/><path d="M36 55.500H44M56 55.500H64" stroke="#fff1d8" stroke-width="3.400" stroke-linecap="round"/><circle cx="41" cy="55.700" r="1.900" fill="#5a2a10"/><circle cx="59" cy="55.700" r="1.900" fill="#5a2a10"/>
+  <path d="M25 54C18 78 32 102 50 104C68 102 82 78 75 54C71 64 62 65 56 66C52 69 48 69 44 66C38 65 29 64 25 54Z" fill="#1d1820"/><path d="M50 53C44 56 41 62 44 66C48 68 52 68 56 66C59 62 56 56 50 53Z" fill="#b87349"/><path d="M50 53C56 56 59 62 56 66L52 67Z" fill="#7d4a2f"/><path d="M34 70C44 65 48 69 50 70C52 69 56 65 66 70C60 75 54 74 50 73C46 74 40 75 34 70Z" fill="#332c3a"/><path d="M44 77C48 79 52 79 56 77" stroke="#8a3a2c" stroke-width="2.600" fill="none" stroke-linecap="round"/>
+  <path d="M29 68C28 78 32 88 38 95M71 68C72 78 68 88 62 95M50 82V100" stroke="#5a5468" stroke-width="2.200" fill="none"/><path d="M32 85L41 82M59 82L68 85M45 91H55" stroke="#dfe7ee" stroke-width="5" stroke-linecap="round"/><path d="M32 86L41 83M59 83L68 86" stroke="#7e909d" stroke-width="1.500"/>`,
+  Elf: () => `<path d="M5 100L9 26L14 12L19 26L20 100Z" fill="#1d2a40"/><path d="M8 100L11 27L14 17V100Z" fill="#d7ecf7"/><path d="M14 17L17 27L17.500 100H14Z" fill="#6f9cc0"/>
+  <path d="M4 104C6 82 22 77 38 72H62C78 77 94 82 96 104Z" fill="#26305e"/><path d="M62 72C78 77 94 82 96 104H68Z" fill="#161c3c"/><path d="M22 104C22 86 32 80 42 78L50 88L58 78C68 80 78 86 78 104Z" fill="#c3d3e2"/><path d="M50 88L58 78C68 80 78 86 78 104H50Z" fill="#7f95ad"/><path d="M34 92C40 88 46 92 50 98C54 92 60 88 66 92" stroke="#eef6fb" stroke-width="2.400" fill="none"/><path d="M50 84L54.500 90L50 96L45.500 90Z" fill="#7a3fb0"/>
+  <path d="M50 5C28 5 22 22 25 42C26 60 15 74 20 96C28 100 35 92 37 80V60H63V80C65 92 72 100 80 96C85 74 74 60 75 42C78 22 72 5 50 5Z" fill="#dfe3ee"/><path d="M58 6C74 11 77 24 75 42C74 60 85 74 80 96C72 100 65 92 63 80V54Z" fill="#a3a9c4"/>
+  <path d="M35 45L6 20C8 40 20 57 36 59Z" fill="#f1cbb0"/><path d="M65 45L94 20C92 40 80 57 64 59Z" fill="#cc957c"/><path d="M32 51L15 32M68 51L85 32" stroke="#a8684f" stroke-width="2.200"/>
+  <path d="M41 64H59V77C55 82 45 82 41 77Z" fill="#d9a58b"/><path d="M34 40C34 22 66 22 66 40L64 57C61 69 55 76 50 76C45 76 39 69 36 57Z" fill="#f6d8c2"/><path d="M55 26C64 29 66 34 66 40L64 57C61 69 55 76 50 76C56 68 59 58 58 46Z" fill="#dcab92"/>
+  <path d="M50 11C36 14 30 28 33 46L29 72C22 58 24 14 50 11C76 14 78 58 71 72L67 46C70 28 64 14 50 11Z" fill="#eef1f8"/><path d="M50 11C76 14 78 58 71 72L67 46C70 28 64 14 50 11Z" fill="#b9bfd6"/><path d="M43 14C34 20 30 30 30 42M26 62C24 74 22 82 24 92M73 62C76 74 78 82 76 92" stroke="#fff" stroke-width="1.800" fill="none"/>
+  <path d="M32 37C40 35 45 31 50 25C55 31 60 35 68 37L69 33C62 30 55 24 50 16C45 24 38 30 31 33Z" fill="#5d7ea3"/><path d="M33 35.500C40 33.500 45 29 50 22.500C55 29 60 33.500 67 35.500" stroke="#eaf4fb" stroke-width="1.700" fill="none"/><path d="M50 26L53.500 31L50 36L46.500 31Z" fill="#3aa0f0"/><path d="M50 26V31H46.500Z" fill="#bfe4ff"/>
+  <path d="M37 45C41 42.500 45 43.500 47 45.500M63 45C59 42.500 55 43.500 53 45.500" stroke="#7d7f9c" stroke-width="2.400" fill="none" stroke-linecap="round"/><path d="M37.500 51.500C40 47.500 45 48 47 51.500C44 53.500 40 53.500 37.500 51.500ZM62.500 51.500C60 47.500 55 48 53 51.500C56 53.500 60 53.500 62.500 51.500Z" fill="#fff"/><circle cx="43" cy="51" r="2.300" fill="#2a6fae"/><circle cx="57" cy="51" r="2.300" fill="#2a6fae"/><path d="M37 51C40 47 45 47.500 47.500 51.500M63 51C60 47 55 47.500 52.500 51.500" stroke="#2a1a24" stroke-width="1.800" fill="none"/>
+  <path d="M50 52L48.300 60.500H51.700" fill="none" stroke="#b0765e" stroke-width="1.800"/><path d="M44.500 67C48 65 52 65 55.500 67C52 70 48 70 44.500 67Z" fill="#b5524f"/>`,
+  Zauberer:
+    () => `<path d="M13 104L15 44H22L21 104Z" fill="#7a4a16"/><path d="M15 44H18.500L17.500 104H13.500Z" fill="#e2a83c"/><path d="M33 12C38 32 26 46 12 42C0 39 -4 24 4 12C2 26 8 33 16 33C25 33 31 24 33 12Z" fill="#17100c"/><path d="M31 18C33 32 24 42 13 39.500C4 37 0 28 3 19C4 29 10 35.500 17 35.500C24 35.500 30 28 31 18Z" fill="#f3b93f"/><path d="M31 18C33 32 24 42 13 39.500C22 39 29 30 31 18Z" fill="#a8701f"/>
+  <path d="M10 104C12 88 26 80 40 76H60C74 80 88 88 94 104Z" fill="#1f5a52"/><path d="M32 104V82L50 78L68 82V104Z" fill="#eebf3f"/><path d="M50 78L68 82V104H56Z" fill="#b98722"/><path d="M55 88A8 8 0 1 0 57 100A7 7 0 0 1 55 88Z" fill="#c4511c"/>
+  <path d="M20 92C18 76 28 68 38 66L50 84L62 66C72 68 84 76 82 92L60 88L50 94L40 88Z" fill="#46365f"/><path d="M62 66C72 68 84 76 82 92L60 88L50 94V84Z" fill="#291f3c"/><path d="M27 86C27 78 33 73 38 71" stroke="#7d69a0" stroke-width="2" fill="none"/><circle cx="36" cy="86" r="5.500" fill="#17100c"/><circle cx="64" cy="86" r="5.500" fill="#17100c"/><circle cx="36" cy="86" r="3.600" fill="none" stroke="#e3eaf0" stroke-width="2.600"/><circle cx="64" cy="86" r="3.600" fill="none" stroke="#a9b5c0" stroke-width="2.600"/>
+  <path d="M52 4C32 2 23 18 25 38C26 50 20 58 24 72C30 76 36 72 38 64H62C64 72 70 76 77 72C80 58 74 50 75 38C78 18 70 5 52 4Z" fill="#e58f2e"/><path d="M58 5C73 8 77 20 75 38C74 50 80 58 77 72C70 76 64 72 62 64Z" fill="#a9581a"/>
+  <path d="M41 62H59V74L50 82L41 74Z" fill="#c98a66"/><path d="M34 38C34 20 66 20 66 38L65 57C62 67 56 74 50 74C44 74 38 67 35 57Z" fill="#f0c19a"/><path d="M55 25C64 27 66 32 66 38L65 57C62 67 56 74 50 74C57 66 60 56 59 45Z" fill="#cb8f69"/><path d="M35.500 58C38 67 44 74 50 74C56 74 62 67 64.500 58C60 63 56 62 50 62C44 62 40 63 35.500 58Z" fill="#b0683a" opacity=".45"/>
+  <path d="M54 9C38 11 34 24 33 42L29 60C22 44 26 10 54 9C74 12 77 44 71 60L67 42C67 32 64 24 54 9Z" fill="#f3a63c"/><path d="M54 9C74 12 77 44 71 60L67 42C67 32 64 24 54 9Z" fill="#bd6a20"/><path d="M52 12C40 16 36 26 36 34C44 30 50 22 54 12C58 22 62 28 66 33C64 22 60 14 52 12Z" fill="#f8b750"/><path d="M46 13C36 18 31 28 30 40M27 50C26 58 25 64 27 70" stroke="#ffdc8f" stroke-width="2" fill="none"/>
+  <path d="M32.500 33C44 29 56 29 67.500 33V37.500C56 33.500 44 33.500 32.500 37.500Z" fill="#b3271e"/><circle cx="50" cy="32.500" r="4" fill="#f3b93f"/><circle cx="50" cy="32.500" r="2.200" fill="#5fd0e8"/>
+  <path d="M37 44.500C41 42 45 43.500 47.500 46M63 44.500C59 42 55 43.500 52.500 46" stroke="#8a4312" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M38.500 50.500C41 47.500 45 48 47 50.500C44 52.500 41 52.500 38.500 50.500ZM61.500 50.500C59 47.500 55 48 53 50.500C56 52.500 59 52.500 61.500 50.500Z" fill="#fff"/><circle cx="43.500" cy="50.300" r="2" fill="#2d6b4a"/><circle cx="56.500" cy="50.300" r="2" fill="#2d6b4a"/>
+  <path d="M50 49L47 59.500C48.500 61 51.500 61 53 59.500" fill="none" stroke="#a4643f" stroke-width="2"/><path d="M43.500 66.500C47 65 53 65 56.500 66.500" stroke="#7a3522" stroke-width="2.600" fill="none" stroke-linecap="round"/>`,
+  Waldläufer:
+    () => `<path d="M10 16L30 44M18 6L40 38" stroke="#17100c" stroke-width="6"/><path d="M10 16L30 44M18 6L40 38" stroke="#b98a52" stroke-width="3"/><path d="M0 14L8 3L22 17L15 27ZM10 2L18 -7L31 9L23 17Z" fill="#17100c"/><path d="M3 14L8.500 7L19 18L14.500 24ZM13 2L18 -3L28 9L23 13Z" fill="#efeade"/><path d="M8.500 7L19 18L17 21L6 10ZM18 -3L28 9L26 11L16 -1Z" fill="#2aa79b"/>
+  <path d="M92 -4C106 20 106 70 92 100" stroke="#17100c" stroke-width="7" fill="none"/><path d="M92 -4C106 20 106 70 92 100" stroke="#a4682f" stroke-width="4" fill="none"/>
+  <path d="M-2 104C2 82 18 76 34 72H66C82 76 98 82 102 104Z" fill="#7a5030"/><path d="M66 72C82 76 98 82 102 104H66Z" fill="#4a2e1b"/>
+  <path d="M50 2C18 6 14 40 22 76C34 90 66 90 78 76C86 40 82 6 50 2Z" fill="#8a5c36"/><path d="M50 2C82 6 86 40 78 76C72 84 62 88 54 88C70 68 72 28 50 2Z" fill="#533420"/><path d="M42 7C26 14 21 34 23 56" stroke="#bd8a57" stroke-width="2.400" fill="none"/><path d="M50 14C30 20 28 42 31 68C40 82 60 82 69 68C72 42 70 20 50 14Z" fill="#17100c"/>
+  <path d="M35 42C36 28 64 28 65 42L64 58C61 69 55 75 50 75C45 75 39 69 36 58Z" fill="#d79a6c"/><path d="M55 32C62 34 65 38 65 42L64 58C61 69 55 75 50 75C56 67 59 56 58 46Z" fill="#a0633f"/><path d="M35 44C34 26 66 26 65 44C60 38 55 40 51 34C47 41 40 39 35 44Z" fill="#4c2b1c"/>
+  <path d="M37.500 47L47 49.500M62.500 47L53 49.500" stroke="#2f190f" stroke-width="3.400" stroke-linecap="round"/><path d="M39 53C41 50.500 45 51 47 53C44 54.800 41 54.800 39 53ZM61 53C59 50.500 55 51 53 53C56 54.800 59 54.800 61 53Z" fill="#fff"/><circle cx="43.500" cy="52.800" r="1.900" fill="#3d6b2e"/><circle cx="56.500" cy="52.800" r="1.900" fill="#3d6b2e"/><path d="M50 51L47.500 60H52" stroke="#7a4128" stroke-width="2" fill="none"/>
+  <path d="M36 57C40 64 44 61 50 62C56 61 60 64 64 57C63 71 56 79 50 79C44 79 37 71 36 57Z" fill="#4c2b1c"/><path d="M45 67.500C48 66.500 52 66.500 55 67.500" stroke="#c98a66" stroke-width="2.400" stroke-linecap="round" fill="none"/>
+  <path d="M22 78C36 92 64 92 78 78L83 90C64 104 36 104 17 90Z" fill="#6a3f22"/><path d="M50 92C62 92 72 86 78 78L83 90C74 97 62 100 50 100Z" fill="#40240f"/><circle cx="50" cy="93" r="6" fill="#17100c"/><circle cx="50" cy="93" r="4.300" fill="#35c0b3"/><circle cx="48.500" cy="91.500" r="1.300" fill="#d8fffa"/>`,
+  Goblin:
+    () => `<path d="M84 104L88 66C84 58 88 48 98 48C94 54 96 58 102 60L94 72L92 104Z" fill="#17131a"/><path d="M87 104L91 68C88 60 90 53 95 51C93 57 95 61 99 62L92 71L90 104Z" fill="#b9c3cc"/>
+  <path d="M10 104C14 86 28 80 40 76H60C72 80 84 86 88 104Z" fill="#5a3420"/><path d="M60 76C72 80 84 86 88 104H62Z" fill="#38200f"/><path d="M26 80L32 94L39 80L45 96L50 81L56 96L61 80L68 94L74 80L62 74H38Z" fill="#a9b52f"/><path d="M50 81L56 96L61 80L68 94L74 80L62 74H50Z" fill="#6f7d1c"/>
+  <path d="M34 36C22 30 10 22 -6 24C-4 34 2 38 0 42C6 44 8 48 6 52C16 56 26 60 36 60Z" fill="#17131a"/><path d="M34 39C22 33 10 26 -2 27C2 34 6 38 4 42C10 44 12 48 11 51C18 54 26 57 36 57Z" fill="#c3d23a"/><path d="M33 47C24 42 16 36 8 32C14 40 22 50 33 53Z" fill="#a8623a"/>
+  <path d="M66 36C78 30 90 22 106 24C104 34 98 38 100 42C94 44 92 48 94 52C84 56 74 60 64 60Z" fill="#17131a"/><path d="M66 39C78 33 90 26 102 27C98 34 94 38 96 42C90 44 88 48 89 51C82 54 74 57 64 57Z" fill="#8b9c24"/><path d="M67 47C76 42 84 36 92 32C86 40 78 50 67 53Z" fill="#6b3a22"/>
+  <path d="M27 42C25 18 75 18 73 42C77 58 66 80 50 80C34 80 23 58 27 42Z" fill="#c3d23a"/><path d="M57 24C70 26 74 33 73 42C77 58 66 80 50 80C63 68 66 42 57 24Z" fill="#8b9c24"/><path d="M29 56C31 66 38 74 46 77" stroke="#e8f07e" stroke-width="2" fill="none"/>
+  <path d="M27 34C28 10 72 10 73 34C62 26 38 26 27 34Z" fill="#7a4526"/><path d="M57 16C68 19 73 26 73 34C68 30 62 28.500 56 28Z" fill="#48260f"/><path d="M44 18C42 8 46 0 54 -4C52 2 58 6 56 18Z" fill="#b3271e"/><path d="M27 34C38 26 62 26 73 34" stroke="#d9973c" stroke-width="2.600" fill="none"/><circle cx="50" cy="22" r="3" fill="#ffcf5a"/>
+  <path d="M29 37L47 46M71 37L53 46" stroke="#3a4510" stroke-width="4.600" stroke-linecap="round"/><path d="M31 47C35 42 43 44 46 50C41 54 33 53 31 47ZM69 47C65 42 57 44 54 50C59 54 67 53 69 47Z" fill="#17131a"/><path d="M33 47.500C36 44.500 42 46 44.500 49.700C40 52 35 51.500 33 47.500ZM67 47.500C64 44.500 58 46 55.500 49.700C60 52 65 51.500 67 47.500Z" fill="#ffd23d"/><circle cx="40" cy="48.500" r="1.900" fill="#a3180e"/><circle cx="60" cy="48.500" r="1.900" fill="#a3180e"/>
+  <path d="M50 45C46 52 40 58 38 66C44 68 47 64 50 65C54 64 56 66 60 64C57 57 53 52 50 45Z" fill="#d3e04c"/><path d="M50 45C53 52 57 57 60 64C56 66 54 64 51 65Z" fill="#74831c"/><path d="M43 64.500h.1M54 63.500h.1" stroke="#3a4510" stroke-width="2.800" stroke-linecap="round"/>
+  <path d="M30 63C40 72 60 72 70 63C68 78 58 79 50 79C42 79 32 78 30 63Z" fill="#2a0f0c"/><path d="M34 67L38 74L41 69.500L45 76L49 70L53 76L57 70L61 74L66 67" fill="#f6ecd0"/>`,
+  Ork: () => `<path d="M2 96L10 60C-6 50 -8 26 4 6C6 20 14 30 28 32L20 62L14 98Z" fill="#17131a"/><path d="M6 95L13 60C-1 50 -4 30 4 13C7 24 14 32 24 35L17 62L11 96Z" fill="#8b8299"/><path d="M13 60C-1 50 -4 30 4 13C3 30 6 44 16 52Z" fill="#d9d2e2"/>
+  <path d="M-2 104C2 80 20 74 36 70H64C82 74 100 80 104 104Z" fill="#6d8a34"/><path d="M58 104C56 84 66 70 82 70C96 72 104 86 104 104Z" fill="#17131a"/><path d="M62 104C60 86 69 74 82 74C94 76 100 88 100 104Z" fill="#7b8292"/><path d="M82 74C94 76 100 88 100 104H86C90 92 88 82 82 74Z" fill="#4b5161"/><path d="M70 86h.1M80 82h.1M72 96h.1M84 93h.1" stroke="#dfe7ee" stroke-width="5" stroke-linecap="round"/><path d="M4 96L40 78L44 88L10 104Z" fill="#6b3d22"/><path d="M42 82H60V104H40Z" fill="#9c2a1e"/>
+  <path d="M50 2C26 2 18 20 21 42C22 58 14 68 18 86C26 90 32 84 34 74H66C68 84 74 90 82 86C86 68 78 58 79 42C82 20 74 2 50 2Z" fill="#6a3517"/><path d="M58 3C76 7 81 22 79 42C78 58 86 68 82 86C74 90 68 84 66 74Z" fill="#3b1b0b"/>
+  <path d="M31 44L13 36C14 50 21 58 32 60ZM69 44L87 36C86 50 79 58 68 60Z" fill="#5d7a2c"/><path d="M29 50L19 43" stroke="#33481a" stroke-width="2.400"/><circle cx="17" cy="51" r="3" fill="none" stroke="#ffcf5a" stroke-width="2"/>
+  <path d="M29 38C29 16 71 16 71 38L76 62C74 78 62 86 50 86C38 86 26 78 24 62Z" fill="#8eae45"/><path d="M57 22C68 25 71 31 71 38L76 62C74 78 62 86 50 86C62 74 65 44 57 22Z" fill="#5d7a2c"/><path d="M27 62C29 72 36 79 44 82" stroke="#bdd873" stroke-width="2.200" fill="none"/>
+  <path d="M50 8C36 10 29 22 29 42C34 32 42 28 48 20C54 28 66 32 71 42C71 22 64 10 50 8Z" fill="#7c4220"/><path d="M42 12C33 18 28 28 28 38M22 56C21 66 19 74 21 82" stroke="#b56b38" stroke-width="2" fill="none"/>
+  <path d="M28 44C34 39 43 42 48 50L46 54C40 50 34 49 29 50ZM72 44C66 39 57 42 52 50L54 54C60 50 66 49 71 50Z" fill="#3f5a1e"/><path d="M34 52C38 50 43 51.500 45.500 55C41 57 36 56 34 52ZM66 52C62 50 57 51.500 54.500 55C59 57 64 56 66 52Z" fill="#ffd23d"/><circle cx="41" cy="53.500" r="1.900" fill="#8a150c"/><circle cx="59" cy="53.500" r="1.900" fill="#8a150c"/>
+  <path d="M40 65C40 56 60 56 60 65C56 67 44 67 40 65Z" fill="#7a9939"/><path d="M45 64.500h.1M55 64.500h.1" stroke="#1d2a0c" stroke-width="4" stroke-linecap="round"/><path d="M30 72C40 67 60 67 70 72C66 81 58 82 50 82C42 82 34 81 30 72Z" fill="#2a0f0c"/><path d="M37 80L39.500 75L43 81L47 76L50 81.500L53 76L57 81L60.500 75L63 80Z" fill="#e6dcc0"/><path d="M29 77C28 68 31 62 34 56C37 62 41 70 40 77ZM71 77C72 68 69 62 66 56C63 62 59 70 60 77Z" fill="#17131a"/><path d="M31 76C31 69 32 65 34 60.500C36 65 38.500 71 38 76ZM69 76C69 69 68 65 66 60.500C64 65 61.500 71 62 76Z" fill="#fff4d8"/>`,
+  'Anderes Monster':
+    () => `<path d="M85 104L82 26" stroke="#17100c" stroke-width="8"/><path d="M85 104L82 26" stroke="#8a6a3a" stroke-width="4.400"/><path d="M82 -4C94 -4 98 8 93 16L90 26H75L72 16C67 8 70 -4 82 -4Z" fill="#17100c"/><path d="M82 -1C91 -1 95 8 90 15L88 23H77L74.500 15C70 8 73 -1 82 -1Z" fill="#e6d3a0"/><path d="M75.500 10h5v5h-5ZM84 10h5v5h-5ZM80 19V24M84 19V24" fill="#17100c" stroke="#17100c" stroke-width="1.500"/>
+  <path d="M-2 104C2 82 20 74 34 68H66C80 74 94 82 98 104Z" fill="#4a3a5e"/><path d="M66 68C80 74 94 82 98 104H68Z" fill="#2b2038"/><path d="M36 104L42 78H58L64 104Z" fill="#c9a24a"/><path d="M50 78H58L64 104H52Z" fill="#8a6a24"/><path d="M50 82V104M43 90H57" stroke="#5a2a4a" stroke-width="3"/>
+  <path d="M48 0C16 6 12 44 20 82C34 94 62 94 76 82C84 44 78 6 48 0Z" fill="#17100c"/><path d="M48 4C20 10 16 44 23 80C36 90 60 90 73 80C80 44 74 10 48 4Z" fill="#6a5486"/><path d="M48 4C74 10 80 44 73 80C67 85 60 87 53 87.500C68 66 68 28 48 4Z" fill="#3c2c50"/><path d="M40 9C26 18 22 38 24 60" stroke="#a08ac0" stroke-width="2.400" fill="none"/>
+  <path d="M48 18C28 24 27 48 30 70C39 82 57 82 66 70C69 48 66 24 48 18Z" fill="#17100c"/><path d="M34 46C34 28 62 28 62 46L58 60L54 74H42L38 60Z" fill="#a9a48c"/><path d="M53 33C60 36 62 41 62 46L58 60L54 74H48C56 62 57 46 53 33Z" fill="#6a6654"/>
+  <path d="M34 44L46 50M62 44L50 50" stroke="#2a2430" stroke-width="3.600" stroke-linecap="round"/><path d="M35.500 50C39 48 44 50 45.500 54C41 57 36.500 55 35.500 50ZM60.500 50C57 48 52 50 50.500 54C55 57 59.500 55 60.500 50Z" fill="#17100c"/><circle cx="41" cy="52.500" r="2.500" fill="#7affc0"/><circle cx="55" cy="52.500" r="2.500" fill="#7affc0"/><path d="M48 55L46 61.500H50Z" fill="#2a2430"/><path d="M38 60L41 66M58 60L55 66" stroke="#5a5646" stroke-width="2.200"/><path d="M42 68H54M45 65.500V71M48 65.500V71.500M51 65.500V71" stroke="#2a2430" stroke-width="1.800"/>`,
   Held: (
     p,
   ) => `<path d="M2 100C6 80 22 74 36 70H64C78 74 94 80 98 100Z" fill="${p.steel}"/><path d="M64 70C78 74 94 80 98 100H66Z" fill="${p.steel2}"/><path d="M34 66H66V80H34Z" fill="${p.steel3}"/>
   <path d="M28 44C26 8 74 8 72 44V74C64 84 36 84 28 74Z" fill="${p.steel}"/><path d="M56 17C70 20 72 32 72 44V74C68 80 60 82 54 82C62 60 64 34 56 17Z" fill="${p.steel2}"/><path d="M46 8C44 -2 66 -4 78 10C68 8 60 10 54 16Z" fill="${p.red}"/>
   <path d="M32 46H68V54H53V74H47V54H32Z" fill="${p.dark}"/><path d="M28 40H72V45H28Z" fill="${p.gold}"/><path d="M38 50H45M55 50H62" stroke="${p.white}" stroke-width="2.4"/><path d="M37 62h.1M37 69h.1M63 62h.1M63 69h.1" stroke="${p.dark}" stroke-width="3.400" stroke-linecap="round"/>`,
-  Skelett: (
-    p,
-  ) => `<path d="M20 100C22 86 34 82 44 80H56C66 82 78 86 80 100Z" fill="${p.lea}"/><path d="M44 74H56V92H44Z" fill="${p.bone2}"/><path d="M30 90H70M32 97H68" stroke="${p.bone}" stroke-width="4"/>
-  <path d="M24 44C22 6 78 6 76 44C76 56 70 60 68 64V74C60 82 40 82 32 74V64C30 60 24 56 24 44Z" fill="${p.bone}"/><path d="M57 16C74 20 76 32 76 44C76 56 70 60 68 64V74C64 78 58 80 53 80C64 62 66 34 57 16Z" fill="${p.bone2}"/>
-  <path d="M30 44C32 36 46 38 46 46C46 56 32 58 30 44ZM70 44C68 36 54 38 54 46C54 56 68 58 70 44Z" fill="${p.dark}"/><circle cx="40" cy="47" r="2.600" fill="${p.glow}"/><circle cx="60" cy="47" r="2.600" fill="${p.glow}"/><path d="M50 53L45 62H55Z" fill="${p.dark}"/><path d="M35 69H65M41 65V74M47 65V75M53 65V75M59 65V74" stroke="${p.dark}" stroke-width="2.400"/><path d="M40 14L45 23L41 29" stroke="${p.dark}" stroke-width="2" fill="none"/>`,
-  Zombie: (
-    p,
-  ) => `<path d="M4 100C8 82 24 76 38 72H62C78 76 90 82 96 100Z" fill="${p.rot}"/><path d="M62 72C78 76 90 82 96 100H66Z" fill="${p.rot2}"/><path d="M10 92L44 82L40 100H6Z" fill="${p.lea}"/>
-  <path d="${FACE}" fill="${p.rot}"/><path d="${SIDE}" fill="${p.rot2}"/><path d="M31 44C26 18 58 10 70 28C64 26 60 30 56 27C52 34 46 28 42 34C38 32 36 40 31 44Z" fill="${p.brown}"/><path d="M34 32L28 52M39 30L36 46" stroke="${p.brown}" stroke-width="3" stroke-linecap="round"/>
-  <circle cx="42" cy="49" r="6" fill="${p.white}"/><circle cx="43" cy="50" r="2" fill="${p.ink}"/><path d="M53 45L65 47L62 55L54 54Z" fill="${p.dark}"/><circle cx="59" cy="50" r="1.800" fill="${p.glow}"/><path d="M48 57L46 62H53" stroke="${p.ink}" stroke-width="2.200" fill="none"/>
-  <path d="M39 66C45 62 56 64 61 69C56 76 44 76 39 66Z" fill="${p.dark}"/><path d="M43 67V70M48 66V69M56 72V69" stroke="${p.bone}" stroke-width="3"/><path d="M60 58L67 64M60 63L65 59" stroke="${p.blood}" stroke-width="2.200"/>`,
-  Mumie: (
-    p,
-  ) => `<path d="M6 100C10 80 26 76 38 72H62C74 76 90 80 94 100Z" fill="${p.bone}"/><path d="M62 72C74 76 90 80 94 100H64Z" fill="${p.bone2}"/><path d="M27 44C26 10 74 10 73 44C74 66 64 82 50 82C36 82 26 66 27 44Z" fill="${p.bone}"/><path d="M57 19C72 24 73 34 73 44C74 66 64 82 50 82C62 66 66 40 57 19Z" fill="${p.bone2}"/>
-  <path d="M28 40L73 48L71 57L29 53Z" fill="${p.dark}"/><circle cx="41" cy="48" r="3.400" fill="${p.glow}"/><circle cx="60" cy="51" r="3.400" fill="${p.glow}"/>
-  <path d="M34 22L68 30M29 33L60 20M29 60L68 66M33 72L70 58M38 78L62 74M12 92L46 82M54 80L88 92M30 100L70 88" stroke="${p.bone3}" stroke-width="2.400" fill="none"/><path d="M71 60L88 66L82 76L74 70" fill="${p.bone}"/>`,
-  Schreckenskrieger: (
-    p,
-  ) => `<path d="M0 100C2 74 24 72 36 68H64C76 72 98 74 100 100Z" fill="${p.iron}"/><path d="M64 68C76 72 98 74 100 100H66Z" fill="${p.iron2}"/><path d="M4 86L-2 64L18 76M96 86L102 64L82 76" fill="${p.steel2}"/><path d="M30 100L38 78H62L70 100Z" fill="${p.red}"/>
-  <path d="M30 34C10 30 8 14 12 2C18 14 26 18 36 20ZM70 34C90 30 92 14 88 2C82 14 74 18 64 20Z" fill="${p.bone}"/><path d="M70 34C90 30 92 14 88 2C88 16 80 22 66 26Z" fill="${p.bone2}"/>
-  <path d="M28 42C28 10 72 10 72 42L70 70L50 86L30 70Z" fill="${p.iron}"/><path d="M50 18C70 18 72 30 72 42L70 70L50 86Z" fill="${p.iron2}"/><path d="M50 12L56 26L50 60L44 26Z" fill="${p.steel2}"/><path d="M30 42L47 50V57L32 52ZM70 42L53 50V57L68 52Z" fill="${p.dark}"/><path d="M35 48L45 53M65 48L55 53" stroke="${p.hot}" stroke-width="3.400" stroke-linecap="round"/><path d="M40 64V74M45 66V78M55 66V78M60 64V74" stroke="${p.dark}" stroke-width="2.600"/>`,
-  Abscheulichkeit: (
-    p,
-  ) => `<path d="M4 100C6 78 22 74 34 70H66C78 74 94 78 96 100Z" fill="${p.sea2}"/><path d="M50 0L40 20L26 10L28 28L10 26L22 42L4 48L24 56L14 72L34 70H66L86 72L76 56L96 48L78 42L90 26L72 28L74 10L60 20Z" fill="${p.sea3}"/>
-  <path d="M24 46C24 16 76 16 76 46C80 66 66 86 50 86C34 86 20 66 24 46Z" fill="${p.sea}"/><path d="M57 25C72 28 76 36 76 46C80 66 66 86 50 86C64 70 68 44 57 25Z" fill="${p.sea2}"/><circle cx="50" cy="44" r="13" fill="${p.eye}"/><path d="M36 38C44 28 56 28 64 38C56 35 44 35 36 38Z" fill="${p.sea2}"/><path d="M50 34C55 40 55 48 50 54C45 48 45 40 50 34Z" fill="${p.ink}"/>
-  <path d="M32 64C42 60 58 60 68 64C66 80 34 80 32 64Z" fill="${p.ink}"/><path d="M36 64L40 71L44 63L50 71L56 63L60 71L64 64" fill="${p.white}"/><path d="M42 76L46 71L50 76L54 71L58 76" fill="${p.white2}"/>`,
-  Gargoyle: (
-    p,
-  ) => `<path d="M32 74C8 72 0 40 4 8C14 20 28 22 36 46ZM68 74C92 72 100 40 96 8C86 20 72 22 64 46Z" fill="${p.stone2}"/><path d="M30 68C14 60 8 40 8 22M34 56C24 48 18 38 14 24M70 68C86 60 92 40 92 22M66 56C76 48 82 38 86 24" stroke="${p.stone3}" stroke-width="2.400" fill="none"/>
-  <path d="M14 100C16 82 30 78 40 74H60C70 78 84 82 86 100Z" fill="${p.stone}"/><path d="M60 74C70 78 84 82 86 100H62Z" fill="${p.stone2}"/><path d="M34 34C24 28 22 14 28 4C32 16 40 20 46 24ZM66 34C76 28 78 14 72 4C68 16 60 20 54 24Z" fill="${p.bone2}"/>
-  <path d="M30 44C28 18 72 18 70 44L66 66L56 82H44L34 66Z" fill="${p.stone}"/><path d="M56 25C68 28 71 36 70 44L66 66L56 82H50C60 66 64 44 56 25Z" fill="${p.stone2}"/><path d="M31 40L48 49L42 53L34 49ZM69 40L52 49L58 53L66 49Z" fill="${p.dark}"/><circle cx="41" cy="48.500" r="2.400" fill="${p.hot}"/><circle cx="59" cy="48.500" r="2.400" fill="${p.hot}"/><path d="M45 62L50 57L55 62" stroke="${p.stone3}" stroke-width="3" fill="none"/><path d="M38 68C44 72 56 72 62 68" stroke="${p.dark}" stroke-width="3.400" fill="none"/><path d="M41 69L43 77L46 71M59 69L57 77L54 71" fill="${p.white}"/>`,
-  Drache: (
-    p,
-  ) => `<path d="M20 100C24 78 34 74 42 66H64C76 74 84 84 84 100Z" fill="${p.red2}"/><path d="M34 34L12 12L40 22L38 4L54 22L66 6L66 26L90 16L70 40Z" fill="${p.bone2}"/>
-  <path d="M28 40C30 18 72 18 74 40L70 58C70 66 66 88 50 90C34 88 32 66 32 58Z" fill="${p.red}"/><path d="M56 25C70 26 74 32 74 40L70 58C70 66 66 88 50 90C62 70 66 44 56 25Z" fill="${p.red2}"/><path d="M50 24V56M44 30H56M43 38H57M45 46H55" stroke="${p.blood}" stroke-width="2.600"/>
-  <path d="M29 42L47 50L43 56L33 52ZM71 42L53 50L57 56L67 52Z" fill="${p.eye}"/><path d="M40 47V54M60 47V54" stroke="${p.ink}" stroke-width="2.800"/><path d="M42 66h.1M58 66h.1" stroke="${p.ink}" stroke-width="5" stroke-linecap="round"/><path d="M34 74C42 80 58 80 66 74C64 84 58 90 50 90C42 90 36 84 34 74Z" fill="${p.ink}"/><path d="M38 76L41 84L44 78M56 78L59 84L62 76" fill="${p.white}"/><path d="M47 90L50 80L53 90Z" fill="${p.hot}"/>`,
+  Skelett:
+    () => `<path d="M97 104L80 22" stroke="#17100c" stroke-width="8"/><path d="M97 104L80 22" stroke="#8a5a2c" stroke-width="4.600"/><path d="M88 26C70 2 36 -8 0 16C26 8 52 14 70 34Z" fill="#17131a"/><path d="M84 24C68 5 40 -3 12 11C36 5 58 13 72 30Z" fill="#c9dbe6"/><path d="M84 24C68 5 40 -3 12 11C40 2 62 12 76 28Z" fill="#6f8ea3"/>
+  <path d="M12 104C14 88 26 82 40 80H60C74 82 86 88 88 104Z" fill="#3a2418"/><path d="M44 72H56V104H44Z" fill="#bfae88"/><path d="M26 91C38 86 62 86 74 91M28 100C40 95 60 95 72 100" stroke="#e8ddbd" stroke-width="4.600" fill="none"/>
+  <path d="M4 100C0 82 12 72 28 76L32 98C24 104 12 106 4 100Z" fill="#17100c"/><path d="M7 97C4 84 14 76 26 79L29 96C22 101 13 102 7 97Z" fill="#b34a26"/><path d="M12 90C14 84 20 82 25 83" stroke="#f0925c" stroke-width="2.400" fill="none"/><path d="M16 78L12 70M24 77L23 68" stroke="#d9d2c0" stroke-width="3.600" stroke-linecap="round"/>
+  <path d="M22 45C20 12 80 12 78 45C78 57 72 60 70 65L68 78C60 87 40 87 32 78L30 65C28 60 22 57 22 45Z" fill="#17100c"/><path d="M25 45C23 16 77 16 75 45C75 55 69 58 67 64L65.500 76C58 83 42 83 34.500 76L33 64C31 58 25 55 25 45Z" fill="#efe5c8"/><path d="M58 21C72 25 76 33 75 45C75 55 69 58 67 64L65.500 76C61 80 56 81.500 51 81.500C64 66 66 38 58 21Z" fill="#b8a67f"/><path d="M29 40C31 29 38 24 45 23" stroke="#fffbea" stroke-width="2.600" fill="none"/>
+  <path d="M29 47C30 38 45 38 47 46C48 56 33 59 29 47ZM71 47C70 38 55 38 53 46C52 56 67 59 71 47Z" fill="#17100c"/><circle cx="39.500" cy="48" r="2.600" fill="#ff8a3a"/><circle cx="60.500" cy="48" r="2.600" fill="#ff8a3a"/><path d="M50 53L44.500 62.500L49 61L50 63L51 61L55.500 62.500Z" fill="#17100c"/><path d="M33 58C36 61 38 62 40 66M67 58C64 61 62 62 60 66" stroke="#8a7a5c" stroke-width="2" fill="none"/>
+  <path d="M36 67.500C44 70 56 70 64 67.500L63 75C56 78.500 44 78.500 37 75Z" fill="#17100c"/><path d="M38 68.500h3.500v4H38ZM43 69.300h3.500v4.200H43ZM48.200 69.600h3.600v4.400h-3.600ZM53.500 69.300H57v4.200h-3.500ZM58.500 68.500H62v4h-3.500Z" fill="#f6eed8"/><path d="M57 20L52 27L56 32L52 37" stroke="#5a4a30" stroke-width="2" fill="none"/>`,
+  Zombie:
+    () => `<path d="M4 104C6 86 24 78 40 74H60C78 78 94 86 98 104Z" fill="#c7bca2"/><path d="M60 74C78 78 94 86 98 104H66Z" fill="#8b806b"/><path d="M50 80V104M34 88C40 92 46 90 50 86C56 90 62 92 70 88M56 98C62 98 68 96 72 94" stroke="#7a6d58" stroke-width="2.200" fill="none"/><path d="M62 82L70 90M66 80L72 86" stroke="#9c2a1e" stroke-width="2.400"/>
+  <circle cx="13" cy="86" r="24" fill="#17100c"/><circle cx="13" cy="86" r="21" fill="#a59cab"/><circle cx="13" cy="86" r="18" fill="#8c2f1c"/><path d="M13 68A18 18 0 0 1 31 86A18 18 0 0 1 20 102C26 92 24 78 13 68Z" fill="#5a1a10"/><path d="M13 86L18 74L22 82L31 84L22 89L24 98L13 92Z" fill="#c9bfae"/><circle cx="13" cy="86" r="4.500" fill="#e2dcd0"/>
+  <path d="M40 58H60V80C56 84 44 84 40 80Z" fill="#a2967e"/><path d="M29 42C27 14 73 14 71 42C73 50 69 54 68 60C66 74 58 82 51 82C42 82 34 74 32 60C31 54 27 50 29 42Z" fill="#17100c"/><path d="M31.500 42C30 17 70 17 68.500 42C70 50 66 54 65.500 60C63.500 72 57 79.500 51 79.500C43 79.500 36.500 72 34.500 60C34 54 30 50 31.500 42Z" fill="#d8cfb6"/><path d="M57 23C67 27 69 34 68.500 42C70 50 66 54 65.500 60C63.500 72 57 79.500 51 79.500C61 64 63 40 57 23Z" fill="#9b907a"/>
+  <path d="M34 24C28 34 27 48 24 62M40 20C34 28 32 40 31 54M62 20C70 30 73 44 75 60M66 26C72 36 77 46 80 54" stroke="#5d5a55" stroke-width="2.600" fill="none" stroke-linecap="round"/><path d="M31 33C32 14 68 12 69 33C60 24 42 22 31 33Z" fill="#6f6a62"/><path d="M52 18L57 25L52 28L56 33" stroke="#9c2a1e" stroke-width="2.400" fill="none"/>
+  <path d="M33 46C35 39 46 40 47 47C46 54 35 54 33 46ZM67 46C65 39 54 40 53 47C54 54 65 54 67 46Z" fill="#4a3a34"/><circle cx="41" cy="47" r="4" fill="#f3f0dc"/><circle cx="59" cy="47" r="4" fill="#f3f0dc"/><circle cx="42" cy="47.500" r="1.400" fill="#17100c"/><circle cx="58.500" cy="46.500" r="1.400" fill="#17100c"/><path d="M33 40L46 43M67 40L54 43" stroke="#6f6656" stroke-width="2.600" stroke-linecap="round"/><path d="M50 51L46.500 58L50 57L53.500 58Z" fill="#4a3a34"/>
+  <path d="M38 63C43 58 57 58 62 63C62 74 56 77.500 50 77.500C44 77.500 38 74 38 63Z" fill="#17100c"/><path d="M41 67C45 71 55 71 59 67C59 73 55 76 50 76C45 76 41 73 41 67Z" fill="#a3221a"/><path d="M41 62.500L43 67L45.500 61.500ZM48 61L50 65.500L52 61ZM55 61.500L57 67L59.500 62.500ZM44 75.500L46 71.500L48 76.500ZM53 76L55 72L57 74.500Z" fill="#f0e6c0"/><path d="M60 68C61 74 59 80 61 86M41 72C40 78 42 80 41 86" stroke="#a3221a" stroke-width="2.600" stroke-linecap="round" fill="none"/>`,
+  Mumie:
+    () => `<path d="M2 104C6 84 24 78 38 74H62C76 78 94 84 98 104Z" fill="#c7a976"/><path d="M62 74C76 78 94 84 98 104H66Z" fill="#846843"/><path d="M4 96L44 80M16 104L58 84M44 104L92 86M54 80L94 96" stroke="#5d4526" stroke-width="2.600"/>
+  <path d="M74 54L92 58C98 66 90 72 96 82L88 84C82 76 86 70 74 68Z" fill="#17100c"/><path d="M73 57L90 61C94 66 86 73 91 80L88 81C82 74 86 68 73 65Z" fill="#dcc08d"/>
+  <path d="M24 44C22 8 78 8 76 44C77 68 66 86 50 86C34 86 23 68 24 44Z" fill="#17100c"/><path d="M27 44C25 12 75 12 73 44C74 66 64 83 50 83C36 83 26 66 27 44Z" fill="#e6cd9c"/><path d="M57 18C71 23 74 33 73 44C74 66 64 83 50 83C63 66 66 40 57 18Z" fill="#a98a58"/>
+  <path d="M29 30C42 32 56 26 66 23L70 29C58 33 42 40 28 38ZM27 58C42 66 58 64 73 57L71 64C58 72 42 74 29 66ZM36 76C46 78 58 74 67 69L62 76C54 81 44 83 40 80Z" fill="#f6e3b9"/><path d="M57 27L66 23L70 29L59 33ZM60 63L73 57L71 64L60 69Z" fill="#c4a56e"/>
+  <path d="M29 30C42 32 56 26 66 23M28 38C42 40 58 33 70 29M34 21C44 23 54 19 60 17M27 58C42 66 58 64 73 57M29 66C42 74 58 72 71 64M36 76C46 78 58 74 67 69" stroke="#6b5230" stroke-width="2" fill="none"/>
+  <path d="M27 42C38 38 48 46 73 40L72 54C58 58 44 56 28 55Z" fill="#17100c"/><path d="M27 47L36 41M66 56L73 48" stroke="#dcc08d" stroke-width="4"/><circle cx="41" cy="48.500" r="5" fill="#5a7a1e"/><circle cx="60" cy="48.500" r="5" fill="#5a7a1e"/><circle cx="41" cy="48.500" r="2.800" fill="#d6ff6a"/><circle cx="60" cy="48.500" r="2.800" fill="#d6ff6a"/><path d="M41 69C46 66.500 54 67 59 68.500C54 72.500 46 73 41 69Z" fill="#3a2614"/>`,
+  Schreckenskrieger:
+    () => `<path d="M16 28L22 104" stroke="#17100c" stroke-width="8"/><path d="M16 28L22 104" stroke="#6a5560" stroke-width="4"/><path d="M14 -4L18 7L30 4L24 14L33 21L21 23L18 34L11 24L-1 25L6 15L0 5L11 8Z" fill="#17100c"/><path d="M14 2L17 10L26 8L21 14.500L28 20L19 21L16.500 29L12 21L3 22L9 15L4 9L12 11Z" fill="#8a7480"/>
+  <path d="M-6 104C-2 82 14 72 30 68L40 104Z" fill="#a3221a"/><path d="M10 104C12 88 20 78 32 72L36 104Z" fill="#6b120e"/><path d="M26 104C28 84 36 76 44 74H60C76 74 104 78 106 104Z" fill="#17100c"/><path d="M58 104C56 82 66 70 80 70C96 72 106 86 106 104Z" fill="#5a3a48"/><path d="M80 70C96 72 106 86 106 104H88C92 90 90 78 80 70Z" fill="#331d28"/><path d="M62 78L60 60L72 71ZM78 70L84 50L91 74ZM94 80L106 66L102 90Z" fill="#17100c"/><path d="M64 76L62.500 65L70 71.500ZM80 70L84 56L89 73Z" fill="#b39aa8"/><path d="M66 92C68 84 74 80 82 80" stroke="#b39aa8" stroke-width="2.400" fill="none"/>
+  <path d="M34 34C14 34 6 20 14 0C18 14 26 18 40 18ZM66 34C86 34 94 20 86 0C82 14 74 18 60 18Z" fill="#17100c"/><path d="M34 31C18 31 11 21 14.500 8C19 18 27 21 38 21Z" fill="#c9b8a4"/><path d="M66 31C82 31 89 21 85.500 8C81 18 73 21 62 21Z" fill="#7d6b60"/><path d="M20 20L16 26M27 23L24 30M80 20L84 26M73 23L76 30" stroke="#5a4a42" stroke-width="2"/>
+  <path d="M26 42C24 8 76 8 74 42L73 68L50 92L27 68Z" fill="#17100c"/><path d="M29 42C27 12 73 12 71 42L70 66.500L50 87.500L30 66.500Z" fill="#6a4656"/><path d="M50 17C72 17 72 30 71 42L70 66.500L50 87.500Z" fill="#3a2230"/><path d="M50 10L57 28L50 62L43 28Z" fill="#c4adb9"/><path d="M50 10L57 28L50 62Z" fill="#7d6672"/><path d="M33 34C35 26 40 22 44 21" stroke="#c4adb9" stroke-width="2.400" fill="none"/>
+  <path d="M29 42L47 52V60L31 54ZM71 42L53 52V60L69 54Z" fill="#17100c"/><path d="M33 48.500L45 55.500M67 48.500L55 55.500" stroke="#ff3a1e" stroke-width="4.400" stroke-linecap="round"/><path d="M36 51L43 55M64 51L57 55" stroke="#ffd08a" stroke-width="1.600" stroke-linecap="round"/><path d="M38 64L40 74M44 67L45 80M56 67L55 80M62 64L60 74" stroke="#17100c" stroke-width="3" stroke-linecap="round"/>`,
+  Abscheulichkeit:
+    () => `<path d="M20 104C24 88 40 78 60 74C80 74 98 82 104 104Z" fill="#17131a"/><path d="M26 104C30 90 44 82 60 79C78 79 92 86 98 104Z" fill="#4e5468"/><path d="M60 79C78 79 92 86 98 104H74C78 94 72 84 60 79Z" fill="#2f3344"/>
+  <path d="M40 30C40 12 52 0 70 -8C66 4 72 8 86 6C80 14 84 20 98 24C88 28 88 36 100 46C88 46 86 52 96 66C84 62 78 66 82 82L60 74Z" fill="#17131a"/><path d="M46 28C46 16 54 6 65 0C63 10 70 13 80 11C76 18 80 24 90 26C82 30 82 38 91 44C82 45 80 52 88 61C78 60 74 66 76 76L58 60Z" fill="#7a5f8c"/><path d="M52 28L64 5M60 34L78 13M66 42L88 27M66 50L89 44M66 58L86 60" stroke="#3c2b4c" stroke-width="2.400"/>
+  <path d="M4 52C10 30 32 18 52 22C74 26 82 44 78 62C74 82 56 90 38 88C26 87 20 84 14 78L30 66L6 60Z" fill="#17131a"/><path d="M8 51C14 33 34 22 51 26C70 29 78 45 74 61C70 78 55 86 39 84C30 83 24 81 19 78L36 66L8 57Z" fill="#8d95aa"/><path d="M55 27C71 31 78 46 74 61C70 78 55 86 39 84C58 76 66 50 55 27Z" fill="#565d74"/>
+  <path d="M8 57L36 66L19 78C26 81 34 80 42 74C48 68 48 62 44 60C34 60 20 58 8 53Z" fill="#8a2438"/><path d="M10 56L13 63L16 57.500L20 65.500L23 59L27.500 67L30 60.500L35 67L37 61L41 65L42 60C32 60 20 58 9 53.500ZM22 78L23.500 72L28 78.500L29.500 70.500L34 78L35.500 69L40 74.500C34 80 28 80.500 22 78Z" fill="#fff4d8"/>
+  <path d="M34 32C40 30 48 34 50 40" stroke="#3c4256" stroke-width="4" fill="none" stroke-linecap="round"/><circle cx="39" cy="43" r="9.500" fill="#17131a"/><circle cx="39" cy="43" r="7.500" fill="#ffd21f"/><path d="M39 36.500C41.500 41 41.500 45 39 49.500C36.500 45 36.500 41 39 36.500Z" fill="#17131a"/><circle cx="36" cy="40.500" r="1.700" fill="#fffbe0"/><path d="M13 47h.1M18 43h.1" stroke="#17131a" stroke-width="3" stroke-linecap="round"/>
+  <path d="M56 50C60 56 60 64 55 71M62 47C67 55 67 65 61 74" stroke="#2b3042" stroke-width="2.800" fill="none"/><path d="M20 38C26 32 33 29 40 28.500" stroke="#d3d9e8" stroke-width="2.400" fill="none"/>`,
+  Gargoyle:
+    () => `<path d="M38 80C10 82 -8 44 2 -4C10 10 26 12 40 44ZM62 80C90 82 108 44 98 -4C90 10 74 12 60 44Z" fill="#17131a"/><path d="M36 74C14 74 -1 44 5 6C14 16 26 20 37 46Z" fill="#4a4258"/><path d="M64 74C86 74 101 44 95 6C86 16 74 20 63 46Z" fill="#332c42"/><path d="M5 6C8 34 18 56 34 68M10 13C16 34 24 48 36 58M95 6C92 34 82 56 66 68M90 13C84 34 76 48 64 58" stroke="#a79cb8" stroke-width="2.200" fill="none"/><path d="M2 -4L8 8L-2 10ZM98 -4L92 8L102 10Z" fill="#d9d2c4"/>
+  <path d="M8 104C12 86 28 80 40 76H60C72 80 88 86 92 104Z" fill="#8b909c"/><path d="M60 76C72 80 88 86 92 104H64Z" fill="#535866"/><path d="M50 82V104M30 92C38 98 46 96 50 90C54 96 62 98 70 92" stroke="#3a3e4c" stroke-width="2.400" fill="none"/>
+  <path d="M36 32C18 32 14 12 26 -4C28 10 38 12 48 20ZM64 32C82 32 86 12 74 -4C72 10 62 12 52 20Z" fill="#17131a"/><path d="M36 28C23 27 20 15 26 4C29 13 37 16 45 21Z" fill="#6d6878"/><path d="M64 28C77 27 80 15 74 4C71 13 63 16 55 21Z" fill="#454050"/><path d="M24 18L31 15M29 25L36 19M76 18L69 15M71 25L64 19" stroke="#17131a" stroke-width="1.800"/>
+  <path d="M30 46L14 36C14 50 20 60 32 62ZM70 46L86 36C86 50 80 60 68 62Z" fill="#17131a"/><path d="M31 48L18 41C19 50 24 56 32 58ZM69 48L82 41C81 50 76 56 68 58Z" fill="#777c8a"/>
+  <path d="M27 42C25 14 75 14 73 42L70 66L58 86H42L30 66Z" fill="#17131a"/><path d="M30 42C28 18 72 18 70 42L67.500 65L56.500 83H43.500L32.500 65Z" fill="#b4b9c4"/><path d="M57 23C69 26 71 34 70 42L67.500 65L56.500 83H50C62 66 65 42 57 23Z" fill="#6d7280"/>
+  <path d="M30 38C38 38 45 42 50 48C55 42 62 38 70 38L67 48L53 54H47L33 48Z" fill="#5a5f6d"/><path d="M33 47C38 46 44 49 47 54C42 56 35 54 33 47ZM67 47C62 46 56 49 53 54C58 56 65 54 67 47Z" fill="#17131a"/><path d="M36 49.500C39 49 43 50.500 45 53C41 54 37.500 53 36 49.500ZM64 49.500C61 49 57 50.500 55 53C59 54 62.500 53 64 49.500Z" fill="#ff5a2a"/><path d="M42 28L47 38M50 24V38M58 28L53 38" stroke="#6d7280" stroke-width="2.200"/>
+  <path d="M44 63C44 57 56 57 56 63L53 65H47Z" fill="#535866"/><path d="M36 67C44 71 56 71 64 67C62 76 57 79 50 79C43 79 38 76 36 67Z" fill="#17131a"/><path d="M38.500 68.500L41.500 78L45.500 70.500ZM61.500 68.500L58.500 78L54.500 70.500ZM47 78L49 73L50.500 78.500L52 73L54 78Z" fill="#fff4d8"/><path d="M34 60L37 65M33 42C35 32 40 27 44 26" stroke="#e8ecf2" stroke-width="2.200" fill="none"/>`,
+  Drache:
+    () => `<path d="M14 104C18 82 32 74 42 68H60C74 74 86 82 90 104Z" fill="#17131a"/><path d="M20 104C24 86 36 78 44 74H58C70 78 80 86 84 104Z" fill="#454452"/><path d="M34 88C44 94 56 94 66 88M32 98C44 104 56 104 68 98" stroke="#8a899c" stroke-width="2.400" fill="none"/>
+  <path d="M32 42C8 46 -8 28 4 -4C8 14 16 22 38 20ZM68 42C92 46 108 28 96 -4C92 14 84 22 62 20Z" fill="#17131a"/><path d="M32 38C13 40 1 28 5 9C11 21 20 26 36 25Z" fill="#7d7b8e"/><path d="M68 38C87 40 99 28 95 9C89 21 80 26 64 25Z" fill="#4b4a5a"/><path d="M4 21L12 18M10 32L17 24M20 38L25 26M96 21L88 18M90 32L83 24M80 38L75 26" stroke="#17131a" stroke-width="2.400"/>
+  <path d="M34 24C28 14 32 4 42 -4C40 8 44 12 48 20ZM66 24C72 14 68 4 58 -4C60 8 56 12 52 20Z" fill="#17131a"/><path d="M37 22C32 14 35 8 39 3C39 11 42 15 45 20Z" fill="#a4a2b6"/><path d="M63 22C68 14 65 8 61 3C61 11 58 15 55 20Z" fill="#62607a"/>
+  <path d="M26 40C28 12 72 12 74 40L72 58C74 70 68 92 50 94C32 92 26 70 28 58Z" fill="#17131a"/><path d="M29 40C31 16 69 16 71 40L69 57C71 69 65 88 50 90.500C35 88 29 69 31 57Z" fill="#5b5a6c"/><path d="M56 22C68 25 70 32 71 40L69 57C71 69 65 88 50 90.500C63 74 66 44 56 22Z" fill="#33323f"/><path d="M50 18L56 30L50 58L44 30Z" fill="#8f8da3"/><path d="M50 18L56 30L50 58Z" fill="#4b4a5a"/><path d="M44 36H56M45.500 43H54.500M47 50H53" stroke="#17131a" stroke-width="1.800"/>
+  <path d="M28 41C36 38 44 43 48 52L45 58C39 57 32 53 28 41ZM72 41C64 38 56 43 52 52L55 58C61 57 68 53 72 41Z" fill="#17131a"/><path d="M32.500 44.500C38 44 43 48 45 53.500C39 54 34 51 32.500 44.500ZM67.500 44.500C62 44 57 48 55 53.500C61 54 66 51 67.500 44.500Z" fill="#ff9a1e"/><path d="M39.500 45.500L40 53M60.500 45.500L60 53" stroke="#17131a" stroke-width="2.600"/>
+  <path d="M42 64C43 61 46 61 47 64M58 64C57 61 54 61 53 64" stroke="#17131a" stroke-width="3.400" fill="none"/><path d="M31 68C42 75 58 75 69 68C68 82 60 88.500 50 88.500C40 88.500 32 82 31 68Z" fill="#17131a"/><path d="M38 76C46 80 54 80 62 76C60 84 56 87 50 87C44 87 40 84 38 76Z" fill="#ff6a1e"/><path d="M44 80C48 82 52 82 56 80C55 85 53 86.500 50 86.500C47 86.500 45 85 44 80Z" fill="#ffd23d"/><path d="M33.500 70L37 80L41 73ZM66.500 70L63 80L59 73ZM43.500 73.500L46 79.500L48.500 74.300ZM56.500 73.500L54 79.500L51.500 74.300Z" fill="#fff4d8"/>`,
 };
 const PAINT = {
-  bone: '#e6dcc0',
-  bone2: '#a99a7c',
-  bone3: '#8a7a5c',
-  glow: '#8df0a0',
-  rot: '#9db28a',
-  rot2: '#667a5a',
-  iron: '#4a4654',
-  iron2: '#2b2833',
-  hot: '#ff5a36',
-  sea: '#2f8f8a',
-  sea2: '#1d5f63',
-  sea3: '#123f48',
-  stone: '#8d8f9c',
-  stone2: '#5c5e6d',
-  stone3: '#383a48',
-  skin: '#e2a679',
-  skin2: '#b06f4c',
-  line: '#7a4128',
-  ink: '#1d1116',
-  lea: '#6b3d22',
-  brown: '#4c2b1c',
   red: '#a33d1c',
-  red2: '#6f2512',
   gold: '#f0b745',
-  gold2: '#b57b25',
-  blood: '#8a2a20',
   steel: '#aeb6c0',
   steel2: '#6a7382',
   steel3: '#8a929e',
-  orange: '#dc7a27',
-  orange2: '#a74f18',
-  orange3: '#8a3d12',
-  green: '#3f8f5c',
-  green2: '#24603e',
-  blond: '#f1d27c',
-  blond2: '#c1953f',
-  gem: '#38c6a5',
-  blue: '#3f6bc4',
-  blue2: '#274488',
   white: '#efeade',
-  white2: '#b9b5b4',
-  white3: '#8d8990',
-  moss: '#5c7a3a',
-  moss2: '#3a5226',
   dark: '#15111a',
-  gob: '#8fb53e',
-  gob2: '#5d8128',
-  gob3: '#456320',
-  eye: '#ffd23d',
-  ork: '#6d8f62',
-  ork2: '#466544',
-  ork3: '#2f4732',
-  vio: '#5b4477',
-  vio2: '#3a2a52',
 };
 /** The inside of an SVG with a viewBox of 0 0 100 100, by the name of a hero or the kind of a monster. */
 const FACES = Object.fromEntries(Object.entries(F).map(([k, draw]) => [k, draw(PAINT)]));

@@ -633,7 +633,7 @@ body {
   width: 100%;
   padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
 }
-.hq .leiste input {
+.hq :is(.leiste, .kamera) input {
   position: absolute;
   opacity: 0;
   width: 1px;

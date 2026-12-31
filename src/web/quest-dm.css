@@ -1,0 +1,871 @@
+/* The page of the DM does not scroll: head, board, every figure, and what to do with them at the thumb. */
+html:has(.dm),
+body:has(.dm) {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+.dm.hq {
+  height: 100dvh;
+  min-height: 0;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template: auto min(36dvh, 73vw) minmax(0, 1fr) var(--fuss) / minmax(0, 1fr);
+  --fuss: calc(69px + var(--zeilen) * 58px + env(safe-area-inset-bottom));
+  position: relative;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.dm button {
+  -webkit-tap-highlight-color: transparent;
+}
+.dm button:active:not(:disabled) {
+  transform: scale(0.96);
+}
+.dm > header {
+  min-height: 46px;
+  padding: env(safe-area-inset-top) 12px 0;
+  flex-wrap: nowrap;
+}
+.dm > header h1 {
+  font-size: 27px;
+}
+.dm > header .link {
+  min-width: 60px;
+  margin-left: 10px;
+  text-align: right;
+  font-weight: 800;
+}
+.dm .brett.neu {
+  max-height: none;
+  height: 100%;
+  overflow: hidden;
+  touch-action: none;
+  cursor: pointer;
+}
+.dm .brett.neu .innen {
+  position: absolute;
+  transform-origin: 0 0;
+}
+.dm .brett.neu .innen :is(canvas, svg) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  touch-action: none;
+}
+.dm .naeher {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 22px;
+  background: #15110fd9;
+  color: #ffb74a;
+  font-size: 15px;
+  font-weight: 800;
+}
+.dm .glas {
+  position: fixed;
+  z-index: 9;
+  width: 140px;
+  height: 140px;
+  margin: -70px 0 0 -70px;
+  border: 4px solid #ffb74a;
+  border-radius: 50%;
+  overflow: hidden;
+  pointer-events: none;
+  box-shadow: 0 6px 24px #000c;
+}
+.dm .glas.hieb {
+  border-color: #ff7a5c;
+}
+.dm .brett.neu .glas :is(canvas, svg) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.dm .glas b {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 0 0 7px;
+  background: #15110fd9;
+  color: #f6e9d2;
+  font-size: 15px;
+  line-height: 20px;
+  text-align: center;
+}
+.dm .melder {
+  position: absolute;
+  inset: auto 0 0;
+  display: grid;
+  justify-items: start;
+  pointer-events: none;
+}
+.dm .melder > p {
+  margin: 0 0 8px 8px;
+  padding: 5px 12px;
+  border-radius: 16px;
+  background: #15110fe6;
+  color: #f6e9d2;
+  font-size: 16px;
+  font-weight: 800;
+}
+.dm .wurfband {
+  width: 100%;
+  padding: 5px 12px 6px;
+  background: #15110ff0;
+  color: #f6e9d2;
+  border-top: 2px solid #ffb74a;
+}
+.dm .ergebnis {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  padding: 0;
+}
+.dm .ergebnis > small {
+  display: none;
+}
+.dm .ergebnis > strong {
+  font-size: 22px;
+}
+.dm .ergebnis .wuerfe {
+  gap: 3px;
+  flex-wrap: nowrap;
+}
+.dm .ergebnis .wurf {
+  width: 28px;
+  height: 28px;
+}
+.dm .ergebnis .abwehr {
+  gap: 5px;
+  color: #c2ad91;
+  font-size: 14px;
+}
+.dm .ergebnis .abwehr .wurf {
+  width: 24px;
+  height: 24px;
+}
+.dm .brett.neu .wurfband svg {
+  position: static;
+  aspect-ratio: 1;
+}
+
+.dm main {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px 8px 8px;
+  scrollbar-width: thin;
+}
+.dm main section {
+  display: grid;
+}
+.dm .helden {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.dm .monster {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  padding-top: 6px;
+  row-gap: 4px;
+}
+.dm .stein {
+  position: relative;
+  display: grid;
+  align-content: start;
+  border-radius: 10px;
+}
+.dm .stein.an {
+  background: var(--schein);
+}
+.dm .stein.erst::before {
+  content: '';
+  position: absolute;
+  inset: 6px auto 10px 0;
+  width: 1px;
+  background: var(--line);
+  filter: brightness(2.2);
+}
+.dm .stein .wahlbild {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  min-height: 44px;
+  padding: 2px 0 0;
+}
+.dm .stein .kopf {
+  width: 42px;
+  height: 42px;
+}
+.dm .helden .kopf {
+  width: 46px;
+  height: 46px;
+}
+.dm .stein.an .kopf,
+.dm .stein.zug .kopf {
+  filter: drop-shadow(0 0 5px var(--gold));
+}
+.dm .stein .wahlbild > span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 17px;
+}
+.dm .stein.zug .wahlbild > span {
+  color: var(--gold);
+}
+.dm .stein :is(i, em, u) {
+  position: absolute;
+  top: 28px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  border-radius: 10px;
+  background: #1d1116;
+  color: #ffe9d2;
+  font-size: 14px;
+  font-style: normal;
+  font-weight: 900;
+  line-height: 20px;
+  text-align: center;
+  text-decoration: none;
+}
+.dm .stein i {
+  left: calc(50% - 27px);
+}
+.dm .stein em {
+  top: 0;
+  left: calc(50% + 8px);
+  background: #f6e9d2;
+  color: #1d1116;
+}
+.dm .stein u {
+  top: 0;
+  left: calc(50% - 27px);
+  background: #ffc957;
+  color: #1d1116;
+}
+.dm .ab {
+  margin: 1px 4px 0;
+  border-radius: 22px;
+  background: #ffb74a17;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 44px;
+}
+.dm .ab > span {
+  color: var(--gold);
+  font-size: 24px;
+  line-height: 1;
+}
+.dm .ab .hz {
+  width: 15px;
+  height: 14px;
+  fill: #d8322b;
+}
+.dm .ab b {
+  font-size: 22px;
+  font-weight: 900;
+  line-height: 1;
+}
+.dm .weh .ab b {
+  color: var(--weh);
+}
+.dm .tot .ab {
+  background: none;
+}
+.dm .ab small {
+  color: var(--mut);
+  font-size: 13px;
+}
+.dm .tot .kopf {
+  filter: grayscale(1) brightness(0.55);
+}
+.dm .leise .stein:not(.tot) .kopf {
+  opacity: 0.6;
+}
+.dm .plus button {
+  min-height: 84px;
+  color: var(--gold);
+}
+.dm .plus span {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  margin: 0 auto 38px;
+  border: 2px dashed var(--gold);
+  border-radius: 50%;
+  font-size: 28px;
+  line-height: 1;
+}
+.dm .falten {
+  display: flex;
+  gap: 22px;
+  padding: 0 8px;
+}
+.dm .falten button {
+  color: var(--mut);
+  font-size: 16px;
+}
+.dm .falten button::after {
+  content: ' ▾';
+  color: var(--gold);
+}
+.dm .falten button[aria-expanded='true']::after {
+  content: ' ▴';
+}
+
+.dm.tut main {
+  padding-bottom: 300px;
+}
+.dm .dock {
+  align-self: end;
+  z-index: 2;
+  max-height: 64dvh;
+  overflow-y: auto;
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  padding: 8px 12px calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  background: var(--holz);
+}
+.dm.light .dock {
+  background: var(--holz);
+}
+.dm .wen {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+}
+.dm .wen .kopf {
+  width: 44px;
+  height: 44px;
+}
+.dm .wen p {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.15;
+}
+.dm .wen strong {
+  display: block;
+  font-size: 19px;
+  font-weight: 800;
+}
+.dm .wen small {
+  display: block;
+  color: var(--mut);
+  font-size: 14.5px;
+  line-height: 1.2;
+}
+.dm .zugsatz {
+  font-size: 18px;
+}
+.dm .zugsatz strong {
+  display: inline;
+  font-size: inherit;
+}
+.dm .zu {
+  width: 44px;
+  margin-right: -10px;
+  color: var(--mut);
+  font-size: 30px;
+  line-height: 1;
+}
+.dm .kraft {
+  display: flex;
+  align-items: center;
+}
+.dm .kraft button {
+  width: 48px;
+  height: 48px;
+  color: var(--gold);
+  font-size: 32px;
+  line-height: 1;
+}
+.dm .kraft b {
+  min-width: 40px;
+  text-align: center;
+  font-size: 27px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+.dm .kraft b small {
+  display: inline;
+  font-size: 15px;
+  font-weight: 500;
+}
+.dm .tasten {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dm .tasten > button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 50px;
+  padding: 0 6px;
+  border: 2px solid var(--gold);
+  border-radius: 8px;
+  color: var(--gold);
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+.dm .tasten > .breit {
+  flex: 2 1 0;
+}
+.dm .tasten > .los {
+  border-color: #ffdc94 #d97b18 #a4550d;
+  background: linear-gradient(#ffcb6b, #ee9226);
+  color: #2a1303;
+  font-size: 17px;
+}
+.dm .tasten > .rund {
+  flex: 0 0 50px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+.dm .rund svg,
+.dm .schwert {
+  width: 27px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.dm .schwert {
+  flex: none;
+  width: 24px;
+  color: var(--mon);
+}
+.dm .tasten > .leicht {
+  flex: 0 0 84px;
+  border-color: transparent;
+  font-weight: 500;
+}
+.dm .hinweis p {
+  flex: 2;
+  font-weight: 800;
+}
+.dm .ziele {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.dm .ziele > button {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 48px;
+  padding: 0 12px 0 4px;
+  border-radius: 24px;
+  background: #8e2a1c;
+  color: #fff0e2;
+  font-size: 16px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.dm .ziele .kopf {
+  width: 40px;
+  height: 40px;
+}
+.dm .ziele > .anderes {
+  padding: 0 8px;
+  background: none;
+  color: var(--gold);
+}
+.dm .ziele.viele {
+  flex-wrap: wrap;
+}
+.dm .zust {
+  display: flex;
+  justify-content: space-between;
+}
+.dm .zust button {
+  min-height: 44px;
+  padding: 0 3px;
+  border-bottom: 3px solid transparent;
+  font-size: clamp(14px, 3.9vw, 16px);
+}
+.dm .zust i {
+  display: block;
+  height: 15px;
+  color: var(--gold);
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 900;
+  line-height: 15px;
+}
+.dm .zust [aria-pressed='true'] {
+  color: var(--ink);
+  border-color: var(--gold);
+  font-weight: 800;
+}
+.dm :is(.arten5, .regal > div) button {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 2px;
+  min-width: 0;
+  padding: 4px 0;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.1;
+}
+.dm :is(.arten5, .regal) span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dm .arten5 {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+.dm .arten5 button[aria-pressed='true'] {
+  box-shadow: inset 0 -3px var(--gold);
+}
+.dm .regal {
+  display: grid;
+  gap: 6px;
+  margin: 0 -12px;
+}
+.dm .regal > div {
+  display: flex;
+  gap: 2px;
+  padding: 0 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.dm .regal button {
+  flex: 0 0 66px;
+}
+.dm .regal > .alle {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(50px, 1fr));
+  overflow: visible;
+}
+.dm .regal .alle button {
+  font-size: 13px;
+}
+.dm .dingbild {
+  width: 40px;
+  height: 40px;
+  padding: 3px;
+}
+.dm .viel {
+  display: grid;
+  gap: 2px;
+}
+.dm .viel h2 {
+  margin: 10px 0 0;
+  font-size: 22px;
+}
+.dm .zahl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 52px 48px 52px;
+  align-items: center;
+}
+.dm .zahl input {
+  width: 100%;
+  height: 44px;
+  text-align: center;
+  font-size: 22px;
+  font-weight: 700;
+  user-select: text;
+  -webkit-user-select: text;
+  appearance: textfield;
+}
+.dm .zahl button {
+  min-height: 46px;
+  color: var(--gold);
+  font-size: 27px;
+}
+.dm .text {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+}
+.dm .text :is(input, select, textarea) {
+  width: 100%;
+  max-width: none;
+  height: 44px;
+  border: 0;
+  border-bottom: 2px solid var(--mut);
+  border-radius: 0;
+  font-size: 17px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.dm .zeile2 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  font-weight: 800;
+}
+.dm .zeile2 small {
+  color: var(--mut);
+  font-size: 15px;
+  font-weight: 500;
+}
+.dm .reihe {
+  grid-template-columns: 72px repeat(6, minmax(0, 1fr));
+  margin: 0;
+}
+.dm .verlauf li {
+  padding: 5px 0;
+}
+
+@media (min-width: 600px) and (max-width: 899px) and (min-height: 501px) {
+  .dm.hq {
+    grid-template-rows: auto min(46dvh, 73vw) minmax(0, 1fr) var(--fuss);
+  }
+  .dm .monster {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
+  .dm :is(main, .dock) {
+    padding-inline: 24px;
+  }
+  .dm .stein .kopf {
+    width: 60px;
+    height: 60px;
+  }
+  .dm .stein i {
+    top: 44px;
+  }
+  .dm .ab b {
+    font-size: 26px;
+  }
+  .dm .plus span {
+    width: 60px;
+    height: 60px;
+  }
+}
+@media (min-width: 900px), (orientation: landscape) and (max-height: 500px) and (min-width: 560px) {
+  .dm.hq {
+    grid-template: auto minmax(0, 1fr) var(--fuss) / minmax(0, 1fr) clamp(320px, 38vw, 480px);
+  }
+  .dm > header {
+    grid-column: 1 / -1;
+  }
+  .dm .brett.neu {
+    grid-area: 2 / 1 / 4 / 2;
+  }
+  .dm main {
+    grid-area: 2 / 2;
+  }
+  .dm .dock {
+    grid-area: 3 / 2;
+    padding-inline: 16px;
+  }
+  .dm .ergebnis .wurf {
+    width: 48px;
+    height: 48px;
+  }
+  .dm .ergebnis .abwehr .wurf {
+    width: 38px;
+    height: 38px;
+  }
+}
+@media (min-width: 900px) and (min-height: 600px) {
+  .dm .stein .kopf {
+    width: 58px;
+    height: 58px;
+  }
+  .dm .helden .kopf {
+    width: 66px;
+    height: 66px;
+  }
+  .dm .stein i {
+    top: 42px;
+    left: calc(50% - 34px);
+  }
+  .dm .ab {
+    min-height: 48px;
+  }
+  .dm .ab b {
+    font-size: 26px;
+  }
+  .dm .plus span {
+    width: 58px;
+    height: 58px;
+  }
+  .dm .stein .wahlbild > span {
+    font-size: 16px;
+    line-height: 20px;
+  }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .dm > header {
+    min-height: 44px;
+  }
+  .dm .dock {
+    max-height: 78dvh;
+    gap: 4px;
+  }
+  .dm .wen:has(.kraft):not(:has(.wichtig)) small,
+  .dm .wen:has(.wichtig) .kraft {
+    display: none;
+  }
+  .dm .wen small:not(:has(.wichtig)) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .dm .tasten:has(> button:nth-child(5)) {
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .dm .zust button {
+    font-size: 14px;
+    white-space: nowrap;
+  }
+  .dm .tasten > button {
+    min-height: 46px;
+  }
+}
+.dm .tasten > button:not(.los) {
+  padding-inline: 4px;
+  min-width: 0;
+}
+@media (max-width: 420px), (max-height: 500px) and (orientation: landscape) {
+  .dm .tasten:has(> button:nth-child(5)) > button {
+    font-size: 14px;
+    flex: 1 1 auto;
+  }
+}
+
+.dm .brett .ecke {
+  fill: #ffb74a;
+  stroke: #15110f;
+}
+.dm .brett .mass rect {
+  fill: #15110f;
+  stroke: #ffb74a;
+  stroke-width: 2;
+}
+.dm .brett .mass text {
+  fill: #f6e9d2;
+  font-weight: 800;
+}
+
+.dm .text textarea {
+  height: auto;
+  min-height: 60px;
+}
+.dm form.text {
+  margin: 0;
+}
+.dm label.arten {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  color: var(--ink);
+}
+.dm label.arten select {
+  width: 100%;
+  max-width: none;
+  height: 46px;
+  padding: 0 8px;
+  border: 2px solid var(--gold);
+  border-radius: 6px;
+  color: var(--gold);
+}
+.dm .suche {
+  width: 100%;
+  height: 46px;
+  border-bottom: 2px solid var(--mut);
+  font-size: 17px;
+}
+.dm .dingbild.mehr {
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--gold);
+  border-radius: 50%;
+  color: var(--gold);
+  font-size: 22px;
+  line-height: 1;
+}
+.dm .dingbild.tor {
+  fill: #80502a;
+  stroke: #e2953f;
+  stroke-width: 1.6;
+}
+.dm .hinweis > span {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+  line-height: 1.2;
+}
+.dm .tasten.hinweis > .link {
+  flex: 0 0 auto;
+  padding: 0 12px;
+}
+.dm .gelesen {
+  padding: 8px;
+}
+.dm.gross .dock {
+  max-height: calc(100dvh - 60px);
+}
+.dm .viel .arten select {
+  font-size: 17px;
+}
+.dm .wurfliste li {
+  font-size: 16px;
+}
+.dm .zauber button > span {
+  font-weight: 700;
+}
+.dm .tell {
+  font-size: 20px;
+}
+.dm .arten5 span {
+  hyphens: auto;
+  overflow-wrap: anywhere;
+}
+.dm > header .zurueck {
+  flex: none;
+  width: 44px;
+}
+.dm ::placeholder {
+  color: var(--mut);
+  opacity: 1;
+}
+@media (max-width: 599px), (max-height: 500px) {
+  .dm .reihe {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .dm .reihe > span {
+    grid-column: 1 / -1;
+  }
+}
