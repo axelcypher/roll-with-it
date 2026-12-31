@@ -64,14 +64,28 @@ export function useFresh(q: QuestView | null, ms: number): Roll | null {
   return last && last.id === on ? last : null;
 }
 
-const Step = ({ label, n, min, set }: { label: string; n: number; min: number; set: (n: number) => void }) => (
+export const Step = ({
+  label,
+  n,
+  min,
+  max = 12,
+  by = 1,
+  set,
+}: {
+  label: string;
+  n: number;
+  min: number;
+  max?: number;
+  by?: number;
+  set: (n: number) => void;
+}) => (
   <span class="menge">
-    {label}
-    <button aria-label={`${label}: ein Würfel weniger`} disabled={n <= min} onClick={() => set(n - 1)}>
+    <span>{label}</span>
+    <button type="button" aria-label={`${label}: weniger`} disabled={n <= min} onClick={() => set(n - by)}>
       −
     </button>
-    <b>{n}</b>
-    <button aria-label={`${label}: ein Würfel mehr`} disabled={n >= 12} onClick={() => set(n + 1)}>
+    <b aria-live="polite">{n}</b>
+    <button type="button" aria-label={`${label}: mehr`} disabled={n >= max} onClick={() => set(n + by)}>
       +
     </button>
   </span>

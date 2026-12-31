@@ -36,8 +36,10 @@ import {
   stops,
   touches,
   uncover,
+  printed,
   valuesOf,
 } from '../shared/quest.ts';
+import { BUILT_IN, FIVE, ORIGINAL, type Rules, STATS } from '../shared/quest-rules.ts';
 import type { Db } from './db.ts';
 import type { Events } from './events.ts';
 import { THINGS_FORM, THINGS_GUIDE, THINGS_HOW, goneKey, knownThings, placeThings } from './quest-things.ts';
@@ -142,6 +144,22 @@ export function readMap(raw: unknown) {
   return { name, monster, dinge, tueren: tueren as unknown as string[], gesperrt: gesperrt.map((k) => squareOf(k)!.join()) };
 }
 
+/** Rules somebody wrote, or what is wrong with them. */
+function readRules(raw: unknown): Rules | string {
+  const r = (raw ?? {}) as Partial<Rules>;
+  const name = text(r.name, 40);
+  if (!name) return 'Die Regeln brauchen einen Namen.';
+  if (BUILT_IN.some((b) => b.name.toLowerCase() === name.toLowerCase())) return `„${name}“ bleibt, wie es ist. Nimm einen anderen Namen.`;
+  const values: Rules['values'] = {};
+  for (const [kind, v] of Object.entries(r.values ?? {})) {
+    if (!Object.hasOwn(MONSTERS, kind)) continue;
+    const to = STATS.map((s) => [s, num(v?.[s], s === 'hp' ? 1 : 0, 20)] as const).filter(([s, n]) => n !== null && n !== printed(kind, s));
+    if (to.length) values[kind] = Object.fromEntries(to);
+  }
+  const gold = typeof r.gold === 'number' && r.gold >= 0.25 && r.gold <= 5 ? Math.round(r.gold * 100) / 100 : 1;
+  return { name, values, extra: num(r.extra, 0, 3) ?? 0, boss: num(r.boss, 0, 10) ?? 0, gold };
+}
+
 export class QuestBoard {
   private db: Db;
   private q: Quest;
@@ -197,6 +215,8 @@ export class QuestBoard {
   /** A game from an older version has not everything a new one has. */
   private whole(raw: Partial<Quest>): Quest {
     const q = { ...freshQuest(), ...raw };
+    // from before there were rules to choose from
+    if (!raw.rules) q.rules = q.figs.filter((f) => f.side === 'held').length >= 5 ? FIVE : ORIGINAL;
     const kind = (f: Fig) => f.kind ?? Object.keys(MONSTERS).find((k) => f.name === k || f.name.startsWith(k + ' '));
     q.figs = q.figs.map((f) => (f.side === 'monster' && kind(f) ? { ...f, kind: kind(f) } : f));
     if (q.plan && !q.plan.id) q.plan = { ...q.plan, id: randomUUID().slice(0, 8), tell: '' };
@@ -211,6 +231,8 @@ export class QuestBoard {
       ...q,
       aim: '',
       level: dms && !a.dm ? 'normal' : q.level,
+      // the values of a set of one's own could tell what is still to come
+      ...(dms && !a.dm ? { rules: { ...ORIGINAL, name: q.rules.name }, presets: [] } : { presets: this.presets }),
       saves: this.saves,
       undo: mine && { id: mine.id, text: mine.text },
       ...{ dm: a.dm, dms, lead: a.lead, cam: this.cam.at },
@@ -273,6 +295,13 @@ export class QuestBoard {
     res.on('close', off);
     res.on('error', off);
     res.write(`data: ${JSON.stringify(this.page(a))}\n\n`);
+  }
+
+  private get own(): Rules[] {
+    return JSON.parse(this.db.get('heroquest_rules') ?? '[]');
+  }
+  private get presets() {
+    return [...BUILT_IN, ...this.own];
   }
 
   // --- the DM ---
@@ -492,6 +521,22 @@ export class QuestBoard {
         if (guarded || !['gnädig', 'normal', 'gemein'].includes(op.to)) return false;
         this.step(a, `Schwierigkeit: ${op.to}`, { level: op.to as Level });
         return true;
+      case 'rules': {
+        const rules = this.presets.find((r) => r.name === op.to);
+        if (guarded || !rules) return false;
+        this.step(a, `Regeln: ${rules.name}`, { rules });
+        return true;
+      }
+      case 'rulesave': {
+        if (guarded) return false;
+        const rules = readRules(op.rules);
+        if (typeof rules === 'string') return rules;
+        const own = this.own.filter((r) => r.name !== rules.name);
+        if (own.length >= 30) return 'Es sind schon 30 eigene Regeln gespeichert.';
+        this.db.set('heroquest_rules', JSON.stringify([...own, rules]));
+        this.step(a, `Regeln „${rules.name}“ geändert`, q.rules.name === rules.name ? { rules } : {});
+        return true;
+      }
       case 'done': {
         if (!q.plan || q.plan.id !== op.plan) return true; // an old page
         const move = q.plan.moves.find((m) => m.id === op.id);
@@ -598,7 +643,14 @@ export class QuestBoard {
       ...f,
       ...{ at: null, hp: f.max, states: undefined, spells: f.spells?.map((s) => ({ ...s, used: false })) },
     });
-    this.save({ ...freshQuest(), want: q.want, level: q.level, figs: q.figs.filter((f) => f.side === 'held').map(rested), ...more });
+    this.save({
+      ...freshQuest(),
+      want: q.want,
+      level: q.level,
+      rules: q.rules,
+      figs: q.figs.filter((f) => f.side === 'held').map(rested),
+      ...more,
+    });
   }
   private applyDm(op: QuestOp, a: Actor, fig?: Fig): boolean | string {
     const { q } = this;
@@ -798,7 +850,7 @@ export class QuestBoard {
   }
   private monster(kind: string, figs: Fig[], hid = false): Fig {
     const [short] = MONSTERS[kind]!;
-    const { hp, ...values } = valuesOf(kind, this.q.figs);
+    const { hp, ...values } = valuesOf(kind, this.q.rules);
     const f: Fig = {
       ...{ id: this.free('m', figs), side: 'monster', name: kind, short, kind, at: null },
       ...{ hp, max: hp, ...values },

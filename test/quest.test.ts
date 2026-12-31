@@ -7,7 +7,7 @@ import { type TestContext, test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import { Db } from '../src/server/db.ts';
 import { QuestBoard } from '../src/server/quest.ts';
-import { MONSTERS, type Quest, freshQuest, planMoves, pub, roomAt, stops } from '../src/shared/quest.ts';
+import { MONSTERS, type Quest, type QuestView, freshQuest, planMoves, pub, roomAt, stops } from '../src/shared/quest.ts';
 
 type Json = Record<string, any>;
 const JPEG = '/9j/4AAQSkZJRgABAQ==';
@@ -707,14 +707,33 @@ test('dice without a fight touch nothing, and what the DM rolls for hidden monst
   assert.equal(quest.state.rolls.length, 40);
 });
 
-test('orks have a second point only while five heroes play', (t) => {
+test("rules count for new monsters only, can be taken back, and sets of one's own are kept", (t) => {
   const { quest } = table(t);
+  const view = (a: typeof ANNA): QuestView => (quest as any).page(a);
   const ork = () => (quest.apply({ type: 'add', side: 'monster', kind: 'Ork' }), quest.state.figs.at(-1)!.max);
   assert.equal(ork(), 1);
-  quest.apply({ type: 'add', side: 'held', kind: 'Waldläufer' });
-  assert.equal(ork(), 2);
-  quest.apply({ type: 'hp', id: 'h1', by: -8 }); // whoever has fallen still counts
+  quest.apply({ type: 'rules', to: 'Fünf Helden' }, ANNA);
   assert.deepEqual([ork(), quest.state.figs.find((f) => f.kind === 'Ork')!.max], [2, 1]);
+  quest.apply({ type: 'drop', id: quest.state.figs.at(-1)!.id }, ANNA);
+  const mine = { name: 'Hart', values: { Ork: { hp: 3, attack: 3 }, Quatsch: { hp: 9 } }, extra: 9, boss: 2, gold: 1.5 };
+  assert.match(String(quest.apply({ type: 'rulesave', rules: { ...mine, name: 'original' } })), /bleibt/);
+  assert.equal(quest.apply({ type: 'rulesave', rules: mine }), true);
+  assert.equal(quest.state.rules.name, 'Fünf Helden');
+  quest.apply({ type: 'rules', to: 'Hart' }, ANNA);
+  assert.deepEqual(quest.state.rules, { name: 'Hart', values: { Ork: { hp: 3 } }, extra: 0, boss: 2, gold: 1.5 });
+  quest.apply({ type: 'undo', id: view(ANNA).undo!.id }, ANNA);
+  assert.equal(quest.state.rules.name, 'Fünf Helden');
+  quest.apply({ type: 'reset' });
+  assert.equal(quest.state.rules.name, 'Fünf Helden');
+  quest.setPin('x:y');
+  quest.apply({ type: 'rules', to: 'Hart' }, DM);
+  for (const op of [
+    { type: 'rules', to: 'Original' },
+    { type: 'rulesave', rules: mine },
+  ])
+    assert.equal(quest.apply(op, ANNA), false);
+  assert.deepEqual([view(ANNA).rules.name, view(ANNA).rules.values, view(ANNA).presets], ['Hart', {}, []]);
+  assert.equal(view(DM).presets.length, 3);
 });
 
 test('rolling the attack of a planned move also makes the move', (t) => {
