@@ -56,11 +56,11 @@ const TOKEN: [path: RegExp, token: (c: Ctx) => string | undefined][] = [
   [/^\/api\/helper\//, (c) => c.req.headers.authorization?.replace(/^Bearer /, '')],
 ];
 
-/** The photos of the figures, read again every time, so that a new one counts at once. */
-function figures(dir = ''): string[] {
+/** The photos of the figures or, named dinge….jpg, of doors and furniture; read again every time, so that a new one counts at once. */
+function figures(dir = '', things = false): string[] {
   if (!dir) return [];
   try {
-    const names = readdirSync(dir).filter((n) => /\.jpe?g$/i.test(n));
+    const names = readdirSync(dir).filter((n) => /\.jpe?g$/i.test(n) && /^dinge/i.test(n) === things);
     return names
       .sort()
       .slice(0, 4)
@@ -100,7 +100,7 @@ export function createApp(db: Db, cfg: Config) {
    */
   const quest = new QuestBoard(db);
   const main = createGame(db, cfg, ears, '', !!accounts, { mcp, helpElsewhere: helpElsewhere(''), quest });
-  quest.figures = () => figures(cfg.figures);
+  quest.figures = (things) => figures(cfg.figures, things);
   quest.events = main.events;
   quest.wake = () => helped().practice.wake();
   games.set('', main);
