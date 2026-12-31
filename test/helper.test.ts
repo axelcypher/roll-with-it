@@ -25,7 +25,9 @@ if (process.argv[2] === 'auth') {
 `;
 
 const CODEX = `#!/usr/bin/env node
-const { writeFileSync } = require('node:fs');
+const { writeFileSync, appendFileSync, existsSync } = require('node:fs');
+const shown = process.argv.filter((a) => a.startsWith('--image=')).filter((a) => existsSync(a.slice(8))).length;
+if (shown) appendFileSync(require('node:path').join(require('node:os').homedir(), 'shown.log'), String(shown));
 if (process.argv[2] === 'login') console.log('Logged in using ChatGPT');
 else process.stdin.resume().on('end', () => writeFileSync(process.argv[process.argv.indexOf('--output-last-message') + 1], '{"sagt":"Moin."}'));
 `;
@@ -261,4 +263,36 @@ test('connecting again replaces a helper of another version', async (t) => {
   assert.equal(again.code, 0, again.text);
   assert.match(again.text, /wird ersetzt/);
   assert.notEqual(readFileSync(file, 'utf8').split('\n')[0], pid);
+});
+
+test('a photo of the board reaches Claude and Codex with all its larger pieces', async (t) => {
+  const { cfg, url, home, sh, post, connect } = await start(t, true);
+  const { cookie } = await post('/api/lead/setup', { setup: 'setup code', code: 'geheim' });
+  cfg.publicUrl = url;
+  assert.equal((await sh((await connect()).befehl!)).code, 0);
+  const photo = '/9j/4AAQSkZJRgABAQ==';
+  const until = async (file: string, ready: (text: string) => boolean) => {
+    for (let i = 0; i < 100; i++) {
+      const text = existsSync(join(home, file)) ? readFileSync(join(home, file), 'utf8') : '';
+      if (ready(text)) return text;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    throw new Error(file + ' never came');
+  };
+  const show = async (want: string) => {
+    assert.equal((await post('/api/heroquest/op', { type: 'want', want }, { cookie })).status, 200);
+    // the question before has to be answered first
+    for (let i = 0; i < 50; i++) {
+      const { status } = await post('/api/heroquest/ask', { photo, parts: [photo, photo, photo, photo] }, { cookie });
+      if (status === 200) return;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    throw new Error('the last question stays open');
+  };
+  await show('claude');
+  const asked = await until('asked.log', (text) => text.includes('"image"'));
+  assert.equal(asked.split('"type":"image"').length - 1, 5);
+  assert.match(asked, /Ausschnitt aus dem Foto vom Brett: unten rechts/);
+  await show('astra');
+  assert.equal(await until('shown.log', Boolean), '5');
 });
