@@ -121,6 +121,13 @@ body {
   font-size: 16px;
   line-height: 1.25;
 }
+.hq .ding {
+  gap: 13px;
+}
+.hq .ding p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .hq nav {
   display: flex;
   gap: 22px;
@@ -377,6 +384,11 @@ body {
   stroke: #ffb74a;
   stroke-width: 0.09;
   stroke-dasharray: 0.2 0.13;
+}
+.hq .brett .hier {
+  fill: none;
+  stroke: #ffb74a;
+  stroke-width: 0.16;
 }
 .hq .marken circle {
   fill: #1d1116;
