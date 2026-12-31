@@ -389,6 +389,36 @@ body:has(.hq.light) {
 .hq .knoepfe label[aria-disabled='true'] {
   opacity: 0.45;
 }
+.hq .kamera {
+  position: fixed;
+  z-index: 3;
+  inset: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  max-width: none;
+  border: 0;
+  border-radius: 0;
+  background: #000;
+  color: #fff;
+  font-weight: 500;
+}
+.hq .kamera video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.hq .kamera p {
+  position: absolute;
+  inset: 40% 24px auto;
+  text-align: center;
+}
+.hq .kamera .knoepfe {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+}
 .hq .leiste input {
   position: absolute;
   opacity: 0;
