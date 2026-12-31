@@ -8,6 +8,7 @@ import { fit, lay, stretch, wallsAt } from '../src/shared/quest-lay.ts';
 import { createApp } from '../src/server/app.ts';
 import { Db } from '../src/server/db.ts';
 import { QuestBoard, readMap } from '../src/server/quest.ts';
+import { ahead, dueNow } from '../src/shared/quest-script.ts';
 import {
   type Item,
   MONSTERS,
@@ -15,6 +16,7 @@ import {
   type QuestView,
   diceOf,
   freshQuest,
+  isOpen,
   planMoves,
   pub,
   roomAt,
@@ -1020,4 +1022,234 @@ test('the turn goes on to the next hero when the one before fell', (t) => {
   quest.apply({ type: 'hp', id: a, by: -20 }, TOBI);
   quest.apply({ type: 'turn', to: 'next' }, TOBI);
   assert.equal(quest.state.turn, b);
+});
+
+/** A display that goes on every round, and events of every kind. */
+const SCRIPT = {
+  ...MAP,
+  anzeigen: [
+    { id: 'flut', name: 'Wasserstand', von: 6, je_runde: 1, alle: true },
+    { id: 'gift', name: 'GEHEIM Gift', von: 3 },
+  ],
+  ereignisse: [
+    { id: 'auftrag', name: 'GEHEIM Auftrag', wann: { start: true }, text: 'GEHEIM Erster Absatz.\n\nZweiter.' },
+    { id: 'kammer', name: 'GEHEIM Kammer', wann: { aufgedeckt: 'B2' }, text: 'GEHEIM Es riecht.' },
+    {
+      ...{ id: 'welle', name: 'GEHEIM Welle', wann: { anzeige: 'flut', ab: 2 }, jede: 1 },
+      monster: [
+        { art: 'Skelett', feld: 'M1', anzahl: 1, mehr: 1, hoechstens: 3, wenn: { offen: 'v:9,9' } },
+        { art: 'Zombie', feld: 'M1', wenn: { zu: 'v:9,9' } },
+      ],
+    },
+    {
+      ...{ id: 'riss', name: 'GEHEIM Riss', hinweis: 'GEHEIM' },
+      ...{ werte: [{ name: 'Goblin', abwehr: 0, kraft_dazu: 2 }], tueren: [{ kante: 'v:9,9', zu: true }], gesperrt: ['A3'], frei: ['K9'] },
+      ...{ aufdecken: ['A1'], anzeigen: [{ id: 'gift', um: 2, alle: true }] },
+    },
+  ],
+};
+
+test('an adventure says what is wrong with its events', () => {
+  assert.equal(typeof readMap(SCRIPT), 'object');
+  const event = (e: Json) => readMap({ ...MAP, ereignisse: [{ id: 'a', name: 'A', ...e }] });
+  for (const [bad, why] of [
+    [{ wann: { anzeige: 'x', ab: 1 } }, /Anzeige „x“/],
+    [{ wann: { rnude: 1 } }, /rnude/],
+    [{ wann: { nach: 'b' } }, /„b“/],
+    [{ monster: [{ art: 'Hase', feld: 'A1' }] }, /Hase/],
+    [{ monster: [{ art: 'Ork' }] }, /Feld/],
+    [{ tueren: [{ kante: 'v:1,1' }] }, /Kante/],
+    [{ jede: 2 }, /jede/],
+    [{ name: '' }, /name/],
+    [{ monster: [null] }, /Objekte/],
+  ] as const)
+    assert.match(String(event(bad)), why);
+});
+
+test('events are due when their time comes, happen once the DM says so, and one step back undoes them', (t) => {
+  const { quest } = table(t);
+  const names = () => dueNow(quest.state).map((e) => e.id);
+  const undo = () => quest.apply({ type: 'undo', id: (quest as any).page(DM).undo.id }, DM);
+  const count = (kind: string) => quest.state.figs.filter((f) => f.kind === kind && f.hp > 0).length;
+  quest.apply({ type: 'mapadd', map: SCRIPT }, DM);
+  quest.apply({ type: 'map', id: 1 }, DM);
+  assert.deepEqual(names(), ['auftrag']);
+  assert.match(quest.state.script[0]!.text, /Absatz\.\n\nZweiter/);
+  quest.apply({ type: 'event', id: 'auftrag' }, DM);
+  assert.deepEqual(names(), []);
+  quest.apply({ type: 'reveal', at: [1, 1], on: true }, DM);
+  assert.deepEqual(names(), ['kammer']);
+  quest.apply({ type: 'event', id: 'kammer', skip: true }, DM);
+  assert.deepEqual([names(), ahead(quest.state)[0]!.left], [[], 2]);
+
+  for (let n = 0; n < 2; n++) quest.apply({ type: 'round', by: 1 }, DM);
+  assert.deepEqual(names(), ['welle']);
+  quest.apply({ type: 'event', id: 'welle' }, DM);
+  assert.deepEqual([names(), count('Skelett'), count('Zombie')], [[], 1, 0]);
+  undo();
+  assert.deepEqual([names(), count('Skelett')], [['welle'], 0]);
+  quest.apply({ type: 'event', id: 'welle' }, DM);
+  // an extra stroke by hand brings the next wave at once: one more than before, on squares of their own
+  quest.apply({ type: 'gauge', id: 'flut', by: 1 }, DM);
+  assert.deepEqual(names(), ['welle']);
+  quest.apply({ type: 'event', id: 'welle' }, DM);
+  assert.equal(count('Skelett'), 3);
+  const at = quest.state.figs.filter((f) => f.kind === 'Skelett').map((f) => f.at!.join());
+  assert.equal(new Set(at).size, 3);
+  assert.ok(at.every((s) => roomAt('vorn', ...(s.split(',').map(Number) as [number, number])) < 0));
+  // no more than three at once, unless the DM wants it
+  quest.apply({ type: 'round', by: 1 }, DM);
+  quest.apply({ type: 'event', id: 'welle' }, DM);
+  assert.equal(count('Skelett'), 3);
+  quest.apply({ type: 'event', id: 'welle', counts: [1, 0] }, DM);
+  assert.equal(count('Skelett'), 4);
+
+  const before = structuredClone(quest.state);
+  quest.apply({ type: 'event', id: 'riss' }, DM);
+  const q = quest.state;
+  const goblin = q.figs.find((f) => f.kind === 'Goblin')!;
+  assert.deepEqual([goblin.hp, goblin.max, goblin.defend], [6, 6, before.figs.find((f) => f.id === goblin.id)!.defend && 0]);
+  assert.deepEqual([q.doors, q.blocks, isOpen(q, [0, 0])], [[], ['0,2'], true]);
+  assert.equal(q.gauges.find((g) => g.id === 'gift')!.all, true);
+  undo();
+  for (const key of ['figs', 'doors', 'blocks', 'items', 'open', 'gauges', 'fired'] as const)
+    assert.deepEqual(quest.state[key], before[key], key);
+});
+
+test('players get the displays meant for them and nothing else of a script', (t) => {
+  const { quest } = table(t);
+  quest.setPin('x:y');
+  const page = (a: typeof ANNA) => (quest as any).page(a);
+  quest.apply({ type: 'mapadd', map: SCRIPT }, DM);
+  quest.apply({ type: 'map', id: 1 }, DM);
+  quest.apply({ type: 'fog', on: false }, DM);
+  for (let n = 0; n < 2; n++) quest.apply({ type: 'round', by: 1 }, ANNA);
+  quest.apply({ type: 'event', id: 'welle' }, DM);
+  const all = JSON.stringify([page(ANNA), quest.view()]);
+  for (const s of ['GEHEIM', 'welle', '"from"', 'auftrag']) assert.ok(!all.includes(s), s);
+  assert.deepEqual(
+    page(ANNA).gauges.map((g: Json) => g.id),
+    ['flut'],
+  );
+  for (const op of [{ type: 'event', id: 'auftrag' }, { type: 'gauge', id: 'flut', by: 1 }, { type: 'script', id: 1 }, { type: 'reset' }])
+    assert.notEqual(quest.apply(op, ANNA), true, op.type);
+  quest.apply({ type: 'gauge', id: 'flut', all: false }, DM);
+  assert.deepEqual(page(ANNA).gauges, []);
+});
+
+test('texts and events come into a game under way without asking for what is over', (t) => {
+  const { quest } = table(t);
+  quest.apply({ type: 'mapadd', map: MAP }, DM);
+  quest.apply({ type: 'map', id: 1 }, DM);
+  quest.apply({ type: 'hp', id: 'h1', by: -3 }, DM);
+  for (let n = 0; n < 3; n++) quest.apply({ type: 'round', by: 1 }, DM);
+  assert.match(String(quest.apply({ type: 'script', id: 1 }, DM)), /keine/);
+  quest.apply({ type: 'mapadd', map: SCRIPT }, DM);
+  const { figs } = quest.state;
+  assert.equal(quest.apply({ type: 'script', id: 2 }, DM), true);
+  assert.deepEqual([quest.state.figs, dueNow(quest.state).length], [figs, 0]);
+  quest.apply({ type: 'round', by: 1 }, DM);
+  assert.deepEqual(
+    dueNow(quest.state).map((e) => e.id),
+    ['welle'],
+  );
+});
+
+test('chests open, traps go off, chains fall: everybody sees it, displays count along, and one step back undoes it', (t) => {
+  const { quest } = table(t);
+  const map = {
+    name: 'Probe',
+    anzeigen: [{ id: 'ketten', name: 'Ketten', von: 2, alle: true }],
+    dinge: [
+      { art: 'truhe', feld: 'B2' },
+      { art: 'falle', feld: 'D3', name: 'Fallgrube' },
+      { art: 'moebel', feld: 'B4', name: 'Alte Glocke' },
+      { art: 'ding', feld: 'B4', name: 'Kette', anzeige: 'ketten' },
+      { art: 'ding', feld: 'B4', name: 'Kette links', anzeige: 'ketten' },
+    ],
+    ereignisse: [{ id: 'auf', name: 'Auf', wann: { benutzt: 'B2' }, text: 'Leer.' }],
+  };
+  assert.match(String(readMap({ ...map, anzeigen: [] })), /Anzeige „ketten“/);
+  quest.apply({ type: 'mapadd', map }, DM);
+  quest.apply({ type: 'map', id: 1 }, DM);
+  quest.apply({ type: 'reveal', at: [1, 1], on: true }, DM);
+  const id = (name: string) => quest.state.items.find((i) => i.kind === name || i.name === name)!.id;
+  const ketten = () => pub(quest.state).gauges[0]!.base;
+  const undo = () => quest.apply({ type: 'undo', id: (quest as any).page(DM).undo.id }, DM);
+  assert.ok(!pub(quest.state).items.some((i) => i.kind === 'falle'));
+  assert.notEqual(quest.apply({ type: 'use', id: id('truhe'), on: true }, ANNA), true);
+  quest.apply({ type: 'use', id: id('truhe'), on: true }, DM);
+  assert.equal(pub(quest.state).items.find((i) => i.kind === 'truhe')!.used, true);
+  assert.deepEqual(
+    dueNow(quest.state).map((e) => e.id),
+    ['auf'],
+  );
+  quest.apply({ type: 'use', id: id('falle'), on: true }, DM);
+  assert.equal(pub(quest.state).items.find((i) => i.kind === 'falle')!.used, true);
+  // covered and uncovered again it is still there, unlike one that nobody found
+  for (const on of [false, true]) quest.apply({ type: 'reveal', at: [1, 1], on }, DM);
+  assert.ok(pub(quest.state).items.some((i) => i.kind === 'falle'));
+  quest.apply({ type: 'use', id: id('Kette'), on: true }, DM);
+  assert.equal(ketten(), 1);
+  quest.apply({ type: 'itemdrop', id: id('Kette') }, DM);
+  assert.equal(ketten(), 1);
+  quest.apply({ type: 'itemdrop', id: id('Kette links') }, DM);
+  assert.equal(ketten(), 2);
+  undo();
+  assert.deepEqual([ketten(), !!id('Kette links')], [1, true]);
+  assert.ok(!JSON.stringify(pub(quest.state)).includes('"counts"'));
+});
+
+test('the DM hands out what an adventure brought, heroes pass it on, put it down and use it up', (t) => {
+  const { quest } = table(t);
+  const map = {
+    name: 'Probe',
+    anzeigen: [{ id: 'tor', name: 'Torschlüssel', von: 1 }],
+    gegenstaende: [
+      { name: 'Torschlüssel', notiz: 'GEHEIM', feld: 'B2', anzeige: 'tor', nur_hier: true },
+      { name: 'Heiltrank', text: 'Heilt.', anzahl: 2, heilt: 4 },
+    ],
+    ereignisse: [{ id: 'x', name: 'GEHEIM', zeigen: { titel: 'Ein Beben', bild: 'Säule', wirkung: 'beben' } }],
+  };
+  quest.apply({ type: 'mapadd', map }, DM);
+  quest.apply({ type: 'map', id: 1 }, DM);
+  const undo = () => quest.apply({ type: 'undo', id: (quest as any).page(DM).undo.id }, DM);
+  const [key, potion] = quest.state.loot.map((g) => g.id) as [string, string];
+  const hero = (id: string) => quest.state.figs.find((f) => f.id === id)!;
+  assert.deepEqual(pub(quest.state).loot, []);
+  assert.notEqual(quest.apply({ type: 'give', id: key, to: 'h1' }, ANNA), true);
+  quest.apply({ type: 'give', id: key, to: 'h1' }, DM);
+  assert.deepEqual([quest.state.scene!.title, quest.state.scene!.hero, quest.state.gauges[0]!.base], ['Torschlüssel', 'h1', 1]);
+  assert.equal(pub(quest.state).figs[0]!.bag![0]!.name, 'Torschlüssel');
+  assert.ok(!JSON.stringify(pub(quest.state)).includes('GEHEIM'));
+  undo();
+  assert.deepEqual([quest.state.scene, quest.state.loot.length, quest.state.gauges[0]!.base, hero('h1').bag ?? []], [null, 2, 0, []]);
+  quest.apply({ type: 'give', id: key, to: 'h1' }, DM);
+  // everybody at the table passes on; a display counts only the first time
+  assert.equal(quest.apply({ type: 'give', id: key, to: 'h2' }, ANNA), true);
+  assert.deepEqual([hero('h1').bag, hero('h2').bag!.length, quest.state.gauges[0]!.base], [[], 1, 1]);
+  assert.match(String(quest.apply({ type: 'give', id: key, to: 'feld' }, ANNA)), /Feld/);
+  quest.apply({ type: 'set', id: 'h2', to: { at: [2, 2] } }, DM);
+  quest.apply({ type: 'give', id: key, to: 'feld' }, ANNA);
+  assert.deepEqual([hero('h2').bag, quest.state.items.at(-1)!.at], [[], [2, 2]]);
+  quest.apply({ type: 'give', id: key, to: 'h3' }, DM);
+  assert.deepEqual([hero('h3').bag!.length, quest.state.items.length], [1, 0]);
+
+  quest.apply({ type: 'give', id: potion, to: 'h3' }, DM);
+  quest.apply({ type: 'hp', id: 'h3', by: -5 }, DM);
+  quest.apply({ type: 'spend', id: potion }, ANNA);
+  assert.deepEqual([hero('h3').hp, hero('h3').bag![1]!.n], [5, 1]);
+  quest.apply({ type: 'good', to: 'h3', name: 'Heiltrank', text: 'Heilt.', heal: 4 }, ANNA);
+  assert.equal(hero('h3').bag![1]!.n, 2);
+  // handing over takes one of several
+  quest.apply({ type: 'give', id: potion, to: 'h4' }, ANNA);
+  assert.deepEqual([hero('h3').bag![1]!.n, hero('h4').bag![0]!.n], [1, 1]);
+  assert.notEqual(quest.apply({ type: 'good', to: '', name: 'Seil' }, ANNA), true);
+  quest.apply({ type: 'set', id: 'h3', to: { gear: 'Seil' } }, ANNA);
+
+  quest.apply({ type: 'event', id: 'x' }, DM);
+  assert.deepEqual([pub(quest.state).scene!.title, pub(quest.state).scene!.look], ['Ein Beben', 'beben']);
+  // the next quest: a potion stays, the key of this one goes
+  quest.apply({ type: 'map', id: 1 }, DM);
+  assert.deepEqual([hero('h3').bag!.map((g) => g.name), hero('h3').gear, quest.state.scene], [['Heiltrank'], 'Seil', null]);
 });

@@ -1,0 +1,229 @@
+/* Displays of a scenario, and its texts and events on the page of the DM. */
+.hq :is(.anzeige, .takt) svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: var(--gold);
+}
+.hq :is(.anzeige, .takt) svg.leer {
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 1.6;
+  opacity: 0.45;
+}
+.hq .anzeigen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  width: 100%;
+}
+.hq .anzeige {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 9px;
+  font-size: 17px;
+}
+.hq .anzeige b {
+  font-size: 21px;
+  font-variant-numeric: tabular-nums;
+}
+.hq .anzeige b.satz {
+  font-size: 1em;
+}
+.hq .anzeige b small {
+  font-size: 0.7em;
+}
+.hq .anzeige i {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.sp > header .anzeigen {
+  padding-top: 6px;
+  color: #fff0d2;
+}
+.sp > header .anzeige svg {
+  fill: #ffcf7a;
+}
+.sp > header .anzeige svg.leer {
+  fill: none;
+  stroke: #ffcf7a;
+}
+.sp.light > header .anzeigen {
+  color: #4a1d06;
+}
+.sp.light > header .anzeige svg:not(.leer) {
+  fill: #7a2a0c;
+}
+.sp.light > header .anzeige svg.leer {
+  stroke: #7a2a0c;
+}
+.hq.tv .anzeigen {
+  gap: 1.4vh 1.4vw;
+  margin: 0 0 2vh;
+}
+.hq.tv .anzeige {
+  width: 100%;
+  font-size: 1.1em;
+}
+.hq.tv .anzeige b {
+  font-size: 1.7em;
+}
+.hq.tv .anzeige b.satz {
+  font-size: 1em;
+}
+.hq.tv .anzeige svg {
+  width: 1.25em;
+  height: 1.25em;
+}
+.hq.tv .anzeige i {
+  width: 100%;
+}
+
+.dm .ablauf {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px 14px;
+  padding: 2px 4px 8px;
+}
+.dm .ablauf > :not(:has(.haken)) {
+  grid-column: 1 / -1;
+}
+.dm .takt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+.dm .takt > svg {
+  width: 24px;
+  height: 24px;
+}
+.dm .takt > span {
+  flex: 1;
+  min-width: 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+.dm .takt small {
+  color: var(--mut);
+  font-size: 15px;
+  font-weight: 500;
+}
+.dm .takt > b {
+  min-width: 56px;
+  font-size: 23px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.dm .takt > b.satz {
+  max-width: 60%;
+  font-size: 17px;
+  text-align: right;
+}
+.dm .takt > button,
+.dm .kommt > button {
+  min-width: 46px;
+  min-height: 44px;
+  color: var(--gold);
+  font-size: 27px;
+}
+.dm .takt > .haken {
+  min-width: 32px;
+  width: 32px;
+  min-height: 32px;
+  height: 32px;
+  margin: 6px;
+  border: 2px solid var(--gold);
+  border-radius: 6px;
+  font-size: 20px;
+  line-height: 1;
+}
+.dm .naechstes {
+  display: grid;
+  justify-items: start;
+}
+.dm .naechstes button {
+  min-height: 44px;
+  text-align: left;
+}
+.dm .naechstes button:not(.link) {
+  display: grid;
+  gap: 1px;
+  width: 100%;
+  font-size: 17px;
+  line-height: 1.25;
+}
+.dm .naechstes small {
+  color: var(--mut);
+  font-size: 15px;
+}
+.dm .ereignis {
+  gap: 8px;
+}
+.dm .ereignis .tell {
+  margin: 0;
+  white-space: pre-line;
+  font-size: 23px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.dm .ereignis .hinw {
+  margin: 0;
+  white-space: pre-line;
+  color: var(--mut);
+  font-size: 17px;
+  line-height: 1.35;
+}
+.dm .ereignis .folge {
+  margin: 0;
+  font-size: 17px;
+}
+.dm .kommt {
+  display: flex;
+  align-items: center;
+  border-top: 1px solid var(--line);
+}
+.dm .kommt > span {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  font-size: 18px;
+}
+.dm .kommt small {
+  color: var(--mut);
+  font-size: 15px;
+}
+.dm .kommt > b {
+  min-width: 34px;
+  font-size: 23px;
+  text-align: center;
+}
+.dm .sicht {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+  font-size: 17px;
+  font-weight: 700;
+}
+.dm .sicht .was {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  align-content: center;
+  text-align: left;
+}
+.dm .sicht .was small {
+  color: var(--mut);
+  font-size: 15px;
+  font-weight: 500;
+}
+.hq .brett .tuer.eisen rect {
+  fill: #7f8791;
+}
+.hq .brett .tuer.eisen path {
+  stroke: #2b2f36;
+}

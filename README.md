@@ -161,6 +161,34 @@ through the turn of the monsters with one button. Undo replaces questions. What 
 around it come from `scripts/trim.py`. The server sends covered things to nobody else: not to players, not to a helper, not over MCP. An adventure
 comes in as JSON on the page of the DM or with `heroquest_abenteuer` over MCP. No quest is part of this repository.
 
+An adventure can bring texts to read aloud, events and displays of its own. A display (`anzeigen`) counts something, with every round
+or by hand, such as strokes of a bell; the DM decides who sees it. An event (`ereignisse`) comes at a round, at a value of a display,
+when a room is uncovered, a door opens, a hero stands on a square, a monster falls, or only when the DM wants it. The page says when
+one is due and what comes next. Nothing happens by itself: the DM reads the text, changes how many monsters come, lets it happen or
+passes it over, and one step back undoes all of it. An event can repeat, bring more monsters every time up to a limit, change values,
+doors and squares, and move a display. A thing on the board can belong to a display (`anzeige`): taking it away, opening the chest or
+setting off the trap counts there. Open chests and traps that went off look like it for everybody. `gegenstaende` are things to hand
+out: the DM taps one and then the hero who gets it, and everybody sees it for a moment on phone and television. An event can show such
+a moment as well (`zeigen`). Heroes can carry and use things in every game, with or without an adventure. Texts and events can be
+fetched into a game that is under way. The fields are described at `heroquest_abenteuer` in `src/server/mcp.ts`. A small example:
+
+```json
+{
+  "name": "Probe",
+  "anzeigen": [{ "id": "flut", "name": "Wasserstand", "zeichen": "uhr", "von": 8, "je_runde": 1, "alle": true }],
+  "ereignisse": [
+    { "id": "auftrag", "name": "Auftrag", "wann": { "start": true }, "text": "Das Wasser steigt." },
+    {
+      "id": "welle",
+      "name": "Die Welle",
+      "wann": { "anzeige": "flut", "ab": 4 },
+      "jede": 2,
+      "monster": [{ "art": "Zombie", "felder": ["A5", "A9"], "anzahl": 1, "mehr": 1, "hoechstens": 4 }]
+    }
+  ]
+}
+```
+
 A camera above the board can send its pictures itself: create a key under "Mehr" and send the JPEG as the body of
 `POST /api/heroquest/cam` with `Authorization: Bearer <key>`. With `?wann=zwischendurch`, `vorher`, `nachher` (ends the round) or `zug` it is used at once,
 otherwise it waits for the button on the phone.

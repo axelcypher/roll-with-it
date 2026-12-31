@@ -2,6 +2,8 @@
 import { type BoardName, boardOf } from './quest-boards.ts';
 import type { Roll } from './quest-dice.ts';
 import { HIRED, MORE, type Printed, SKILLS } from './quest-monsters.ts';
+import type { Fired, Gauge, QuestEvent } from './quest-script.ts';
+import { type State, thingOf } from './quest-objects.ts';
 import { ORIGINAL, type Rules, STATS, type Stat } from './quest-rules.ts';
 
 export const W = 26;
@@ -21,11 +23,36 @@ export interface Fig {
   kind?: string; // of a monster, as in MONSTERS; of somebody hired, as in HIRED
   hid?: boolean; // only the DM knows it
   note?: string; // of the DM, for the DM
+  from?: string; // id of the event that brought it
   states?: string[];
   gold?: number;
   gear?: string;
+  bag?: Good[]; // what can be used up, handed over or put down
   spells?: { name: string; used: boolean }[];
 }
+/** Something a hero carries, or can still find. */
+export interface Good {
+  id: string;
+  name: string;
+  text?: string; // everybody may read it
+  note?: string; // for the DM only
+  n: number;
+  use?: boolean; // one goes at every use
+  heal?: number; // body points a use gives back
+  at?: [number, number]; // where it is found, for the DM only
+  counts?: string; // id of a display that goes on when somebody gets it for the first time
+  only?: boolean; // goes with the quest
+}
+/** What everybody at the table and on the big screen sees for a moment. */
+export interface Scene {
+  id: number;
+  title: string;
+  text?: string;
+  sign?: string; // name of a thing or kind of a monster, for the picture
+  look: string; // as in LOOKS
+  hero?: string; // id of whoever got or used something
+}
+export const LOOKS = ['gegenstand', 'glocke', 'beben', 'feuer', 'dunkel', 'licht', 'sieg'];
 /** Something the DM put on the board. `name` is what everybody may read once it is shown, `note` stays with the DM. */
 export interface Item {
   id: string;
@@ -38,6 +65,9 @@ export interface Item {
   note?: string;
   hid?: boolean;
   foto?: boolean; // a photo showed it, so everybody at the table may put it right
+  used?: boolean; // an open chest, a trap that went off
+  counts?: string; // id of a display that goes on when this is taken away or used
+  good?: Good; // somebody can pick it up
 }
 export type Level = 'gnädig' | 'normal' | 'gemein';
 export interface Move {
@@ -114,6 +144,11 @@ export interface Quest {
   level: Level;
   rules: Rules; // for new monsters; those on the board stay as they are
   rolls: Roll[]; // the last ones, the newest at the end
+  script: QuestEvent[]; // for the DM only
+  gauges: Gauge[];
+  fired: Fired; // for the DM only
+  loot: Good[]; // still to be found, for the DM only
+  scene: Scene | null;
   aim: string; // what the monsters are up to; for the next answer only, the page never gets it
 }
 
@@ -143,6 +178,7 @@ export const ITEMS: Record<string, [mark: string, label: string, solid: boolean,
   truhe: ['▣', 'Truhe', true, true],
   moebel: ['', 'Möbel', true, true],
   treppe: ['≡', 'Treppe', false, true],
+  ding: ['●', 'Gegenstand', false, true],
   tuer: ['', 'Geschlossene Tür', false, true],
   geheimtuer: ['', 'Geheimtür', false, false],
   notiz: ['i', 'Notiz', false, false],
@@ -152,6 +188,16 @@ export const FURNITURE = [
   ...['Tisch', 'Schrank', 'Bücherregal', 'Kamin', 'Thron', 'Grab', 'Waffenregal', 'Folterbank', 'Alchemistentisch', 'Zaubertisch'],
   ...['Fallgrube', 'Speerfalle', 'Steinschlag'],
 ];
+/** What can be used up: an open chest, a trap that went off. */
+export const USES: Record<string, [name: string, done: string, act: string, back: string]> = {
+  truhe: ['Truhen', 'offen', 'Öffnen', 'Doch zu'],
+  falle: ['Fallen', 'ausgelöst', 'Auslösen', 'Doch nicht'],
+};
+/** The second state of a thing on the board, if it has one. */
+export const usesOf = (i: Pick<Item, 'kind' | 'name'>): State | undefined =>
+  USES[i.kind] ? (USES[i.kind]!.slice(1) as State) : ['moebel', 'ding'].includes(i.kind) ? thingOf(i.name)?.state : undefined;
+/** What lies on the floor or on furniture comes last, so that it is drawn on top. */
+export const stacked = (items: Item[]) => [...items.filter((i) => i.kind !== 'ding'), ...items.filter((i) => i.kind === 'ding')];
 export const STATES = ['schläft', 'setzt aus', 'gestärkt', 'geschützt', 'geschwächt'];
 const idle = (f: Fig) => !!f.states?.some((s) => s === 'schläft' || s === 'setzt aus');
 const hero = (id: string, name: string, hp: number, mind: number, attack: number): Fig => ({
@@ -187,6 +233,11 @@ export const freshQuest = (): Quest => ({
   rules: ORIGINAL,
   rolls: [],
   aim: '',
+  script: [],
+  gauges: [],
+  fired: {},
+  loot: [],
+  scene: null,
   // named here, so that nothing of the game before stays
   gone: [],
   flip: undefined,
@@ -217,6 +268,10 @@ export type QuestOp =
   | { type: 'board'; to: BoardName }
   | { type: 'rules'; to: string } // name of a set
   | { type: 'rulesave'; rules: Rules }
+  | { type: 'good'; to: string; name: string; text?: string; use?: boolean; heal?: number } // something new for a hero; without one (DM) it is still to be found
+  | { type: 'give'; id: string; to: string } // id of a hero, `feld` = put down, `weg` = gone
+  | { type: 'spend'; id: string }
+  | { type: 'goodset'; id: string; use: boolean }
   // only the DM
   | { type: 'fog'; on: boolean }
   | { type: 'reveal'; at: [number, number]; on: boolean; one?: boolean }
@@ -224,7 +279,11 @@ export type QuestOp =
   | { type: 'item'; kind: string; at?: [number, number]; edge?: string; name?: string; w?: number; h?: number }
   | { type: 'itemset'; id: string; to: Partial<Pick<Item, 'kind' | 'name' | 'note' | 'w' | 'h' | 'at'>> }
   | { type: 'itemdrop'; id: string }
+  | { type: 'use'; id: string; on: boolean } // a chest is open, a trap went off
   | { type: 'map'; id: number }
+  | { type: 'script'; id: number } // only the texts and events of an adventure, for a game that is under way
+  | { type: 'event'; id: string; skip?: boolean; counts?: number[] } // counts: how many of each group come instead
+  | { type: 'gauge'; id: string; by?: number; all?: boolean }
   | { type: 'mapadd'; map: unknown };
 
 export const nameOf = ([x, y]: [number, number]) => String.fromCharCode(65 + x) + (y + 1);
@@ -363,21 +422,23 @@ export function uncover(q: Quest, which: [number, number][], on: boolean): Quest
   const items = q.items.map((i) => {
     const [, , , shows] = ITEMS[i.kind]!;
     if (!squares(i).some((s) => keys.has(s.join()))) return i;
-    if (on) return shows ? { ...i, hid: undefined } : i;
+    if (on) return shows || i.used ? { ...i, hid: undefined } : i;
     return squares(i).some((s) => isOpen(next, s)) ? i : { ...i, hid: true };
   });
   return { ...next, figs, items };
 }
+const plain = ({ note: _, counts: __, at: ___, ...g }: Good): Good => g;
 /** The game as everybody may see it. Whatever leaves the server for somebody else than the DM goes through here. */
 export function pub(q: Quest): Quest {
-  const figs = q.figs.filter((f) => !f.hid).map(({ hid: _, note: __, ...f }) => f);
+  const figs = q.figs.filter((f) => !f.hid).map(({ hid: _, note: __, from: ___, bag, ...f }) => (bag ? { ...f, bag: bag.map(plain) } : f));
   const seen = (id: string | null) => figs.some((f) => f.id === id);
-  const items = q.items.filter((i) => !i.hid && i.kind !== 'notiz').map(({ hid: _, note: __, ...i }) => i);
+  const items = q.items.filter((i) => !i.hid && i.kind !== 'notiz').map(({ hid: _, note: __, counts: ___, good: ____, ...i }) => i);
   const doors = q.doors.filter((k) => sides(k).some((s) => isOpen(q, s)));
   const blocks = q.blocks.filter((k) => isOpen(q, square(k)));
   return {
     ...q,
     ...{ figs, items, doors, blocks, gone: undefined },
+    ...{ script: [], fired: {}, loot: [], gauges: q.gauges.filter((g) => g.all) },
     unsure: q.unsure.filter((id) => seen(id) || items.some((i) => i.id === id) || doors.includes(id) || blocks.includes(id)),
     maybe: Object.fromEntries(Object.entries(q.maybe ?? {}).filter(([id]) => q.unsure.includes(id) && seen(id))),
     plan: q.plan && { ...q.plan, moves: q.plan.moves.filter((m) => seen(m.id)) },

@@ -1,12 +1,14 @@
 /** HeroQuest beside the real board: body points, photos of every round, and the moves of the monsters. */
 import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { thingOf } from '../shared/quest-objects.ts';
 import { HIRED, MORE, skillsOf } from '../shared/quest-monsters.ts';
 import {
   FIRST_BOX,
   type Fig,
   H,
   ITEMS,
+  stacked,
   type QuestOp,
   type QuestView,
   RANGER,
@@ -23,6 +25,8 @@ import { Dicer, type Duel, Result, useFresh } from './quest-dice.tsx';
 import { RuleSets } from './quest-rules.tsx';
 import { outcome, title } from '../shared/quest-dice.ts';
 import { Desk } from './quest-dm.tsx';
+import { Bag, SceneShow, useNew } from './quest-goods.tsx';
+import { Gauges } from './quest-script.tsx';
 import {
   Access,
   type Act,
@@ -42,6 +46,7 @@ import {
   Shots,
   Sides,
   THINGS,
+  drawing,
   Wants,
   called,
   dark,
@@ -66,7 +71,7 @@ import './quest-play.css';
 type Tool = 'wahl' | 'figur' | 'door' | 'block' | 'monster';
 type Tab = 'wurf' | 'held' | 'monster' | 'zug' | 'mehr';
 /** What lies in front of a player at the table: states, and for heroes gold, gear and spells. */
-function Sheet({ f, act }: { f: Fig; act: Act }) {
+function Sheet({ q, f, act }: { q: QuestView; f: Fig; act: Act }) {
   const [adding, setAdding] = useState(false);
   const set = (to: Partial<Fig>) => act({ type: 'set', id: f.id, to });
   const states = f.states ?? [];
@@ -112,8 +117,9 @@ function Sheet({ f, act }: { f: Fig; act: Act }) {
               +
             </button>
           </div>
+          <Bag q={q} f={f} act={act} />
           <label>
-            Ausrüstung
+            Ausrüstung, frei geschrieben
             <Field long maxLength={600} placeholder="Was dabei ist" value={f.gear ?? ''} send={(gear) => set({ gear })} />
           </label>
           {spells.map((s, i) => (
@@ -150,6 +156,7 @@ function Sheet({ f, act }: { f: Fig; act: Act }) {
 }
 
 function Row({
+  q,
   f,
   on,
   open,
@@ -161,6 +168,7 @@ function Row({
   mark,
   act,
 }: {
+  q: QuestView;
   f: Fig;
   on: boolean;
   open: boolean;
@@ -237,7 +245,7 @@ function Row({
           +
         </button>
       </div>
-      {(open || mine) && <Sheet f={f} act={act} />}
+      {(open || mine) && <Sheet q={q} f={f} act={act} />}
       {open && (
         <div class="edit">
           <label>
@@ -394,6 +402,7 @@ function Board({
     else act({ type: 'set', id: picked, to: { at: [x, y] } });
     placed();
   };
+  const fresh = useNew([...q.items.map((i) => i.id + !!i.used), ...q.figs.filter((f) => f.at).map((f) => f.id)]);
   const moves = q.plan?.moves.filter((m) => !m.done) ?? [];
   // on a phone the whole board leaves a square 15 pixels, so the marks grow
   const grown = !near && !matchMedia('(min-width: 900px)').matches ? 'scale(1.45)' : '';
@@ -413,14 +422,20 @@ function Board({
           const [x, y] = k.split(',').map(Number) as [number, number];
           return <path key={k} class="schutt" transform={`translate(${x} ${y})`} d={RUBBLE} />;
         })}
-        {q.items.map((i) => {
+        {stacked(q.items).map((i) => {
           const label = ITEMS[i.kind]![1];
           const look = { opacity: i.hid ? 0.55 : 1 };
+          const own = i.used || i.kind === 'ding' || (i.kind === 'moebel' && !!thingOf(i.name));
           if (i.edge) {
             if (q.doors.includes(i.edge)) return null;
             const [x, y] = mid(i.edge);
             return (
-              <g key={i.id} class={i.kind} transform={`translate(${x} ${y})${i.edge[0] === 'v' ? ' rotate(90)' : ''}`} {...look}>
+              <g
+                key={i.id}
+                class={i.kind + (/eisen/i.test(i.name) ? ' eisen' : '')}
+                transform={`translate(${x} ${y})${i.edge[0] === 'v' ? ' rotate(90)' : ''}`}
+                {...look}
+              >
                 <rect x="-0.5" y="-0.2" width="1" height="0.4" rx="0.05" />
                 <path d="M-0.25 -0.2V0.2M0 -0.2V0.2M0.25 -0.2V0.2" />
               </g>
@@ -428,8 +443,10 @@ function Board({
           }
           return (
             <g key={i.id} {...look}>
-              <g class={'ding ' + i.kind} transform={`translate(${i.at[0]} ${i.at[1]})`}>
-                {i.kind === 'moebel' && i.name === 'Kamin' ? (
+              <g class={'ding' + (own ? '' : ' ' + i.kind)} transform={`translate(${i.at[0]} ${i.at[1]})`}>
+                {own ? (
+                  <g key={String(!!i.used)} class={fresh(i.id + !!i.used).trim()} dangerouslySetInnerHTML={{ __html: drawing(i) }} />
+                ) : i.kind === 'moebel' && i.name === 'Kamin' ? (
                   <g transform={`scale(${i.w} ${i.h})`} dangerouslySetInnerHTML={{ __html: THINGS.kamin! }} />
                 ) : i.kind === 'moebel' ? (
                   <>
@@ -440,7 +457,7 @@ function Board({
                   <g transform={`scale(${i.w} ${i.h})`} dangerouslySetInnerHTML={{ __html: THINGS[i.kind] ?? '' }} />
                 )}
               </g>
-              {i.kind === 'moebel' && i.w * i.h > 1 && i.name && i.name !== 'Kamin' && (
+              {i.kind === 'moebel' && i.w * i.h > 1 && i.name && i.name !== 'Kamin' && !own && (
                 <text
                   class="schild"
                   text-anchor="middle"
@@ -507,7 +524,7 @@ function Board({
         {standing.map((f) => (
           <g key={f.id} opacity={f.hid ? 0.75 : 1}>
             <ellipse cx={f.at[0] + 0.64} cy={f.at[1] + 0.78} rx="0.58" ry="0.5" fill="#000" opacity="0.55" />
-            <use href={kopf(faceOf(f))} x={f.at[0] - 0.09} y={f.at[1] - 0.09} width="1.18" height="1.18" />
+            <use class={fresh(f.id).trim()} href={kopf(faceOf(f))} x={f.at[0] - 0.09} y={f.at[1] - 0.09} width="1.18" height="1.18" />
             {f.kind && !FACES[f.kind] && (
               <g class="kuerzel">
                 <circle cx={f.at[0] + 0.12} cy={f.at[1] + 0.86} r="0.27" />
@@ -599,8 +616,10 @@ function Screen({ q, up }: { q: QuestView; up: boolean }) {
         pick={() => {}}
         placed={() => {}}
       />
+      <SceneShow q={q} ms={7000} />
       <aside>
         <h1>Runde {q.round}</h1>
+        <Gauges q={q} />
         {fresh && <Result r={fresh} key={fresh.id} />}
         {q.turn && <p class="dran">Am Zug: {turnOf(q)}</p>}
         {!up && <p class="warn">Keine Verbindung. Ich versuche es weiter.</p>}
@@ -738,6 +757,7 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
       .map((f) => (
         <Row
           key={f.id}
+          q={q}
           f={f}
           on={picked === f.id}
           open={values === f.id}
@@ -807,7 +827,15 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
   const doubt =
     tool === 'wahl' && (picked ? q.unsure.includes(picked) : asking) ? q.figs.find((f) => f.id === (picked || q.unsure[0])) : undefined;
   const other = doubt && q.maybe?.[doubt.id];
-  const open = doubt ? '' : tool === 'wahl' ? (picked && q.unsure.includes(picked) ? picked : picked || !asking ? '' : (q.unsure[0] ?? '')) : '';
+  const open = doubt
+    ? ''
+    : tool === 'wahl'
+      ? picked && q.unsure.includes(picked)
+        ? picked
+        : picked || !asking
+          ? ''
+          : (q.unsure[0] ?? '')
+      : '';
   const found = open ? spotOf(q, open) : null;
   const check = (ok: boolean, shut = false) => {
     act({ type: 'check', id: open, ok, shut });
@@ -827,6 +855,7 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
   return (
     <div class={'hq sp' + (light ? ' light' : '')}>
       <TrimDefs />
+      <SceneShow q={q} />
       <header>
         <a class="zurueck" href="/?spiel" aria-label="Zur Auswahl der Spiele">
           ‹
@@ -854,6 +883,7 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
             </button>
           </div>
         )}
+        <Gauges q={q} />
       </header>
 
       <div class={'oben' + (values ? ' werte' : '')}>

@@ -1,10 +1,9 @@
 /** The board under a finger: tap, drag figures and things with a lens above them, push and zoom it. What a gesture means is up to whoever uses it. */
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { type Box, stretch } from '../shared/quest-lay.ts';
-import { type Fig, H, type Item, type Move, type QuestView, W, nameOf } from '../shared/quest.ts';
+import { type Fig, H, type Item, type Move, type QuestView, W, nameOf, stacked } from '../shared/quest.ts';
 import { paintBoard } from './paint/board.js';
-import { TRAPS, furniture } from './paint/furniture.ts';
-import { RUBBLE, THINGS, dark, faceOf, hurt, kopf, mid, ownFace, spotOf } from './quest-parts.tsx';
+import { RUBBLE, dark, drawing, faceOf, hurt, kopf, mid, ownFace, spotOf } from './quest-parts.tsx';
 import { MapIcon } from './quest-trim.tsx';
 
 export type Sq = [number, number];
@@ -219,7 +218,9 @@ export function QuestMap({
     const item =
       fig || aim
         ? undefined
-        : [...q.items].reverse().find((i) => !i.edge && sx >= i.at[0] && sx < i.at[0] + i.w && sy >= i.at[1] && sy < i.at[1] + i.h);
+        : stacked(q.items)
+            .reverse()
+            .find((i) => !i.edge && sx >= i.at[0] && sx < i.at[0] + i.w && sy >= i.at[1] && sy < i.at[1] + i.h);
     start.current = { x, y, fig, item, off: item ? [sx - item.at[0], sy - item.at[1]] : [0, 0], view, gap: 0, what: '', timer };
   };
   const move = (e: PointerEvent) => {
@@ -333,7 +334,7 @@ export function QuestMap({
             {q.blocks.map((k) => (
               <path key={k} class="schutt" transform={`translate(${k.replace(',', ' ')})`} d={RUBBLE} />
             ))}
-            {q.items.map((o) => {
+            {stacked(q.items).map((o) => {
               const i = grow && o.id === sized?.id ? { ...o, ...grow } : o;
               if (i.edge && q.doors.includes(i.edge)) return null;
               if (i.edge) {
@@ -341,7 +342,7 @@ export function QuestMap({
                 return (
                   <g
                     key={i.id}
-                    class={i.kind}
+                    class={i.kind + (/eisen/i.test(i.name) ? ' eisen' : '')}
                     opacity={i.hid ? 0.55 : 1}
                     transform={`translate(${x} ${y})${i.edge[0] === 'v' ? ' rotate(90)' : ''}`}
                   >
@@ -352,11 +353,7 @@ export function QuestMap({
               }
               return (
                 <g key={i.id} class="ding" opacity={i.hid ? 0.55 : 1} transform={`translate(${i.at[0]} ${i.at[1]})`}>
-                  {i.kind === 'moebel' ? (
-                    <g dangerouslySetInnerHTML={{ __html: furniture(i.name, i.w, i.h) }} />
-                  ) : (
-                    <g transform={`scale(${i.w} ${i.h})`} dangerouslySetInnerHTML={{ __html: TRAPS[i.name] ?? THINGS[i.kind] ?? '' }} />
-                  )}
+                  <g dangerouslySetInnerHTML={{ __html: drawing(i) }} />
                 </g>
               );
             })}

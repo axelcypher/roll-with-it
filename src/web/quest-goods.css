@@ -1,0 +1,288 @@
+/* What heroes carry, and the moments everybody sees. */
+.hq .beutel {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+.hq .stueck {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  border-bottom: 1px solid var(--line, #0003);
+}
+.hq .stueck > div:first-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.hq .stueck > div:first-child > button:first-child {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 4px 0;
+  text-align: left;
+}
+.hq .stueck span {
+  display: grid;
+  min-width: 0;
+}
+.hq .stueck small {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.25;
+  opacity: 0.8;
+}
+.hq :is(.stueck, .beute) .dingbild {
+  flex: none;
+  width: 40px;
+  height: 40px;
+}
+.hq .stueck .benutzen {
+  flex: none;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1.5px solid currentColor;
+  border-radius: 8px;
+  font-weight: 700;
+}
+.hq .geben {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(76px, 1fr));
+  gap: 6px;
+  width: 100%;
+}
+.hq .geben button {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  min-height: 84px;
+  padding: 6px 2px;
+  font-size: 15px;
+  font-weight: 700;
+}
+.hq .geben svg {
+  width: 52px;
+  height: 52px;
+}
+.hq .geben span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hq .dazu {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+}
+.hq .dazu .wahl {
+  max-height: 200px;
+  overflow-y: auto;
+}
+.dm .beute {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.dm .beute button {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  width: 78px;
+  min-height: 66px;
+  padding: 4px 2px;
+  font-size: 13.5px;
+  line-height: 1.1;
+}
+.dm .beute span {
+  max-width: 100%;
+  overflow-wrap: break-word;
+  hyphens: auto;
+}
+
+.hq .szene {
+  --glanz: #ffcf7a;
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: radial-gradient(circle, #120b07d9 0 30%, #080504f2 100%);
+  color: #fff0d2;
+  text-align: center;
+}
+.hq .szene.beben,
+.hq .szene.dunkel {
+  --glanz: #b9b0ff;
+}
+.hq .szene.feuer {
+  --glanz: #ff8a3c;
+}
+.hq .szene > div {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  max-width: min(90vw, 1100px);
+  padding: 20px;
+}
+.hq .szene .szenebild svg {
+  width: min(44vmin, 420px);
+  height: min(44vmin, 420px);
+  filter: drop-shadow(0 0 26px var(--glanz));
+}
+.hq .szene .empfang {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: clamp(20px, 3.4vmin, 40px);
+  font-weight: 700;
+}
+.hq .szene .empfang svg {
+  width: clamp(48px, 9vmin, 100px);
+  height: clamp(48px, 9vmin, 100px);
+}
+.hq .szene strong {
+  color: var(--glanz);
+  font-size: clamp(32px, 7vmin, 84px);
+  line-height: 1.08;
+  text-wrap: balance;
+}
+.hq .szene p {
+  margin: 0;
+  font-size: clamp(19px, 3.2vmin, 38px);
+  line-height: 1.3;
+  text-wrap: balance;
+}
+.hq .szene > i {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  pointer-events: none;
+}
+.hq .szene .strahlen {
+  width: 160vmax;
+  height: 160vmax;
+  margin: -80vmax;
+  background: repeating-conic-gradient(color-mix(in srgb, var(--glanz) 26%, transparent) 0 6deg, transparent 6deg 18deg);
+  mask: radial-gradient(circle, #000 0 8%, transparent 46%);
+}
+.hq .szene .funken {
+  display: none;
+}
+.hq .szene.glocke .strahlen {
+  background: repeating-radial-gradient(circle, transparent 0 5vmax, color-mix(in srgb, var(--glanz) 40%, transparent) 5.2vmax 5.8vmax);
+}
+.hq .szene:is(.beben, .dunkel) .strahlen {
+  background: radial-gradient(circle, color-mix(in srgb, var(--glanz) 45%, transparent), transparent 40%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hq .szene {
+    animation: szene-auf 0.35s ease-out;
+  }
+  .hq .szene .szenebild {
+    animation: szene-ding 0.8s cubic-bezier(0.2, 1.5, 0.4, 1) both;
+  }
+  .hq .szene :is(.empfang, strong, p) {
+    animation: szene-text 0.5s 0.35s ease-out both;
+  }
+  .hq .szene .strahlen {
+    animation: szene-dreh 40s linear infinite;
+  }
+  .hq .szene:is(.gegenstand, .sieg, .licht, .feuer) .funken {
+    display: block;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    box-shadow:
+      -22vmin 6vmin var(--glanz),
+      -30vmin -8vmin 1px var(--glanz),
+      -12vmin 20vmin var(--glanz),
+      9vmin 24vmin 1px var(--glanz),
+      25vmin 9vmin var(--glanz),
+      33vmin -6vmin var(--glanz),
+      17vmin -16vmin 1px var(--glanz),
+      -16vmin -20vmin var(--glanz);
+    animation: szene-funken 2.4s ease-out infinite;
+  }
+  .hq .szene.glocke .strahlen {
+    animation: szene-welle 1.5s ease-out infinite;
+  }
+  .hq .szene.glocke .zeichen svg {
+    transform-origin: 50% 8%;
+    animation: szene-schwing 1.5s ease-in-out infinite;
+  }
+  .hq .szene.beben > div {
+    animation: szene-beben 0.12s linear 14 alternate;
+  }
+  .hq .brett .neu {
+    transform-box: fill-box;
+    transform-origin: 50% 60%;
+    animation: szene-ding 0.7s cubic-bezier(0.2, 1.5, 0.4, 1) both;
+  }
+  .hq :is(.anzeige, .takt) .schlag {
+    transform-origin: 50% 10%;
+    animation: szene-schwing 0.6s ease-in-out 3;
+  }
+}
+@keyframes szene-auf {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes szene-ding {
+  from {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+}
+@keyframes szene-text {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+}
+@keyframes szene-dreh {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@keyframes szene-funken {
+  from {
+    opacity: 1;
+    transform: scale(0.4);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.5) translateY(-4vmin);
+  }
+}
+@keyframes szene-welle {
+  from {
+    opacity: 1;
+    transform: scale(0.5);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.3);
+  }
+}
+@keyframes szene-schwing {
+  0%,
+  100% {
+    transform: rotate(-11deg);
+  }
+  50% {
+    transform: rotate(11deg);
+  }
+}
+@keyframes szene-beben {
+  from {
+    transform: translate(-7px, 4px);
+  }
+  to {
+    transform: translate(7px, -4px);
+  }
+}
