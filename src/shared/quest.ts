@@ -84,6 +84,7 @@ export interface Item {
   name: string;
   note?: string;
   hid?: boolean;
+  foto?: boolean; // a photo showed it, so everybody at the table may put it right
 }
 export type Level = 'gnädig' | 'normal' | 'gemein';
 export interface Move {
@@ -137,9 +138,10 @@ export interface Quest {
   blocks: string[]; // "x,y": rubble or furniture nobody walks over
   want: Mind;
   /** `only`: a photo is read, nobody waits for moves. */
-  ask: { id: string; at: number; photo: boolean; by: string; only?: boolean } | null;
+  ask: { id: string; at: number; photo: boolean; by: string; only?: boolean; things?: boolean } | null;
   seen: string; // what came out of the last photo
-  unsure: string[]; // ids of figures to look at again
+  unsure: string[]; // what to look at again: ids of figures and things, keys of doors and blocks
+  gone?: string[]; // things taken away by hand, so that the next photo does not bring them back; the page never gets it
   maybe?: Record<string, [number, number]>; // where else such a figure may stand
   plan: { id: string; by: string; moves: Move[]; note: string; tell: string } | null;
   trouble: string;
@@ -172,12 +174,18 @@ export const MONSTERS: Record<string, [short: string, hp: number, mind: number, 
 export const ITEMS: Record<string, [mark: string, label: string, solid: boolean, shows: boolean]> = {
   falle: ['!', 'Falle', false, false],
   schatz: ['◆', 'Schatz', false, false],
+  truhe: ['▣', 'Truhe', true, true],
   moebel: ['', 'Möbel', true, true],
   treppe: ['≡', 'Treppe', false, true],
   tuer: ['', 'Geschlossene Tür', false, true],
   geheimtuer: ['', 'Geheimtür', false, false],
   notiz: ['i', 'Notiz', false, false],
+  unbekannt: ['?', 'Unbekannt', false, true],
 };
+export const FURNITURE = [
+  ...['Tisch', 'Schrank', 'Bücherregal', 'Kamin', 'Thron', 'Grab', 'Waffenregal', 'Folterbank', 'Alchemistentisch', 'Zaubertisch'],
+  ...['Fallgrube', 'Speerfalle', 'Steinschlag'],
+];
 export const STATES = ['schläft', 'setzt aus', 'gestärkt', 'geschützt', 'geschwächt'];
 const idle = (f: Fig) => !!f.states?.some((s) => s === 'schläft' || s === 'setzt aus');
 const hero = (id: string, name: string, hp: number, mind: number, attack: number): Fig => ({
@@ -222,6 +230,7 @@ export type QuestOp =
   | { type: 'done'; id: string; plan: string }
   | { type: 'undo'; id: number }
   | { type: 'gold'; id: string; by: number }
+  | { type: 'check'; id: string; ok: boolean; shut?: boolean } // a thing from a photo: right, or not there; a door that is there, but shut
   | { type: 'turn'; to: string } // id of a hero, "monster", "next" or nothing
   | { type: 'level'; to: Level }
   // only the DM
@@ -229,7 +238,7 @@ export type QuestOp =
   | { type: 'reveal'; at: [number, number]; on: boolean; one?: boolean }
   | { type: 'show'; id: string; on: boolean }
   | { type: 'item'; kind: string; at?: [number, number]; edge?: string; name?: string }
-  | { type: 'itemset'; id: string; to: Partial<Pick<Item, 'name' | 'note' | 'w' | 'h' | 'at'>> }
+  | { type: 'itemset'; id: string; to: Partial<Pick<Item, 'kind' | 'name' | 'note' | 'w' | 'h' | 'at'>> }
   | { type: 'itemdrop'; id: string }
   | { type: 'map'; id: number }
   | { type: 'mapadd'; map: unknown };
@@ -269,6 +278,11 @@ export const isOpen = (q: Quest, [x, y]: [number, number]) => !q.fog || q.open[y
 export function sides(key: string): [[number, number], [number, number]] {
   const [x, y] = key.slice(2).split(',').map(Number) as [number, number];
   return [[x, y], key[0] === 'v' ? [x + 1, y] : [x, y + 1]];
+}
+/** Where a door stands. */
+export function middle(key: string): [number, number] {
+  const [x, y] = sides(key)[0];
+  return key[0] === 'v' ? [x + 1, y + 0.5] : [x + 0.5, y + 1];
 }
 export const squares = (i: Item): [number, number][] =>
   i.edge ? sides(i.edge) : Array.from({ length: i.w * i.h }, (_, n) => [i.at[0] + (n % i.w), i.at[1] + Math.floor(n / i.w)]);
@@ -333,13 +347,13 @@ export function uncover(q: Quest, which: [number, number][], on: boolean): Quest
 export function pub(q: Quest): Quest {
   const figs = q.figs.filter((f) => !f.hid).map(({ hid: _, note: __, ...f }) => f);
   const seen = (id: string | null) => figs.some((f) => f.id === id);
+  const items = q.items.filter((i) => !i.hid && i.kind !== 'notiz').map(({ hid: _, note: __, ...i }) => i);
+  const doors = q.doors.filter((k) => sides(k).some((s) => isOpen(q, s)));
+  const blocks = q.blocks.filter((k) => isOpen(q, square(k)));
   return {
     ...q,
-    figs,
-    items: q.items.filter((i) => !i.hid && i.kind !== 'notiz').map(({ hid: _, note: __, ...i }) => i),
-    doors: q.doors.filter((k) => sides(k).some((s) => isOpen(q, s))),
-    blocks: q.blocks.filter((k) => isOpen(q, square(k))),
-    unsure: q.unsure.filter(seen),
+    ...{ figs, items, doors, blocks, gone: undefined },
+    unsure: q.unsure.filter((id) => seen(id) || items.some((i) => i.id === id) || doors.includes(id) || blocks.includes(id)),
     maybe: Object.fromEntries(Object.entries(q.maybe ?? {}).filter(([id]) => q.unsure.includes(id) && seen(id))),
     plan: q.plan && { ...q.plan, moves: q.plan.moves.filter((m) => seen(m.id)) },
   };

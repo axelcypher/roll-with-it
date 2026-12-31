@@ -22,30 +22,30 @@ docker run -d --restart unless-stopped -p 8080:8080 -v roll-with-it:/data ghcr.i
 Open `/leitung`, enter the setup code from the log (`docker logs`) and choose your game master code. The same setup code resets it later. Players
 open `/`. Browsers allow the microphone only over https (or on localhost), so put a proxy with a certificate in front.
 
-| Variable               | Meaning                                                                                                                                                                          |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SETUP_CODE`           | at least 8 letters or digits, allows to set the game master code; without it one is generated once and written to the log until the game master code is set                      |
-| `API_KEY`              | key of the MCP endpoint `/mcp`, at least 20 characters; empty switches it off                                                                                                    |
-| `PUBLIC_URL`           | address for the QR code and the link to join                                                                                                                                     |
-| `TRUST_PROXY`          | `1` behind a reverse proxy, so that wrong codes are counted per visitor. The port must then be reachable through the proxy only                                                  |
-| `DATABASE_PATH`        | SQLite file, default `/data/table.db` in the image                                                                                                                               |
-| `SPEECH_MODEL_DIR`     | directory for the speech model (490 MB, fetched once); empty hides the microphone                                                                                                |
-| `SPEECH_THREADS`       | processor threads for the speech recognition, default 4                                                                                                                          |
-| `HEROQUEST_FIGURES`    | directory with photos of your figures for HeroQuest, names written below them; up to four JPEGs go to the AI with every photo of the board                                       |
-| `EVENT_HELPER_NAME`    | how the helper behind the MCP event is called at the table                                                                                                                       |
-| `PAID_ANTHROPIC_KEY`   | key of the Claude API, which can then be chosen as the last way out                                                                                                              |
-| `PAID_OPENAI_KEY`      | key of the OpenAI API, which can then be chosen as the last way out                                                                                                              |
-| `PAID_LIMIT`           | the most both may cost together per evening (noon to noon UTC) in dollars, default 5                                                                                             |
-| `PAID_MEMORY`          | `1`: a paid API also gets what happened before on this evening, which makes every question dearer                                                                                |
-| `PAID_ANTHROPIC_MODEL` | `claude-opus-5-6` (default) or `claude-sonnet-5-6`                                                                                                                               |
-| `PAID_OPENAI_MODEL`    | `gpt-6.3-astra` (default, no other one is accepted)                                                                                                                              |
-| `OIDC_ISSUER`          | issuer of an OpenID Connect provider, for example `https://auth.example.org/application/o/roll-with-it/`; switches on the sign-in with an account. Needs `PUBLIC_URL` with https |
-| `OIDC_CLIENT_ID`       | client at this provider, callback `PUBLIC_URL/api/lead/oidc/callback`                                                                                                            |
-| `OIDC_CLIENT_SECRET`   | its secret; empty for a public client                                                                                                                                            |
-| `OIDC_ALLOWED`         | accounts that may sign in, separated by commas: user name, confirmed email or, best because it never changes, `sub:…`; `*` for all. Must be set                                  |
-| `OIDC_OPERATOR`        | the one account, written like in `OIDC_ALLOWED`, that may use the helpers, the MCP endpoint and the paid APIs of the installation in all of its games                            |
-| `OIDC_LABEL`           | how the button names the provider: "Mit … anmelden"                                                                                                                              |
-| `CLIENT_HEADER`        | header in which a gateway names the calling client, default `x-mcp-agent`                                                                                                        |
+| Variable               | Meaning                                                                                                                                                                                                         |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SETUP_CODE`           | at least 8 letters or digits, allows to set the game master code; without it one is generated once and written to the log until the game master code is set                                                     |
+| `API_KEY`              | key of the MCP endpoint `/mcp`, at least 20 characters; empty switches it off                                                                                                                                   |
+| `PUBLIC_URL`           | address for the QR code and the link to join                                                                                                                                                                    |
+| `TRUST_PROXY`          | `1` behind a reverse proxy, so that wrong codes are counted per visitor. The port must then be reachable through the proxy only                                                                                 |
+| `DATABASE_PATH`        | SQLite file, default `/data/table.db` in the image                                                                                                                                                              |
+| `SPEECH_MODEL_DIR`     | directory for the speech model (490 MB, fetched once); empty hides the microphone                                                                                                                               |
+| `SPEECH_THREADS`       | processor threads for the speech recognition, default 4                                                                                                                                                         |
+| `HEROQUEST_FIGURES`    | directory with photos of your figures for HeroQuest, names written below them; up to four JPEGs go to the AI with every photo of the board, up to four named `dinge….jpg` when it looks for doors and furniture |
+| `EVENT_HELPER_NAME`    | how the helper behind the MCP event is called at the table                                                                                                                                                      |
+| `PAID_ANTHROPIC_KEY`   | key of the Claude API, which can then be chosen as the last way out                                                                                                                                             |
+| `PAID_OPENAI_KEY`      | key of the OpenAI API, which can then be chosen as the last way out                                                                                                                                             |
+| `PAID_LIMIT`           | the most both may cost together per evening (noon to noon UTC) in dollars, default 5                                                                                                                            |
+| `PAID_MEMORY`          | `1`: a paid API also gets what happened before on this evening, which makes every question dearer                                                                                                               |
+| `PAID_ANTHROPIC_MODEL` | `claude-opus-5-6` (default) or `claude-sonnet-5-6`                                                                                                                                                              |
+| `PAID_OPENAI_MODEL`    | `gpt-6.3-astra` (default, no other one is accepted)                                                                                                                                                             |
+| `OIDC_ISSUER`          | issuer of an OpenID Connect provider, for example `https://auth.example.org/application/o/roll-with-it/`; switches on the sign-in with an account. Needs `PUBLIC_URL` with https                                |
+| `OIDC_CLIENT_ID`       | client at this provider, callback `PUBLIC_URL/api/lead/oidc/callback`                                                                                                                                           |
+| `OIDC_CLIENT_SECRET`   | its secret; empty for a public client                                                                                                                                                                           |
+| `OIDC_ALLOWED`         | accounts that may sign in, separated by commas: user name, confirmed email or, best because it never changes, `sub:…`; `*` for all. Must be set                                                                 |
+| `OIDC_OPERATOR`        | the one account, written like in `OIDC_ALLOWED`, that may use the helpers, the MCP endpoint and the paid APIs of the installation in all of its games                                                           |
+| `OIDC_LABEL`           | how the button names the provider: "Mit … anmelden"                                                                                                                                                             |
+| `CLIENT_HEADER`        | header in which a gateway names the calling client, default `x-mcp-agent`                                                                                                                                       |
 
 `SETUP_CODE`, `API_KEY`, the `PAID_…_KEY`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_ALLOWED` and `OIDC_OPERATOR` can also come from a file:
 `SETUP_CODE_FILE` and so on.
@@ -131,7 +131,9 @@ is signed in as game master or player shares one board: body points, figures on 
 and blocked squares. Either you move the monsters yourselves and take a photo before and after each round, or Claude or
 Codex does it through the helper on your computer. The app works out which squares a monster may reach and replaces
 moves that break the rules; without a helper simple rules move the monsters. With a photo the helper first reads where the
-figures stand; it also does that when you move the monsters yourselves. A game can be saved and loaded again, and is
+figures stand; it also does that when you move the monsters yourselves. A second look then finds doors, furniture, chests,
+traps and rubble: doors snap to the nearest wall, unsure finds carry a question mark until somebody confirms, moves or removes them,
+nothing disappears because a photo misses it, and what you took away by hand stays away. A game can be saved and loaded again, and is
 saved by itself before another one replaces it. Photos stay in the database of the server. Over MCP the same goes with `heroquest_lies` and
 `heroquest_antworte`.
 

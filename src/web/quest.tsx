@@ -2,6 +2,7 @@
 import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import {
+  FURNITURE,
   type Fig,
   H,
   ITEMS,
@@ -9,6 +10,7 @@ import {
   type Level,
   MONSTERS,
   type Move,
+  type Quest,
   type QuestOp,
   type QuestView,
   RANGER,
@@ -17,6 +19,7 @@ import {
   isOpen,
   isWall,
   nameOf,
+  sides,
   squareOf,
 } from '../shared/quest.ts';
 import { ApiError, api, live, sayError, uid, useStored } from './common.ts';
@@ -488,6 +491,37 @@ const mid = (key: string): [number, number] => {
   const [x, y] = key.slice(2).split(',').map(Number) as [number, number];
   return key[0] === 'v' ? [x + 1, y + 0.5] : [x + 0.5, y + 1];
 };
+/** A thing, an open door or rubble by its name in `unsure`: what it is called, where, and the part of the board it takes. */
+function spotOf(q: Quest, id: string): { label: string; where: string; box: [number, number, number, number]; item?: Item } | null {
+  const item = q.items.find((i) => i.id === id);
+  const beside = (key: string) => sides(key).map(nameOf).join('/');
+  const door = (key: string): [number, number, number, number] => [mid(key)[0] - 0.5, mid(key)[1] - 0.5, 1, 1];
+  if (item?.edge) return { label: ITEMS[item.kind]![1], where: beside(item.edge), box: door(item.edge), item };
+  if (item) return { label: item.name || ITEMS[item.kind]![1], where: nameOf(item.at), box: [...item.at, item.w, item.h], item };
+  if (q.doors.includes(id)) return { label: 'Offene Tür', where: beside(id), box: door(id) };
+  if (!q.blocks.includes(id)) return null;
+  const at = id.split(',').map(Number) as [number, number];
+  return { label: 'Geröll', where: nameOf(at), box: [...at, 1, 1] };
+}
+/** What a flat piece can be: furniture and traps by their name. */
+const PIECES: Record<string, Partial<Item>> = {
+  ...Object.fromEntries(FURNITURE.map((name) => [name, { kind: /falle|grube|schlag/.test(name) ? 'falle' : 'moebel', name }])),
+  ...Object.fromEntries(['truhe', 'treppe', 'moebel', 'falle', 'unbekannt'].map((kind) => [ITEMS[kind]![1], { kind, name: '' }])),
+};
+const Pieces = ({ i, act }: { i: Item; act: Act }) => {
+  const now = i.name || ITEMS[i.kind]![1];
+  return (
+    <label class="arten">
+      Art
+      <select value={now} onChange={(e) => act({ type: 'itemset', id: i.id, to: PIECES[e.currentTarget.value] ?? {} })}>
+        {!PIECES[now] && <option>{now}</option>}
+        {Object.keys(PIECES).map((k) => (
+          <option key={k}>{k}</option>
+        ))}
+      </select>
+    </label>
+  );
+};
 /** All covered squares as one shape. */
 const dark = (open: string) => [...open].map((c, i) => (c === '1' ? '' : `M${i % W} ${Math.floor(i / W)}h1v1h-1z`)).join('');
 
@@ -505,6 +539,12 @@ const THINGS: Record<string, string> = {
     '<path d="M.12 .48C.12 .16 .88 .16 .88 .48Z" fill="#8a5527" stroke="#1d1116" stroke-width=".05"/><rect x=".12" y=".46" width=".76" height=".38" fill="#6b3d1a" stroke="#1d1116" stroke-width=".05"/><path d="M.26 .27V.84M.74 .27V.84M.12 .47H.88" stroke="#f0b745" stroke-width=".07"/><rect x=".42" y=".4" width=".16" height=".2" fill="#f0b745" stroke="#1d1116" stroke-width=".04"/>',
   treppe:
     '<rect x=".05" y=".05" width=".9" height=".9" fill="#1b1720"/><path d="M.08 .08H.92V.26H.08Z" fill="#d8ccb0"/><path d="M.08 .3H.92V.48H.08Z" fill="#ab9f86"/><path d="M.08 .52H.92V.7H.08Z" fill="#776d5c"/><path d="M.08 .74H.92V.92H.08Z" fill="#474036"/>',
+  truhe:
+    '<rect x=".1" y=".2" width=".8" height=".62" rx=".05" fill="#7a2f3d" stroke="#1d1116" stroke-width=".06"/><path d="M.1 .44H.9M.26 .2V.82M.74 .2V.82" stroke="#f0b745" stroke-width=".07"/><rect x=".41" y=".36" width=".18" height=".22" fill="#f0b745" stroke="#1d1116" stroke-width=".04"/>',
+  kamin:
+    '<rect x=".04" y=".06" width=".92" height=".88" fill="#8b8172" stroke="#1d1116" stroke-width=".05"/><rect x=".16" y=".2" width=".68" height=".64" fill="#140b08"/><path d="M.24 .8C.2 .6 .34 .56 .36 .36C.46 .46 .46 .54 .5 .56C.52 .46 .58 .4 .62 .3C.7 .5 .8 .6 .76 .8Z" fill="#ee7a26"/><path d="M.36 .8C.36 .68 .46 .66 .48 .56C.58 .64 .64 .7 .64 .8Z" fill="#ffd25a"/>',
+  unbekannt:
+    '<rect x=".1" y=".1" width=".8" height=".8" rx=".08" fill="#2a2338" stroke="#c2ad91" stroke-width=".05" stroke-dasharray=".12 .08"/>',
   notiz:
     '<path d="M.2 .12H.8V.8C.7 .92 .3 .72 .2 .86Z" fill="#f0deb4" stroke="#1d1116" stroke-width=".05"/><path d="M.32 .32H.68M.32 .46H.68M.32 .6H.56" stroke="#7a4128" stroke-width=".06"/>',
 };
@@ -548,23 +588,22 @@ function Board({
     if (el) paintBoard(el, Math.min(64, Math.max(34, Math.ceil((Math.max(el.clientWidth, 900) * Math.min(devicePixelRatio, 2)) / W))));
   }, []);
   const mark = q.figs.find((f) => f.id === picked)?.at;
+  const here = spotOf(q, picked);
+  const eye = mark ? [mark[0] + 0.5, mark[1] + 0.5] : here && [here.box[0] + here.box[2] / 2, here.box[1] + here.box[3] / 2];
   useEffect(() => {
     const el = box.current;
     if (!el || !near) return;
     // where the finger was, else the picked figure, else the middle of everybody
     const all = q.figs.filter((f) => f.at && f.hp > 0).map((f) => f.at!);
     const mid = (k: 0 | 1) => (all.length ? all.reduce((sum, a) => sum + a[k] + 0.5, 0) / all.length : k ? H / 2 : W / 2);
-    const [x, y] = goal.current ?? (mark ? [(mark[0] + 0.5) / W, (mark[1] + 0.5) / H] : [mid(0) / W, mid(1) / H]);
+    const [x, y] = goal.current ?? (eye ? [eye[0]! / W, eye[1]! / H] : [mid(0) / W, mid(1) / H]);
     goal.current = null;
     el.scrollTo(x * el.scrollWidth - el.clientWidth / 2, y * el.scrollHeight - el.clientHeight / 2);
   }, [near]);
   useEffect(() => {
     const el = box.current;
-    if (el && near && mark && tool === 'wahl')
-      el.scrollTo(
-        ((mark[0] + 0.5) / W) * el.scrollWidth - el.clientWidth / 2,
-        ((mark[1] + 0.5) / H) * el.scrollHeight - el.clientHeight / 2,
-      );
+    if (el && near && eye && tool === 'wahl')
+      el.scrollTo((eye[0]! / W) * el.scrollWidth - el.clientWidth / 2, (eye[1]! / H) * el.scrollHeight - el.clientHeight / 2);
   }, [picked]);
   const tap = (e: MouseEvent & { currentTarget: SVGSVGElement }) => {
     const svg = e.currentTarget;
@@ -586,7 +625,7 @@ function Board({
         const [x, y] = i.edge ? mid(i.edge) : [i.at[0] + i.w / 2, i.at[1] + i.h / 2];
         return Math.abs(x - px * W) <= Math.max(reach, i.w / 2) && Math.abs(y - py * H) <= Math.max(reach, i.h / 2);
       });
-      if (thing && q.dm) return pick(thing.id);
+      if (thing && (q.dm || thing.foto)) return pick(thing.id);
     }
     // on a phone the squares are too small to hit: the first tap only comes closer
     if (!near && width < 700) {
@@ -615,7 +654,8 @@ function Board({
       return;
     }
     if (tool !== 'figur' || !picked) return;
-    act({ type: 'set', id: picked, to: { at: [x, y] } });
+    if (q.items.some((i) => i.id === picked)) act({ type: 'itemset', id: picked, to: { at: [x, y] } });
+    else act({ type: 'set', id: picked, to: { at: [x, y] } });
     placed();
   };
   const moves = q.plan?.moves.filter((m) => !m.done) ?? [];
@@ -638,7 +678,7 @@ function Board({
           return <path key={k} class="schutt" transform={`translate(${x} ${y})`} d={RUBBLE} />;
         })}
         {q.items.map((i) => {
-          const [mark, label] = ITEMS[i.kind]!;
+          const label = ITEMS[i.kind]![1];
           const look = { opacity: i.hid ? 0.55 : 1 };
           if (i.edge) {
             if (q.doors.includes(i.edge)) return null;
@@ -653,7 +693,9 @@ function Board({
           return (
             <g key={i.id} {...look}>
               <g class={'ding ' + i.kind} transform={`translate(${i.at[0]} ${i.at[1]})`}>
-                {i.kind === 'moebel' ? (
+                {i.kind === 'moebel' && i.name === 'Kamin' ? (
+                  <g transform={`scale(${i.w} ${i.h})`} dangerouslySetInnerHTML={{ __html: THINGS.kamin! }} />
+                ) : i.kind === 'moebel' ? (
                   <>
                     <rect x="0.1" y="0.1" width={i.w - 0.2} height={i.h - 0.2} rx="0.08" />
                     <path d={PLANKS(i.w, i.h)} />
@@ -662,9 +704,15 @@ function Board({
                   <g transform={`scale(${i.w} ${i.h})`} dangerouslySetInnerHTML={{ __html: THINGS[i.kind] ?? '' }} />
                 )}
               </g>
-              {!mark && i.name && (
-                <text {...{ x: i.at[0] + i.w / 2, y: i.at[1] + i.h / 2 + 0.17 }} class="schild" text-anchor="middle" font-size="0.5">
-                  {i.name.slice(0, i.w * 4)}
+              {i.kind === 'moebel' && i.w * i.h > 1 && i.name && i.name !== 'Kamin' && (
+                <text
+                  class="schild"
+                  text-anchor="middle"
+                  font-size={Math.min(0.5, (Math.max(i.w, i.h) * 1.75) / i.name.length)}
+                  transform={`translate(${i.at[0] + i.w / 2} ${i.at[1] + i.h / 2})${i.h > i.w ? ' rotate(-90)' : ''}`}
+                  y="0.16"
+                >
+                  {i.name}
                 </text>
               )}
               <title>{i.name || label}</title>
@@ -732,6 +780,31 @@ function Board({
           return at && <Ring key={m.id} at={at} color="#ff7a5c" />;
         })}
         {mark && <Ring at={mark} color="#ffb74a" />}
+        {here && (
+          <rect
+            class="hier"
+            x={here.box[0] - 0.06}
+            y={here.box[1] - 0.06}
+            width={here.box[2] + 0.12}
+            height={here.box[3] + 0.12}
+            rx="0.18"
+          />
+        )}
+        {q.unsure.map((id) => {
+          const box = spotOf(q, id)?.box;
+          return (
+            box && (
+              <g key={id} class="marken">
+                <g class="siegel" transform={`translate(${box[0] + box[2]} ${box[1] + 0.02}) ${grown}`}>
+                  <circle r="0.29" />
+                  <text y="0.16" text-anchor="middle" font-size="0.48">
+                    ?
+                  </text>
+                </g>
+              </g>
+            )
+          );
+        })}
         {standing.map((f) => {
           const n = standing.some((o) => o !== f && o.side === 'monster' && o.kind === f.kind) ? /\d+$/.exec(f.short)?.[0] : '';
           return (
@@ -978,11 +1051,13 @@ function Desk({
       </div>
       <h2>Dinge auf dem Brett</h2>
       <div class="wahl">
-        {Object.entries(ITEMS).map(([kind, [, label]]) => (
-          <button key={kind} class="link" onClick={() => put('item', kind)}>
-            {label}
-          </button>
-        ))}
+        {Object.entries(ITEMS)
+          .filter(([kind]) => kind !== 'unbekannt')
+          .map(([kind, [, label]]) => (
+            <button key={kind} class="link" onClick={() => put('item', kind)}>
+              {label}
+            </button>
+          ))}
       </div>
       {q.items.map((i) => (
         <ThingRow key={i.id} i={i} on={picked === i.id} act={act} pick={() => pick(picked === i.id ? '' : i.id)} />
@@ -1253,7 +1328,7 @@ function Game({
     const fig = q.figs.find((f) => f.id === id);
     setTool(!fig || fig.at ? 'wahl' : 'figur');
     if (fig) setTab(fig.side);
-    else if (id) setTab('dm');
+    else if (id && q.dm) setTab('dm');
   };
   const clear = () => {
     setPicked('');
@@ -1325,7 +1400,11 @@ function Game({
   );
   const help: Record<Tool, string> = {
     wahl: chosen || (thing ? thing.name || ITEMS[thing.kind]![1] : 'Tipp eine Figur an.'),
-    figur: chosen ? `Tipp auf das Feld von ${chosen}.` : 'Tipp eine Figur an.',
+    figur: chosen
+      ? `Tipp auf das Feld von ${chosen}.`
+      : thing
+        ? 'Tipp auf das Feld, das am weitesten links oben liegt.'
+        : 'Tipp eine Figur an.',
     door: 'Tipp auf die Wand mit der offenen Tür, noch einmal schließt sie.',
     block: 'Tipp auf Felder, durch die niemand geht.',
     monster: `Jeder Tipp stellt einmal ${kind} auf.`,
@@ -1337,6 +1416,12 @@ function Game({
   const doubt =
     tool === 'wahl' && (!picked || q.unsure.includes(picked)) ? q.figs.find((f) => f.id === (picked || q.unsure[0])) : undefined;
   const other = doubt && q.maybe?.[doubt.id];
+  const open = doubt ? '' : tool === 'wahl' ? (picked && q.unsure.includes(picked) ? picked : picked ? '' : (q.unsure[0] ?? '')) : '';
+  const found = open ? spotOf(q, open) : null;
+  const check = (ok: boolean, shut = false) => {
+    act({ type: 'check', id: open, ok, shut });
+    clear();
+  };
   const stand = (at: [number, number]) => {
     act({ type: 'set', id: doubt!.id, to: { at } });
     clear();
@@ -1372,9 +1457,9 @@ function Game({
       <div class={'oben' + (values ? ' werte' : '')}>
         <div class="bild">
           <Board
-            {...{ q, picked: picked || doubt?.id || '', tool, kind, one: kind === 'one', near, setNear, act }}
+            {...{ q, picked: picked || doubt?.id || open, tool, kind, one: kind === 'one', near, setNear, act }}
             pick={select}
-            placed={() => setTool('wahl')}
+            placed={() => (thing && q.unsure.includes(picked) ? clear() : setTool('wahl'))}
           />
           {doubt ? (
             <div class="pruef">
@@ -1417,8 +1502,34 @@ function Game({
                 </button>
               </div>
             </div>
+          ) : found ? (
+            <div class="pruef">
+              <p>
+                <strong>{found.label}</strong> auf {found.where}?
+                <small>{q.unsure.length > 1 ? `Noch ${q.unsure.length} zu prüfen` : 'Dann ist alles geprüft'}</small>
+              </p>
+              {lens}
+              <div>
+                {found.item && !found.item.edge && <Pieces i={found.item} act={(op) => (setPicked(open), act(op))} />}
+                <button class="ja" onClick={() => check(true)}>
+                  Stimmt
+                </button>
+                {!found.item && q.doors.includes(open) && <button onClick={() => check(true, true)}>Zu</button>}
+                {found.item && !found.item.edge && (
+                  <button
+                    onClick={() => {
+                      setPicked(open);
+                      setTool('figur');
+                    }}
+                  >
+                    Woanders
+                  </button>
+                )}
+                <button onClick={() => check(false)}>Weg</button>
+              </div>
+            </div>
           ) : (
-            <div class="hilfe">
+            <div class={'hilfe' + (free && thing ? ' ding' : '')}>
               <p>{help[tool]}</p>
               {!free ? (
                 <>
@@ -1442,6 +1553,31 @@ function Game({
                     </button>
                   </>
                 )
+              )}
+              {free && thing && (q.dm || thing.foto) && (
+                <>
+                  {!thing.edge && (
+                    <button class="link" onClick={() => setTool(tool === 'figur' ? 'wahl' : 'figur')}>
+                      {tool === 'figur' ? 'Abbrechen' : 'Versetzen'}
+                    </button>
+                  )}
+                  {!thing.edge && thing.w !== thing.h && tool === 'wahl' && (
+                    <button class="link" onClick={() => act({ type: 'itemset', id: thing.id, to: { w: thing.h, h: thing.w } })}>
+                      Drehen
+                    </button>
+                  )}
+                  {tool === 'wahl' && (
+                    <button
+                      class="link"
+                      onClick={() => {
+                        act({ type: 'itemdrop', id: thing.id });
+                        clear();
+                      }}
+                    >
+                      Entfernen
+                    </button>
+                  )}
+                </>
               )}
               {lens}
             </div>
@@ -1651,7 +1787,13 @@ function Game({
           ) : q.ask ? (
             <>
               <span>
-                {q.ask.by} {q.ask.only ? 'liest das Foto' : `überlegt${q.ask.photo ? ' und liest das Foto' : ''}`} …
+                {q.ask.by}{' '}
+                {q.ask.things
+                  ? 'sucht Türen und Möbel'
+                  : q.ask.only
+                    ? 'liest das Foto'
+                    : `überlegt${q.ask.photo ? ' und liest das Foto' : ''}`}{' '}
+                …
               </span>
               <button class="link" onClick={() => act({ type: 'dismiss' })}>
                 Abbrechen

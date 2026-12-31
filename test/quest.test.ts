@@ -230,6 +230,7 @@ test('a photo without an AI turn only moves figures: hidden ones and whoever was
     board.close();
     db.close();
   });
+  const asked = () => board.state.ask?.things;
   const fig = (id: string) => board.state.figs.find((f) => f.id === id)!;
   const set = (id: string, at: [number, number]) => board.apply({ type: 'set', id, to: { at } });
   board.read(JPEG);
@@ -248,7 +249,7 @@ test('a photo without an AI turn only moves figures: hidden ones and whoever was
   ];
   board.answered(job.id, { text: JSON.stringify({ figuren, hinweis: '' }) });
   assert.deepEqual([fig('h1').at, fig('h1').hp, fig('h2').at, fig('h3').at], [[1, 1], 5, [5, 0], [2, 0]]);
-  assert.deepEqual([fig('m1').at, board.state.unsure, board.state.ask, board.state.plan], [[12, 0], ['m1'], null, null]);
+  assert.deepEqual([fig('m1').at, board.state.unsure, asked(), board.state.plan], [[12, 0], ['m1'], true, null]);
 });
 
 test('a saved game comes back whole, and the one it replaces is kept', async (t) => {
@@ -559,4 +560,98 @@ test('what a photo leaves open is settled figure by figure', (t) => {
 
 test('the square where two printed rooms meet belongs to the red one', () => {
   assert.equal(roomAt(17, 13), roomAt(16, 14));
+});
+
+/** Reads a photo with nothing but these things on it. */
+const things = (quest: QuestBoard, dinge: object[]) => {
+  quest.take('pc', ['claude'], true);
+  quest.read(JPEG);
+  quest.answered(quest.take('pc', ['claude'], true)!.id, { text: '{"figuren":[]}' });
+  const job = quest.take('pc', ['claude'], true)!;
+  quest.answered(job.id, { text: JSON.stringify({ dinge }) });
+  return job;
+};
+const PIECES = [
+  { art: 'tuer', zwischen: ['J10', 'K10'], offen: true, sicher: true },
+  { art: 'tuer', zwischen: ['L12', 'L13'], offen: false, sicher: true },
+  { art: 'tuer', zwischen: ['G8', 'G9'], offen: true, sicher: true }, // one square beside the wall
+  { art: 'moebel', name: 'Tisch', von: 'M9', bis: 'L8', sicher: true },
+  { art: 'falle', von: 'H9', bis: 'H9', sicher: true },
+  { art: 'geroell', von: 'J8', bis: 'J8', sicher: true },
+  { art: 'Ding aus Gold', von: 'N11', bis: 'N11', sicher: true },
+  { art: 'tuer', zwischen: ['M10', 'N10'], offen: true, sicher: true }, // no wall anywhere near
+];
+
+test('doors and furniture from a photo stand on the board, once, and stay when a photo does not show them', (t) => {
+  const { quest } = table(t);
+  const job = things(quest, PIECES);
+  assert.ok(job.more!.every((p) => !p.text.startsWith('Bildverzeichnis')));
+  const { doors, items, blocks, unsure, ask } = quest.state;
+  assert.deepEqual([doors, blocks, ask], [['v:9,9', 'h:6,8'], ['9,7'], null]);
+  assert.deepEqual(
+    items.map((i) => [i.kind, i.name, i.edge ?? i.at, i.w, i.h]),
+    [
+      ['tuer', '', 'h:11,11', 1, 1],
+      ['moebel', 'Tisch', [11, 7], 2, 2],
+      ['falle', '', [7, 8], 1, 1],
+      ['unbekannt', '', [13, 10], 1, 1],
+    ],
+  );
+  assert.deepEqual(unsure, ['h:6,8', items[3]!.id]);
+  const before = JSON.stringify([doors, items, blocks]);
+  things(quest, [...PIECES, { art: 'tuer', zwischen: ['J11', 'K11'], offen: true, sicher: false }]);
+  assert.equal(JSON.stringify([quest.state.doors, quest.state.items, quest.state.blocks]), before);
+  things(quest, []);
+  assert.equal(JSON.stringify([quest.state.doors, quest.state.items, quest.state.blocks]), before);
+  // nobody walks through the table, but over the trap
+  quest.apply({ type: 'add', side: 'monster', kind: 'Goblin', at: [13, 8] });
+  const goblin = quest.state.figs.at(-1)!;
+  assert.ok(!stops(quest.state, goblin).has('12,8') && stops(quest.state, goblin).has('14,8'));
+});
+
+test('whoever is at the table settles what a photo showed, and what they take away does not come back', (t) => {
+  const { quest } = table(t);
+  quest.setPin('x:y'); // there is a DM, but these are players
+  things(quest, PIECES);
+  const [closed, desk, trap, thing] = quest.state.items;
+  quest.apply({ type: 'check', id: 'h:6,8', ok: true, shut: true }, ANNA);
+  assert.ok(!quest.state.doors.includes('h:6,8') && quest.state.items.some((i) => i.edge === 'h:6,8'));
+  assert.equal(quest.apply({ type: 'itemset', id: thing!.id, to: { kind: 'truhe', note: 'x' } }, ANNA), true);
+  assert.deepEqual([quest.state.items[3]!.kind, quest.state.items[3]!.note, quest.state.unsure], ['truhe', undefined, []]);
+  quest.apply({ type: 'itemdrop', id: trap!.id }, ANNA);
+  quest.apply({ type: 'itemdrop', id: closed!.id }, ANNA);
+  quest.apply({ type: 'door', key: 'v:9,9' }, ANNA);
+  things(quest, PIECES);
+  assert.ok(!quest.state.items.some((i) => i.kind === 'falle' || i.edge === 'h:11,11') && !quest.state.doors.includes('v:9,9'));
+  assert.equal(pub(quest.state).gone, undefined);
+  // what the DM put down themselves is not theirs to change
+  quest.apply({ type: 'item', kind: 'treppe', at: [1, 1] }, DM);
+  assert.equal(quest.apply({ type: 'itemdrop', id: quest.state.items.at(-1)!.id }, ANNA), false);
+  assert.ok(quest.state.items.some((i) => i.id === desk!.id));
+});
+
+test('what the DM had ready is shown when the photo shows it, everything else stays hidden', (t) => {
+  const { quest } = table(t);
+  quest.setPin('x:y');
+  const dinge = [
+    { art: 'falle', feld: 'H8', name: 'Grube' },
+    { art: 'geheimtuer', kante: 'v:9,9' },
+    { art: 'geheimtuer', kante: 'h:11,11' },
+    { art: 'schatz', feld: 'C3', notiz: '50 Gold' },
+  ];
+  quest.apply({ type: 'mapadd', map: { name: 'Keller', dinge } }, DM);
+  quest.apply({ type: 'map', id: 1 }, DM);
+  const job = things(quest, [
+    { art: 'falle', von: 'H9', bis: 'H9', sicher: true },
+    { art: 'tuer', zwischen: ['J10', 'K10'], offen: true, sicher: true },
+  ]);
+  assert.ok(!/Grube|C3|geheim/.test(job.full));
+  assert.deepEqual(
+    pub(quest.state).items.map((i) => [i.kind, i.name, i.edge ?? i.at]),
+    [
+      ['falle', 'Grube', [7, 7]],
+      ['geheimtuer', '', 'v:9,9'],
+    ],
+  );
+  assert.equal(quest.state.items.length, 4);
 });
