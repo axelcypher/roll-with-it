@@ -7,6 +7,7 @@ import { extname, join, normalize, sep } from 'node:path';
 import type { Entry } from '../shared/views.ts';
 import { Accounts } from './accounts.ts';
 import { type Auth, Limiter, addressKeys, hashed, same, sha } from './auth.ts';
+import { cardRoutes } from './cards.ts';
 import type { Db } from './db.ts';
 import { Ears } from './ears.ts';
 import type { post } from './events.ts';
@@ -41,6 +42,7 @@ const TYPES: Record<string, string> = {
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
   '.woff2': 'font/woff2',
   '.webmanifest': 'application/manifest+json',
 };
@@ -370,6 +372,9 @@ export function createApp(db: Db, cfg: Config) {
       c.res.writeHead(200, { ...HEADERS, 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=86400' }).end(jpeg);
     },
 
+    // cards of one's own, for the same people as the board
+    ...cardRoutes(db, needQuester),
+
     // game master
     'GET /api/lead/status': (c) => {
       const account = accountOf(c);
@@ -583,7 +588,7 @@ export function createApp(db: Db, cfg: Config) {
     const path =
       c.url.pathname === '/'
         ? '/index.html'
-        : /^\/(leitung|uebung|heroquest)\/?$/.test(c.url.pathname)
+        : /^\/(leitung|uebung|heroquest|karten)\/?$/.test(c.url.pathname)
           ? c.url.pathname.replace(/\/?$/, '.html')
           : c.url.pathname;
     let name: string;

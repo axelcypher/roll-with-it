@@ -38,6 +38,9 @@ export function Games() {
           </a>
         ))}
       </nav>
+      <a class="link" href="/karten">
+        Eigene Karten für HeroQuest
+      </a>
       <a class="link" href="/leitung">
         Ich leite den Abend
       </a>

@@ -69,6 +69,10 @@ export class Db {
       CREATE TABLE IF NOT EXISTS quest_learn (
         id INTEGER PRIMARY KEY, at INTEGER NOT NULL, kind TEXT NOT NULL, run TEXT NOT NULL, json TEXT NOT NULL
       ) STRICT;
+      CREATE TABLE IF NOT EXISTS card (
+        id TEXT PRIMARY KEY, rev INTEGER NOT NULL, at INTEGER NOT NULL, gone INTEGER NOT NULL DEFAULT 0, json TEXT NOT NULL
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS card_picture (id TEXT PRIMARY KEY, type TEXT NOT NULL, data BLOB NOT NULL) STRICT;
       CREATE INDEX IF NOT EXISTS history_run ON history (run, kind, ref);
     `);
   }
@@ -159,6 +163,30 @@ export class Db {
   learned(kind: 'zug' | 'foto', limit: number): { run: string; json: string }[] {
     const get = this.db.prepare('SELECT run, json FROM quest_learn WHERE kind = ? ORDER BY id DESC LIMIT ?');
     return get.all(kind, limit) as ReturnType<Db['learned']>;
+  }
+  /** Cards of one's own; nothing ever deletes them or their pictures. */
+  cards(): { id: string; rev: number; json: string }[] {
+    return this.db.prepare('SELECT id, rev, json FROM card WHERE gone = 0 ORDER BY rowid').all() as ReturnType<Db['cards']>;
+  }
+  addCard(id: string, json: string) {
+    this.db.prepare('INSERT INTO card (id, rev, at, json) VALUES (?, 1, ?, ?)').run(id, Date.now(), json);
+  }
+  /** False: somebody else changed the card since `rev`. */
+  saveCard(id: string, rev: number, json: string): boolean {
+    const put = this.db.prepare('UPDATE card SET json = ?, rev = rev + 1, at = ? WHERE id = ? AND rev = ? AND gone = 0');
+    return Number(put.run(json, Date.now(), id, rev).changes) > 0;
+  }
+  cardGone(id: string, gone: boolean): boolean {
+    return Number(this.db.prepare('UPDATE card SET gone = ? WHERE id = ?').run(gone ? 1 : 0, id).changes) > 0;
+  }
+  addPicture(id: string, type: string, data: Buffer) {
+    this.db.prepare('INSERT OR IGNORE INTO card_picture VALUES (?, ?, ?)').run(id, type, data);
+  }
+  hasPicture(id: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM card_picture WHERE id = ?').get(id);
+  }
+  picture(id: string): { type: string; data: Uint8Array } | null {
+    return (this.db.prepare('SELECT type, data FROM card_picture WHERE id = ?').get(id) as { type: string; data: Uint8Array }) ?? null;
   }
   unset(key: string) {
     this.db.prepare('DELETE FROM setting WHERE key = ?').run(key);
