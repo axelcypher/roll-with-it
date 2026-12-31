@@ -655,3 +655,80 @@ test('what the DM had ready is shown when the photo shows it, everything else st
   );
   assert.equal(quest.state.items.length, 4);
 });
+
+test('an attack counts skulls against the right shields, and one tap takes it back', (t) => {
+  const { quest } = table(t);
+  const dice = (...sides: number[]) => (quest.die = () => sides.shift() ?? 0);
+  const fig = (id: string) => quest.state.figs.find((f) => f.id === id)!;
+  const fight = (id: string, to: string, attack: number, defend: number, plan?: string) =>
+    quest.apply({ type: 'fight', id, to, attack, defend, plan }, ANNA);
+  const last = () => quest.state.rolls.at(-1)!;
+  quest.apply({ type: 'add', side: 'monster', kind: 'Gargoyle', at: [2, 1] });
+  const m = quest.state.figs.at(-1)!.id;
+  dice(0, 1, 2, 3, 5, 5); // three skulls against white, black, black: only the black ones help a monster
+  assert.equal(fight('h1', m, 3, 3), true);
+  assert.deepEqual(
+    [fig(m).hp, last().foe, last().by],
+    [2, { name: 'Gargoyle 1', side: 'monster', dice: ['weiss', 'schwarz', 'schwarz'], lost: 1, dead: false }, 'Anna'],
+  );
+  dice(0, 0, 3, 5); // two skulls against white, black: a hero needs the white one
+  fight(m, 'h1', 2, 2);
+  assert.equal(fig('h1').hp, 7);
+  dice(3, 5, 5); // no skull, so nobody defends
+  fight(m, 'h1', 3, 2);
+  assert.deepEqual([fig('h1').hp, last().foe!.dice], [7, []]);
+  dice(0, 0, 0, 0, 0, 0);
+  fight('h1', m, 6, 0);
+  assert.deepEqual([fig(m).hp, last().foe!.lost, last().foe!.dead], [0, 2, true]);
+  assert.equal(fight('h1', m, 3, 3), false); // it is down already
+  assert.equal(fight('h1', 'h1', 3, 3), false);
+  assert.equal(fight('h1', 'h2', 13, 3), false);
+  const undo = quest.state.rolls.length && (quest as unknown as { page: (a: object) => { undo: { id: number } } }).page(ANNA).undo;
+  quest.apply({ type: 'undo', id: (undo as { id: number }).id }, ANNA);
+  assert.deepEqual([fig(m).hp, last().undone, quest.state.rolls.length], [2, true, 4]);
+});
+
+test('dice without a fight touch nothing, and what the DM rolls for hidden monsters stays with the DM', (t) => {
+  const { quest } = table(t);
+  quest.setPin('x:y');
+  quest.die = () => 5;
+  const before = JSON.stringify(quest.state.figs);
+  assert.equal(quest.apply({ type: 'roll', n: 2, red: true, id: 'h1' }, ANNA), true);
+  assert.deepEqual([quest.state.rolls[0]!.red, quest.state.rolls[0]!.who], [[6, 6], 'Barbar']);
+  for (const n of [0, 13, 1.5]) assert.equal(quest.apply({ type: 'roll', n }, ANNA), false);
+  assert.equal(JSON.stringify(quest.state.figs), before);
+  quest.apply({ type: 'add', side: 'monster', kind: 'Ork', at: [2, 1] }, DM);
+  const m = quest.state.figs.at(-1)!.id;
+  quest.apply({ type: 'show', id: m, on: false }, DM);
+  assert.equal(quest.apply({ type: 'fight', id: 'h1', to: m, attack: 3, defend: 2 }, ANNA), false);
+  assert.equal(quest.apply({ type: 'fight', id: m, to: 'h1', attack: 3, defend: 2 }, DM), true);
+  assert.deepEqual([quest.state.rolls.length, pub(quest.state).rolls.length], [2, 1]);
+  for (let i = 0; i < 50; i++) quest.apply({ type: 'roll', n: 1 }, ANNA);
+  assert.equal(quest.state.rolls.length, 40);
+});
+
+test('orks have a second point only while five heroes play', (t) => {
+  const { quest } = table(t);
+  const ork = () => (quest.apply({ type: 'add', side: 'monster', kind: 'Ork' }), quest.state.figs.at(-1)!.max);
+  assert.equal(ork(), 1);
+  quest.apply({ type: 'add', side: 'held', kind: 'Waldläufer' });
+  assert.equal(ork(), 2);
+  quest.apply({ type: 'hp', id: 'h1', by: -8 }); // whoever has fallen still counts
+  assert.deepEqual([ork(), quest.state.figs.find((f) => f.kind === 'Ork')!.max], [2, 1]);
+});
+
+test('rolling the attack of a planned move also makes the move', (t) => {
+  const { quest } = table(t);
+  quest.die = () => 0;
+  quest.apply({ type: 'set', id: 'h1', to: { at: [1, 1] } });
+  quest.apply({ type: 'add', side: 'monster', kind: 'Goblin', at: [4, 1] });
+  const m = quest.state.figs.at(-1)!.id;
+  quest.apply({ type: 'want', want: 'claude' });
+  quest.ask(''); // nobody is there, so the simple rules answer
+  const plan = quest.state.plan!;
+  assert.equal(plan.moves[0]!.target, 'h1');
+  quest.apply({ type: 'fight', id: m, to: 'h1', attack: 2, defend: 0, plan: plan.id }, ANNA);
+  const { figs, round } = quest.state;
+  assert.deepEqual([figs.at(-1)!.at, figs[0]!.hp, quest.state.plan, round], [plan.moves[0]!.to, 6, null, 2]);
+  assert.match(quest.view().kaempfe[0]!, /^Runde 1: Goblin 1 greift Barbar an: 2 Treffer, 0 abgewehrt/);
+});

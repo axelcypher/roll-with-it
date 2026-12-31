@@ -141,6 +141,11 @@ Everybody takes back their own last step, ticks off the moves of the monsters, s
 gold and gear of their hero, which stay for the next quest. A plan can be read aloud with the voice of the device.
 `/heroquest?tv` is a view for a big screen, only to look at.
 
+Everybody can roll the dice of the game on their own phone: white ones for a fight, red ones for the way. The server rolls, and
+all pages and the big screen show it. Pick who attacks whom, and the page suggests the dice, counts skulls against shields, takes
+the body points and writes it down; one tap takes it back. Real dice and values by hand still work. While five heroes play, new
+monsters start with the values in `FIVE` (`src/shared/quest.ts`).
+
 One person can be the DM, with a code of their own that has nothing to do with the game master above. The DM covers the board,
 uncovers rooms and corridors, prepares monsters, doors, furniture, traps and notes, changes everything while you play and sees
 what happened. The server sends covered things to nobody else: not to players, not to a helper, not over MCP. An adventure
