@@ -1,0 +1,633 @@
+/* The trimmings of the page of the DM, on top of quest-dm.css. The drawings in trim/ come from scripts/trim.py. */
+.dm.hq {
+  background:
+    radial-gradient(90% 34% at 50% 52%, #ff9a3a24, transparent),
+    url('./trim/mauer.svg') 0 0 / 216px 144px,
+    #1b1513;
+}
+.dm.light {
+  background:
+    radial-gradient(90% 34% at 50% 52%, #ffd98a66, transparent),
+    url('./trim/mauer.svg') 0 0 / 216px 144px,
+    #d9c9a8;
+}
+.dm > header {
+  position: relative;
+  z-index: 3;
+  padding-bottom: 7px;
+  background:
+    linear-gradient(#0000, #0007),
+    url('./trim/bohlen.svg') 0 0 / 300px 120px,
+    #4b2c17;
+}
+.dm.light > header {
+  background:
+    linear-gradient(#dcb87fd9, #c39a62cc),
+    url('./trim/bohlen.svg') 0 0 / 300px 120px,
+    #c39a62;
+}
+.dm > header::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -2px;
+  height: 10px;
+  background: url('./trim/kante.svg') 50% 0 / 32px 10px repeat-x;
+  pointer-events: none;
+}
+.dm > header h1 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #ffd68a;
+  text-shadow:
+    0 2px 0 #170b04,
+    0 0 12px #ff9a3a80;
+}
+.dm .wappen {
+  width: 33px;
+  height: 38px;
+}
+.dm .runde {
+  position: relative;
+  padding: 0 2px;
+}
+.dm .runde span {
+  min-width: 104px;
+  padding: 3px 14px 6px;
+  margin: 0 -4px;
+  border: solid transparent;
+  border-width: 3px 14px 5px;
+  border-image: url('./trim/band.svg') 3 14 5 14 fill / 3px 14px 6px;
+  color: #fff0d2;
+  text-shadow: 0 1px 2px #2a0703;
+  padding: 2px 2px 3px;
+}
+.dm .runde button {
+  color: #ffcf7a;
+  text-shadow: 0 2px 2px #000;
+}
+.dm > header .link {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  color: #ffcf7a;
+  text-shadow: 0 1px 2px #000;
+}
+.dm .buch {
+  width: 24px;
+  height: 24px;
+}
+.dm.light > header :is(h1, .link, .runde button) {
+  color: #4a1d06;
+  text-shadow: 0 1px 0 #ffe9bd;
+}
+
+.dm .brett.neu::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  border: 40px solid transparent;
+  border-image: url('./trim/rahmen.svg') 40 / 34px stretch;
+  border-width: 34px;
+  box-shadow: inset 0 0 20px 3px #0008;
+}
+.dm .naeher {
+  z-index: 2;
+  right: 12px;
+  top: 12px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 6px 0 4px;
+  border: 8px solid transparent;
+  border-width: 3px 8px;
+  border-radius: 0;
+  background: none;
+  border-image: url('./trim/taste.svg') 16 fill / 13px stretch;
+  color: #ffdc94;
+}
+.dm .brett.neu .naeher svg {
+  position: static;
+  aspect-ratio: auto;
+  width: 25px;
+  height: 22px;
+}
+.dm .melder {
+  z-index: 2;
+  inset: auto 7px 7px;
+}
+.dm .melder:has(.wurfband) {
+  inset: auto 0 0;
+}
+.dm .melder > p {
+  margin: 0 0 6px 6px;
+  padding: 2px 6px;
+  border: solid transparent;
+  border-width: 5px 10px;
+  border-radius: 0;
+  background: none;
+  border-image: url('./trim/papier.svg') 10 fill / 10px stretch;
+  color: #2a1608;
+  filter: drop-shadow(0 2px 4px #000a);
+}
+.dm .wurfband {
+  border: 0;
+  border-top: 9px solid transparent;
+  background:
+    url('./trim/kante.svg') 50% 0 / 32px 10px repeat-x,
+    linear-gradient(#0003, #0008),
+    url('./trim/bohlen.svg') 0 0 / 300px 120px,
+    #3a2212;
+  background-clip: border-box, padding-box, padding-box, padding-box;
+  background-origin: border-box, padding-box, padding-box, padding-box;
+}
+.dm .glas {
+  border: 5px solid #d9973c;
+  box-shadow:
+    0 0 0 2px #17100c,
+    inset 0 0 0 2px #17100c,
+    0 0 0 5px #6d3a12,
+    0 0 0 7px #17100c,
+    0 8px 26px #000d;
+}
+
+.dm .helden {
+  border: 0;
+  padding-bottom: 0;
+}
+.dm .monster {
+  padding-top: 0;
+}
+.dm .fass {
+  position: relative;
+  display: block;
+  width: fit-content;
+  line-height: 0;
+}
+.dm .fass .ring {
+  position: absolute;
+  inset: -13%;
+  width: 126%;
+  height: 126%;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 2px #000b);
+}
+.dm .stein .wahlbild {
+  padding-top: 5px;
+}
+.dm .stein.an {
+  background: radial-gradient(closest-side, #ffb74a5c, transparent);
+  border-radius: 0;
+}
+.dm :is(.stein.an, .stein.zug) .ring {
+  filter: drop-shadow(0 0 7px #ffb74a) brightness(1.25);
+}
+.dm .stein.zug .fass::before {
+  content: '';
+  position: absolute;
+  inset: -22%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, #ffb74a99 60%, transparent);
+  animation: glut 1.8s ease-in-out infinite alternate;
+}
+.dm .tot .ring {
+  filter: grayscale(1) brightness(0.5);
+}
+.dm .leise .stein:not(.tot) .ring {
+  opacity: 0.6;
+}
+.dm .helden .wahlbild > span {
+  z-index: 1;
+  width: 100%;
+  max-width: none;
+  margin-top: -3px;
+  border: solid transparent;
+  border-width: 1px 0 5px;
+  border-image: url('./trim/band.svg') 3 14 5 14 fill / 3px 9px 6px stretch;
+  color: #fff0d2;
+  text-align: center;
+  text-overflow: clip;
+  text-shadow: 0 1px 1px #2a0703;
+  line-height: 16px;
+  font-size: clamp(12.5px, 3.4vw, 14px);
+  letter-spacing: -0.02em;
+}
+.dm .stein.zug .wahlbild > span {
+  color: #ffdc94;
+}
+.dm .stein i {
+  background: linear-gradient(#e8b75e, #a4621f);
+  color: #1d0f05;
+  box-shadow:
+    0 0 0 1.5px #17100c,
+    0 1px 3px #000;
+}
+.dm .stein em {
+  display: flex;
+  min-width: 24px;
+  height: 24px;
+  padding: 1px;
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 1.5px #17100c,
+    0 1px 3px #000;
+}
+.dm .stein em .zeichen {
+  width: 22px;
+  height: 22px;
+}
+.dm .stein u {
+  box-shadow:
+    0 0 0 1.5px #17100c,
+    0 1px 3px #000;
+}
+.dm .stein.erst::before {
+  inset: 8px auto 8px -1px;
+  width: 3px;
+  background: linear-gradient(transparent, #c98a35 20%, #6d3a12 80%, transparent);
+  filter: none;
+}
+.dm .ab {
+  background: linear-gradient(#120b0899, #2b1a1099);
+  box-shadow:
+    inset 0 2px 5px #000b,
+    inset 0 0 0 1px #0008,
+    0 0 0 1.5px #a4682a,
+    0 0 0 2.5px #140c07;
+}
+.dm.light .ab {
+  background: linear-gradient(#f3e3bf, #fff3d8);
+  box-shadow:
+    inset 0 2px 4px #6d3a1255,
+    0 0 0 1.5px #a4682a,
+    0 0 0 2.5px #4a2a13;
+}
+.dm .tot .ab {
+  background: none;
+  box-shadow: none;
+}
+.dm .plus span {
+  border: 0;
+  background: radial-gradient(circle, #ffb74a30, transparent 70%);
+  position: relative;
+}
+.dm .plus span::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 3px dotted #d9973c;
+  border-radius: 50%;
+}
+.dm .trenner {
+  height: 20px;
+  margin: 4px 0 0;
+  display: grid;
+  place-items: center;
+}
+.dm .trenner svg {
+  width: min(100%, 420px);
+  height: 22px;
+  overflow: visible;
+  filter: drop-shadow(0 1px 1px #000a);
+}
+.dm .falten {
+  justify-content: center;
+}
+.dm .falten button {
+  font:
+    600 19px/1 Grenze,
+    serif;
+}
+
+.dm .dock,
+.dm.light .dock {
+  border: 0;
+  padding-top: 18px;
+  background:
+    url('./trim/leiste.svg') 50% 0 / 48px 12px repeat-x,
+    linear-gradient(#3a220f80, #22130899),
+    url('./trim/bohlen.svg') 0 10px / 330px 132px,
+    #40260f;
+  box-shadow: 0 -5px 16px #000a;
+}
+.dm.light .dock {
+  background:
+    url('./trim/leiste.svg') 50% 0 / 48px 12px repeat-x,
+    linear-gradient(#d9b680cc, #cfa76dcc),
+    url('./trim/bohlen.svg') 0 10px / 330px 132px,
+    #cfa76d;
+}
+.dm.hq {
+  --fuss: calc(79px + var(--zeilen) * 58px + env(safe-area-inset-bottom));
+}
+.dm .wen strong {
+  font:
+    600 24px/1 Grenze,
+    serif;
+  color: #ffd68a;
+  text-shadow: 0 1px 2px #000a;
+}
+.dm .wen .zugsatz {
+  font-size: 18px;
+}
+.dm .wen .zugsatz strong {
+  font: inherit;
+  font-weight: 800;
+}
+.dm.light .wen strong {
+  color: #6b1d10;
+  text-shadow: none;
+}
+.dm .wen .fass {
+  margin: 5px;
+}
+.dm .kraft button {
+  color: #ffcf7a;
+  text-shadow: 0 2px 2px #000;
+}
+.dm.light .kraft button {
+  color: #7a2f08;
+  text-shadow: none;
+}
+.dm .tasten > button {
+  border: 0 solid transparent;
+  border-width: 3px 8px;
+  padding: 0;
+  border-radius: 0;
+  border-image: url('./trim/taste.svg') 16 fill / 15px stretch;
+  color: #ffdc94;
+  text-shadow: 0 1px 2px #000;
+}
+.dm .tasten > button:not(.los) {
+  padding-inline: 0;
+}
+.dm .tasten > .los {
+  border-image-source: url('./trim/taste-los.svg');
+  background: none;
+  font:
+    600 21px/1 Grenze,
+    serif;
+  text-shadow: 0 1px 0 #ffe9b5;
+}
+.dm .tasten > .rund {
+  border-width: 3px;
+}
+.dm .tasten > .rund svg {
+  width: 34px;
+  height: 34px;
+  stroke: none;
+}
+.dm .tasten > .leicht {
+  border-image-source: none; /* `border-image: none` comes out empty of the build */
+}
+.dm.light .tasten > .leicht {
+  color: #5a1a08;
+  text-shadow: none;
+}
+.dm .rund svg,
+.dm .schwert {
+  fill: initial;
+  stroke: initial;
+  stroke-width: initial;
+}
+.dm .schwert {
+  width: 34px;
+  height: 34px;
+  filter: drop-shadow(0 1px 1px #000a);
+}
+.dm .ziele > .ziel {
+  border: 0 solid transparent;
+  border-width: 2px 10px 2px 5px;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  border-image: url('./trim/taste-blut.svg') 16 fill / 15px stretch;
+  text-shadow: 0 1px 2px #2a0703;
+}
+.dm .zust button {
+  display: grid;
+  justify-items: center;
+  gap: 0;
+  min-height: 50px;
+}
+.dm .zust .zeichen {
+  width: 29px;
+  height: 29px;
+  filter: drop-shadow(0 1px 1px #000a);
+}
+.dm .zust [aria-pressed='true'] {
+  border-color: transparent;
+  background: radial-gradient(closest-side, #ffb74a66, transparent);
+}
+.dm .zust [aria-pressed='true'] .zeichen {
+  filter: drop-shadow(0 0 5px #ffd68a);
+}
+.dm :is(.arten5, .regal) .dingbild {
+  filter: drop-shadow(0 2px 2px #000b);
+}
+.dm .viel h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #ffd68a;
+}
+.dm.light .viel h2 {
+  color: #6b1d10;
+}
+.dm .viel h2::after {
+  content: '';
+  flex: 1;
+  height: 10px;
+  background: url('./trim/kante.svg') 0 0 / 32px 10px repeat-x;
+  opacity: 0.55;
+  -webkit-mask: linear-gradient(90deg, #000, transparent);
+  mask: linear-gradient(90deg, #000, transparent);
+}
+
+/* Torches only where there is room for them. */
+.dm .fackel {
+  display: none;
+}
+@keyframes glut {
+  from {
+    opacity: 0.55;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes flackern {
+  0%,
+  100% {
+    transform: scale(1, 1) skewX(0deg);
+  }
+  25% {
+    transform: scale(0.94, 1.08) skewX(3deg);
+  }
+  50% {
+    transform: scale(1.05, 0.94) skewX(-3deg);
+  }
+  75% {
+    transform: scale(0.97, 1.05) skewX(1deg);
+  }
+}
+@media (min-width: 900px) and (min-height: 600px) {
+  .dm > header {
+    min-height: 62px;
+  }
+  .dm .wappen {
+    width: 42px;
+    height: 48px;
+  }
+  .dm > header h1 {
+    font-size: 34px;
+  }
+  .dm .runde span {
+    min-width: 140px;
+    font-size: 27px;
+  }
+  .dm .fackeln {
+    flex: 1;
+    min-height: 150px;
+    display: flex;
+    justify-content: space-around;
+    align-items: center;
+    pointer-events: none;
+  }
+  .dm .fackel {
+    position: relative;
+    display: grid;
+    justify-items: center;
+    width: 60px;
+  }
+  .dm .fackel::before {
+    content: '';
+    position: absolute;
+    inset: -70px -80px;
+    background: radial-gradient(closest-side, #ff9a3a4d, transparent);
+    animation: glut 1.3s ease-in-out infinite alternate;
+  }
+  .dm .fackel svg {
+    position: relative;
+    width: 46px;
+  }
+  .dm .fackel svg:first-of-type {
+    width: 40px;
+    margin-bottom: -5px;
+    transform-origin: 50% 95%;
+    animation: flackern 0.9s linear infinite;
+  }
+  .dm .fackel + .fackel svg:first-of-type {
+    animation-duration: 1.1s;
+  }
+  .dm main {
+    display: flex;
+    flex-direction: column;
+  }
+  .dm .helden .wahlbild > span {
+    font-size: 16px;
+    line-height: 20px;
+    border-width: 1px 9px 6px;
+  }
+}
+@media (min-width: 600px) and (max-width: 899px) and (min-height: 501px) {
+  .dm .helden .wahlbild > span {
+    font-size: 16px;
+    line-height: 20px;
+  }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .dm .zust button {
+    min-height: 46px;
+  }
+  .dm .zust .zeichen {
+    width: 24px;
+    height: 24px;
+  }
+  .dm .dock {
+    padding-top: 15px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dm * {
+    animation: none !important;
+  }
+}
+
+@media (max-width: 599px) and (orientation: portrait) {
+  .dm.hq {
+    grid-template-rows: auto min(calc(36dvh - 9px), 73vw) minmax(0, 1fr) var(--fuss);
+  }
+  .dm .monster {
+    row-gap: 2px;
+  }
+}
+.dm .dock {
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (max-width: 599px) and (orientation: portrait) and (max-height: 690px) {
+  .dm.hq {
+    --fuss: calc(73px + var(--zeilen) * 58px + env(safe-area-inset-bottom));
+    grid-template-rows: auto min(calc(36dvh - 40px), 73vw) minmax(0, 1fr) var(--fuss);
+  }
+  .dm main {
+    padding-block: 2px;
+  }
+  .dm .dock {
+    padding-top: 15px;
+    padding-bottom: calc(7px + env(safe-area-inset-bottom));
+  }
+  .dm .trenner {
+    height: 13px;
+    margin: 3px 0 0;
+  }
+  .dm .tasten > .los {
+    font-size: 19px;
+  }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .dm .tasten > .los {
+    font-size: 18px;
+  }
+  .dm .helden .wahlbild > span {
+    font-size: 12.5px;
+    letter-spacing: -0.04em;
+  }
+  .dm .zust {
+    gap: 0;
+  }
+  .dm .zust button {
+    min-width: 44px;
+    padding: 0;
+    font-size: 13px;
+  }
+  .dm .dock {
+    padding-inline: 10px;
+  }
+  .dm .ziele > button {
+    font-size: 15px;
+  }
+  .dm .ziele > .anderes {
+    padding: 0 2px;
+  }
+}
+@media (min-width: 900px) and (max-width: 1240px) and (min-height: 600px) {
+  .dm .helden .wahlbild > span {
+    font-size: 13.5px;
+  }
+}
+
+@media (min-width: 900px) and (max-width: 1100px) and (min-height: 600px) {
+  .dm .helden .wahlbild > span {
+    font-size: 12.5px;
+  }
+}
+@media (max-width: 350px) {
+  .dm :is(.wappen, .buch),
+  .dm .wen:has(.kraft) .fass {
+    display: none;
+  }
+}

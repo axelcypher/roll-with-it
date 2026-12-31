@@ -59,8 +59,10 @@ import {
   useStory,
 } from './quest-parts.tsx';
 import { RuleSets } from './quest-rules.tsx';
+import { BackIcon, BookIcon, CameraIcon, Crest, DiceIcon, Divider, Ring, Sign, SwordIcon, Torch, TrimDefs } from './quest-trim.tsx';
 import './quest.css';
 import './quest-dm.css';
+import './quest-trim.css';
 
 type Pick = { fig: string; moved?: boolean } | { item: string } | { sq: Sq; x: number; y: number } | { wall: string } | null;
 type Panel = '' | 'wurf' | 'arten' | 'angriff' | 'werte' | 'mehr' | 'zuege' | 'foto';
@@ -70,19 +72,15 @@ const Icon = ({ d, name }: { d: string; name?: string }) => (
     <path d={d} />
   </svg>
 );
-const Sword = () => (
-  <Icon
-    name="schwert"
-    d="M20 3L10.500 12.500M20 3L15.500 3.500L8.500 10.500L12.500 14.500L19.500 7.500ZM6 11.500L11.500 17M8.500 14.500L4 19"
-  />
-);
-const BACK = 'M8 4L3.500 8.500L8 13M4 8.500H14.500A5.500 5.500 0 0 1 14.500 19.500H9';
-const DICE = 'M12 2.500L20.500 7V17L12 21.500L3.500 17V7ZM3.500 7L12 11.500L20.500 7M12 11.500V21.500';
-const CAMERA = 'M3 8H7.500L9 5.500H15L16.500 8H21V19H3ZM12 16.500A3.500 3.500 0 1 0 12 9.500A3.500 3.500 0 0 0 12 16.500Z';
 const DOOR = 'M6 21V8A6 6 0 0 1 18 8V21ZM3 21H21M14.500 13V14.500';
-const SIGNS: Record<string, string> = { schläft: 'Zz', 'setzt aus': 'II', gestärkt: '▲', geschwächt: '▼', geschützt: '◆' };
 const brief = (kind: string) =>
   kind.replace('Anderes Monster', 'Anderes').replace('Abscheulichkeit', 'Abscheul.').replace('Schreckenskrieger', 'Krieger');
+const Head = ({ f }: { f: Fig }) => (
+  <b class="fass">
+    <Face name={faceOf(f)} />
+    <Ring hero={f.side === 'held'} />
+  </b>
+);
 const alive = (f: Fig) => f.hp > 0;
 
 /** A figure in the overview: the picture picks it, the heart takes a point away. */
@@ -115,9 +113,15 @@ function Stone({
         aria-label={[`${f.name} wählen`, ...(f.states ?? []), ...(ask ? ['zu prüfen'] : [])].join(', ')}
         onClick={pick}
       >
-        <Face name={faceOf(f)} />
+        <Head f={f} />
         {n && <i>{n}</i>}
-        {!!f.states?.length && <em>{f.states.map((s) => SIGNS[s] ?? '•').join('')}</em>}
+        {!!f.states?.length && (
+          <em>
+            {f.states.map((s) => (
+              <Sign key={s} s={s} />
+            ))}
+          </em>
+        )}
         {ask && <u>?</u>}
         {f.side === 'held' && <span>{f.name}</span>}
       </button>
@@ -410,7 +414,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
 
   const back = (
     <button class="rund" data-oft aria-label={q.undo ? `Rückgängig: ${q.undo.text}` : 'Rückgängig'} disabled={!q.undo} onClick={undo}>
-      <Icon d={BACK} />
+      <BackIcon />
     </button>
   );
   const top = (name: string, small: preact.ComponentChildren, face?: preact.ComponentChildren, right?: preact.ComponentChildren) => (
@@ -588,7 +592,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
     );
     return (
       <>
-        {top(called(f), 'Werte', <Face name={faceOf(f)} />)}
+        {top(called(f), 'Werte', <Head f={f} />)}
         <div class="viel">
           {value('Körperkraft, höchstens', 'max', 1)}
           {value('Intelligenz', 'mind')}
@@ -709,7 +713,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
               {[f.at ? nameOf(f.at) : 'nicht auf dem Brett', f.hid && 'verdeckt', f.note].filter(Boolean).join(', ')}
             </>
           ),
-          <Face name={faceOf(f)} />,
+          <Head f={f} />,
           <span class="kraft">
             <button data-oft aria-label="Ein Punkt weniger" disabled={!f.hp} onClick={() => points(f, -1)}>
               −
@@ -727,7 +731,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
         {alive(f) && !doubt && (
           <>
             <div class="ziele">
-              <Sword />
+              <SwordIcon />
               {beside.slice(0, 3).map(({ o }) => goal(f, o))}
               <button class="anderes" onClick={() => setPanel('angriff')}>
                 {beside.length ? 'Anderes Ziel' : 'Angriff auf …'}
@@ -740,7 +744,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
                   aria-pressed={states.includes(s)}
                   onClick={() => set(f, { states: states.includes(s) ? states.filter((x) => x !== s) : [...states, s] })}
                 >
-                  <i>{SIGNS[s] ?? '•'}</i>
+                  <Sign s={s} />
                   {s}
                 </button>
               ))}
@@ -761,7 +765,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
           )}
           {!doubt && (
             <button class="rund" aria-label="Würfeln" onClick={() => setPanel('wurf')}>
-              <Icon d={DICE} />
+              <DiceIcon />
             </button>
           )}
           <button onClick={() => setPanel('werte')}>Werte</button>
@@ -1000,7 +1004,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
     const all = foes(f);
     return (
       <>
-        {top(called(f), 'greift an. Tipp auf das Ziel, dann wird gewürfelt.', <Face name={faceOf(f)} />)}
+        {top(called(f), 'greift an. Tipp auf das Ziel, dann wird gewürfelt.', <Head f={f} />)}
         <Count label="Angriff, Würfel" n={Math.max(1, f.attack + plus[0])} min={1} max={12} set={(n) => setPlus([n - f.attack, plus[1]])} />
         <Count label="Abwehr, mehr oder weniger" n={plus[1]} min={-6} max={6} set={(n) => setPlus([plus[0], n])} />
         {skillsOf(f.kind) && <p class="still">{skillsOf(f.kind)}</p>}
@@ -1076,7 +1080,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
     return (
       <>
         <div class="wen">
-          <Face name={faceOf(f)} />
+          <Head f={f} />
           <p class="zugsatz">
             <strong>{called(f)}</strong> {said.filter(Boolean).join(m.first === 'angreifen' ? ', dann ' : ' und ')}
             <small>
@@ -1168,7 +1172,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
               <strong>{turning.name}</strong>
               {near.length ? (
                 <>
-                  <Sword />
+                  <SwordIcon />
                   {near.slice(0, 3).map(({ o }) => goal(turning, o))}
                 </>
               ) : (
@@ -1179,7 +1183,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
           <div class="tasten">
             {back}
             <button class="rund" aria-label="Würfeln" onClick={() => setPanel('wurf')}>
-              <Icon d={DICE} />
+              <DiceIcon />
             </button>
             <button
               class="rund"
@@ -1187,7 +1191,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
               disabled={photos.busy}
               onClick={() => (q.want === 'hand' ? photo('zwischendurch') : setPanel('foto'))}
             >
-              <Icon d={CAMERA} />
+              <CameraIcon />
             </button>
             {onward()}
           </div>
@@ -1252,11 +1256,15 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
       class={['hq dm', light && 'light', busy && 'tut', panel === 'mehr' && 'gross'].filter(Boolean).join(' ')}
       style={`--zeilen:${lines}`}
     >
+      <TrimDefs />
       <header>
         <a class="zurueck" href="/?spiel" aria-label="Zur Auswahl der Spiele">
           ‹
         </a>
-        <h1>DM</h1>
+        <h1>
+          <Crest />
+          DM
+        </h1>
         <div class="runde">
           <button aria-label="Eine Runde zurück" disabled={q.round < 2} onClick={() => act({ type: 'round', by: -1 })}>
             −
@@ -1271,6 +1279,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
           aria-expanded={panel === 'mehr'}
           onClick={() => (setPick(null), setAdding(''), setPanel(panel === 'mehr' ? '' : 'mehr'))}
         >
+          <BookIcon />
           Mehr
         </button>
       </header>
@@ -1298,6 +1307,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
         <section class="helden" aria-label="Helden">
           {heroes.map((f) => stone(f))}
         </section>
+        <Divider />
         <section class="monster" aria-label="Monster">
           {sorted.map(stone)}
           <div class="stein plus">
@@ -1320,6 +1330,10 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
         </div>
         {more && <section class="monster leise">{(more === 'tot' ? dead : hidden).map(stone)}</section>}
         {q.seen && <p class="still gelesen">{q.seen}</p>}
+        <div class="fackeln">
+          <Torch />
+          <Torch />
+        </div>
       </main>
       <div class="dock" onClickCapture={guard}>
         {dock()}

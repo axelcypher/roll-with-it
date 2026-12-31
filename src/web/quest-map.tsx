@@ -5,6 +5,7 @@ import { type Fig, H, type Item, type Move, type QuestView, W, nameOf } from '..
 import { paintBoard } from './paint/board.js';
 import { TRAPS, furniture } from './paint/furniture.ts';
 import { RUBBLE, THINGS, dark, faceOf, hurt, kopf, mid, ownFace, spotOf } from './quest-parts.tsx';
+import { MapIcon } from './quest-trim.tsx';
 
 export type Sq = [number, number];
 export type Hit = { fig?: Fig; at: Sq; x: number; y: number };
@@ -72,11 +73,20 @@ export function QuestMap({
     what: '' | 'pull' | 'drag' | 'push' | 'zoom';
     timer: number;
   } | null>(null);
-  const all = Math.min(size[0] / W, size[1] / H);
-  const clamp = (v: View): View => {
+  const EDGE = 8; // pixels under the frame
+  const all = Math.min((size[0] - 2 * EDGE) / W, (size[1] - 2 * EDGE) / H);
+  // whoever pushes by hand can also get at the squares under the button at the top right
+  const clamp = (v: View, free = false): View => {
     const s = Math.max(all, Math.min(64, v.s));
-    const [w, h] = [size[0] / s, size[1] / s];
-    return { s, x: w >= W ? (W - w) / 2 : Math.max(0, Math.min(W - w, v.x)), y: h >= H ? (H - h) / 2 : Math.max(0, Math.min(H - h, v.y)) };
+    const within = (at: number, seen: number, long: number, before: number, after: number) => {
+      const [lo, hi] = [-before / s, long - seen / s + after / s];
+      return lo > hi ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, at));
+    };
+    return {
+      s,
+      x: within(v.x, size[0], W, EDGE, free ? 160 : EDGE),
+      y: within(v.y, size[1], H, free ? 64 : EDGE, EDGE),
+    };
   };
   useEffect(() => {
     const ro = new ResizeObserver(([e]) => setSize([e!.contentRect.width, e!.contentRect.height]));
@@ -200,7 +210,9 @@ export function QuestMap({
       const r = box.current!.getBoundingClientRect();
       const to = s.view.s * (Math.hypot(f[0]![0] - f[1]![0], f[0]![1] - f[1]![1]) / s.gap);
       const k = Math.max(all, Math.min(64, to));
-      return setView(clamp({ s: k, x: s.x - ((f[0]![0] + f[1]![0]) / 2 - r.left) / k, y: s.y - ((f[0]![1] + f[1]![1]) / 2 - r.top) / k }));
+      return setView(
+        clamp({ s: k, x: s.x - ((f[0]![0] + f[1]![0]) / 2 - r.left) / k, y: s.y - ((f[0]![1] + f[1]![1]) / 2 - r.top) / k }, true),
+      );
     }
     if (s.what === 'pull') {
       const [px, py] = place(e.clientX, e.clientY);
@@ -220,7 +232,7 @@ export function QuestMap({
         x: e.clientX,
         y: e.clientY,
       });
-    if (s.what === 'push') setView(clamp({ s: s.view.s, x: s.view.x - dx / s.view.s, y: s.view.y - dy / s.view.s }));
+    if (s.what === 'push') setView(clamp({ s: s.view.s, x: s.view.x - dx / s.view.s, y: s.view.y - dy / s.view.s }, true));
   };
   const up = (e: PointerEvent) => {
     const s = start.current;
@@ -251,7 +263,7 @@ export function QuestMap({
     const r = box.current!.getBoundingClientRect();
     const [x, y] = place(e.clientX, e.clientY);
     const s = Math.max(all, Math.min(64, view.s * Math.exp(-e.deltaY / 500)));
-    setView(clamp({ s, x: x - (e.clientX - r.left) / s, y: y - (e.clientY - r.top) / s }));
+    setView(clamp({ s, x: x - (e.clientX - r.left) / s, y: y - (e.clientY - r.top) / s }, true));
   };
   const lifted = held && q.figs.find((f) => f.id === held.id);
   const thing = held && q.items.find((i) => i.id === held.id);
@@ -444,8 +456,9 @@ export function QuestMap({
           )}
         </svg>
       </div>
-      <button class="naeher" aria-pressed={!whole} onClick={() => setWhole(!whole)}>
-        {whole ? 'Zum Kampf' : 'Ganzes Brett'}
+      <button class="naeher" aria-label={whole ? 'Zum Kampf' : 'Ganzes Brett'} aria-pressed={!whole} onClick={() => setWhole(!whole)}>
+        <MapIcon />
+        {!whole && 'Ganzes Brett'}
       </button>
       {children}
       {held && (
