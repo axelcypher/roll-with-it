@@ -16,33 +16,106 @@ const EDGE = 1600; // pixels of the longer side of a photo
 
 const when = (at: number) => new Date(at).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' });
 /** A JPEG small enough to send, as base64. */
-async function shrink(file: File): Promise<string> {
-  const picture = await createImageBitmap(file, { imageOrientation: 'from-image' });
-  const scale = Math.min(1, EDGE / Math.max(picture.width, picture.height));
+function jpeg(from: CanvasImageSource, width: number, height: number): string {
+  const scale = Math.min(1, EDGE / Math.max(width, height));
   const canvas = document.createElement('canvas');
-  canvas.width = Math.round(picture.width * scale);
-  canvas.height = Math.round(picture.height * scale);
-  canvas.getContext('2d')!.drawImage(picture, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL('image/jpeg', 0.85).split(',')[1]!;
+  canvas.width = Math.round(width * scale);
+  canvas.height = Math.round(height * scale);
+  canvas.getContext('2d')!.drawImage(from, 0, 0, canvas.width, canvas.height);
+  const text = canvas.toDataURL('image/jpeg', 0.85).split(',')[1]!;
+  canvas.width = canvas.height = 0; // gives the memory back at once
+  return text;
+}
+async function shrink(file: File): Promise<string> {
+  // already small when it is decoded: a phone may not have the memory for the whole picture
+  const picture = await createImageBitmap(file, { imageOrientation: 'from-image', resizeWidth: EDGE, resizeQuality: 'medium' });
+  try {
+    return jpeg(picture, picture.width, picture.height);
+  } finally {
+    picture.close();
+  }
+}
+
+/**
+ * The camera inside the page. With the camera app of the phone in front, Android may end the browser for want of memory,
+ * and then the photo is gone.
+ */
+function Camera({ take, close }: { take: (photo: string) => void; close: () => void }) {
+  const video = useRef<HTMLVideoElement>(null);
+  const [state, setState] = useState<'wait' | 'on' | 'none'>('wait');
+  useEffect(() => {
+    let stream: MediaStream | null = null;
+    let gone = false;
+    const stop = () => stream?.getTracks().forEach((t) => t.stop());
+    (async () => {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+        });
+        if (gone) return stop();
+        video.current!.srcObject = stream;
+        await video.current!.play();
+        setState('on');
+      } catch {
+        stop();
+        if (!gone) setState('none');
+      }
+    })();
+    return () => {
+      gone = true;
+      stop();
+    };
+  }, []);
+  return (
+    <div class="kamera" role="dialog" aria-label="Foto vom Brett">
+      <video ref={video} playsInline muted />
+      {state !== 'on' && (
+        <p>
+          {state === 'wait' ? 'Kamera startet …' : 'Die Kamera geht hier nicht. Erlaub sie im Browser oder nimm ein Foto aus der Galerie.'}
+        </p>
+      )}
+      <div class="knoepfe">
+        <button onClick={close}>Abbrechen</button>
+        <label>
+          Aus der Galerie
+          <input
+            type="file"
+            accept="image/*"
+            onChange={async (e) => {
+              const file = e.currentTarget.files?.[0];
+              if (file) take(await shrink(file).catch(() => ''));
+            }}
+          />
+        </label>
+        <button
+          class="los"
+          disabled={state !== 'on'}
+          onClick={() => take(jpeg(video.current!, video.current!.videoWidth, video.current!.videoHeight))}
+        >
+          Auslösen
+        </button>
+      </div>
+    </div>
+  );
 }
 
 function Photo({ label, main, busy, take }: { label: string; main?: boolean; busy: boolean; take: (photo: string) => Promise<void> }) {
+  const [open, setOpen] = useState(false);
   return (
-    <label class={main ? 'los' : ''} aria-disabled={busy}>
-      {busy ? 'Einen Moment …' : label}
-      <input
-        type="file"
-        accept="image/*"
-        capture="environment"
-        disabled={busy}
-        onChange={async (e) => {
-          const input = e.currentTarget;
-          const file = input.files?.[0];
-          if (file) await take(await shrink(file).catch(() => ''));
-          input.value = '';
-        }}
-      />
-    </label>
+    <>
+      <button class={main ? 'los' : ''} disabled={busy} onClick={() => setOpen(true)}>
+        {busy ? 'Einen Moment …' : label}
+      </button>
+      {open && (
+        <Camera
+          close={() => setOpen(false)}
+          take={(photo) => {
+            setOpen(false);
+            void take(photo);
+          }}
+        />
+      )}
+    </>
   );
 }
 
