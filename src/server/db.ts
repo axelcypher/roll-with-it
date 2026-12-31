@@ -48,6 +48,9 @@ export class Db {
         id INTEGER PRIMARY KEY, run TEXT NOT NULL, round INTEGER NOT NULL, moment TEXT NOT NULL, at INTEGER NOT NULL,
         state TEXT NOT NULL, jpeg BLOB NOT NULL
       ) STRICT;
+      CREATE TABLE IF NOT EXISTS quest_save (
+        id INTEGER PRIMARY KEY, at INTEGER NOT NULL, why TEXT NOT NULL, state TEXT NOT NULL
+      ) STRICT;
       CREATE INDEX IF NOT EXISTS history_run ON history (run, kind, ref);
     `);
   }
@@ -100,6 +103,13 @@ export class Db {
   }
   shot(id: number): Uint8Array | null {
     return (this.db.prepare('SELECT jpeg FROM quest_shot WHERE id = ?').get(id) as { jpeg: Uint8Array } | undefined)?.jpeg ?? null;
+  }
+  /** Games of HeroQuest to go on with later. Nothing ever deletes them. */
+  addSave(why: string, state: string): number {
+    return Number(this.db.prepare('INSERT INTO quest_save (at, why, state) VALUES (?, ?, ?)').run(Date.now(), why, state).lastInsertRowid);
+  }
+  saves(): { id: number; at: number; why: string; state: string }[] {
+    return this.db.prepare('SELECT id, at, why, state FROM quest_save ORDER BY id DESC').all() as ReturnType<Db['saves']>;
   }
   unset(key: string) {
     this.db.prepare('DELETE FROM setting WHERE key = ?').run(key);

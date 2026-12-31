@@ -250,6 +250,19 @@ body:has(.hq.light) {
   height: 96px;
   object-fit: cover;
 }
+.hq .stand {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.hq .stand small {
+  display: block;
+  color: var(--mut);
+  font-size: 13.5px;
+}
 .hq .leiste {
   position: fixed;
   z-index: 2;

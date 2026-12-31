@@ -27,6 +27,31 @@ export const ROOMS: [number, number, number, number][] = [
   [18, 14, 20, 17],
   [21, 14, 24, 17],
 ];
+/** What the floor of each room looks like, in the order of ROOMS: how a photo from any side is read. */
+export const FLOORS = [
+  'ziegelrot',
+  'rot-grau gewürfelt',
+  'petrolblau',
+  'leuchtend rot mit Rissen',
+  'blaulila',
+  'braun-orange gemischt',
+  'violett',
+  'beigegelb mit Rissen',
+  'orangebraune Ziegel',
+  'gelbgrün',
+  'dunkelgrau, der größte Raum in der Mitte',
+  'gelb-braun gestreift',
+  'graublau, klein',
+  'blassgrün, klein',
+  'grau-rötlich gewürfelt',
+  'gelborange',
+  'hellgrau-violett',
+  'hellrot-weiß gewürfelt',
+  'goldorange Steine',
+  'rot',
+  'orange-violett',
+  'olivgrün',
+];
 
 export interface Fig {
   id: string;
@@ -57,12 +82,26 @@ export interface Shot {
   when: 'vorher' | 'nachher';
   at: number;
 }
+/** A game somebody saved, or the page did before it was replaced. */
+export interface Save {
+  id: number;
+  at: number;
+  why: 'hand' | 'laden' | 'neu';
+  round: number;
+  heroes: string;
+  monsters: number;
+}
+/** What the page gets: never the aim of the monsters. */
+export type QuestView = Quest & { saves: Save[] };
 export interface Quest {
   figs: Fig[];
   doors: string[]; // open ones: "v:x,y" is the wall to the right of a square, "h:x,y" the one below
   blocks: string[]; // "x,y": rubble or furniture nobody walks over
   want: Mind;
-  ask: { id: string; at: number; photo: boolean; by: string } | null;
+  /** `only`: a photo is read, nobody waits for moves. */
+  ask: { id: string; at: number; photo: boolean; by: string; only?: boolean } | null;
+  seen: string; // what came out of the last photo
+  unsure: string[]; // ids of figures to look at again
   plan: { by: string; moves: Move[]; note: string } | null;
   trouble: string;
   run: string; // changes with every new quest
@@ -96,6 +135,8 @@ export const freshQuest = (): Quest => ({
   blocks: [],
   want: 'hand',
   ask: null,
+  seen: '',
+  unsure: [],
   plan: null,
   trouble: '',
   run: Date.now().toString(36),
@@ -113,6 +154,8 @@ export type QuestOp =
   | { type: 'door' | 'block'; key: string }
   | { type: 'want'; want: Mind }
   | { type: 'round'; by: number }
+  | { type: 'save' }
+  | { type: 'load'; id: number }
   | { type: 'accept' | 'dismiss' | 'reset' };
 
 export const nameOf = ([x, y]: [number, number]) => String.fromCharCode(65 + x) + (y + 1);
