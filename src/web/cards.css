@@ -1,0 +1,302 @@
+/* Cards of one's own: the cards are the picture, everything around them stays plain. */
+@font-face {
+  font-family: 'Alegreya Sans';
+  font-weight: 500;
+  font-style: normal;
+  src: url('@fontsource/alegreya-sans/files/alegreya-sans-latin-500-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Alegreya Sans';
+  font-weight: 800;
+  font-style: normal;
+  src: url('@fontsource/alegreya-sans/files/alegreya-sans-latin-800-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Alegreya Sans';
+  font-weight: 900;
+  font-style: normal;
+  src: url('@fontsource/alegreya-sans/files/alegreya-sans-latin-900-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Alegreya Sans';
+  font-weight: 700;
+  font-style: italic;
+  src: url('@fontsource/alegreya-sans/files/alegreya-sans-latin-700-italic.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Alegreya Sans';
+  font-weight: 800;
+  font-style: italic;
+  src: url('@fontsource/alegreya-sans/files/alegreya-sans-latin-800-italic.woff2') format('woff2');
+}
+html,
+body {
+  margin: 0;
+}
+.kt {
+  --bg: #0a0f26;
+  --ink: #fbf6ec;
+  --mut: #b9bcd6;
+  --line: #ffffff24;
+  --gold: #ffcb7d;
+  --auf: #2b1408;
+  color-scheme: dark;
+  min-height: 100vh;
+  box-sizing: border-box;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 10px 16px calc(40px + env(safe-area-inset-bottom));
+  color: var(--ink);
+  font:
+    500 16px/1.4 Figtree,
+    system-ui,
+    sans-serif;
+}
+body:has(.kt) {
+  background: #0a0f26;
+}
+.kt.light {
+  --bg: #f4f6fb;
+  --ink: #1b1f3d;
+  --mut: #4a5276;
+  --line: #1b1f3d24;
+  --gold: #a8430f;
+  --auf: #fff;
+  color-scheme: light;
+}
+body:has(.kt.light) {
+  background: #f4f6fb;
+}
+.kt * {
+  box-sizing: border-box;
+}
+.kt :is(h1, h2, p, ul) {
+  margin: 0;
+  padding: 0;
+}
+.kt h1 {
+  font:
+    600 26px/1.2 Fraunces,
+    serif;
+  overflow-wrap: anywhere;
+}
+.kt h2 {
+  margin: 26px 0 4px;
+  font:
+    600 20px/1.2 Fraunces,
+    serif;
+}
+.kt :is(button, input, textarea) {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+.kt :is(button, summary) {
+  min-height: 44px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.kt button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.kt :focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+.kt header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+}
+.kt header h1 {
+  flex: 1;
+  min-width: 0;
+}
+.kt .zurueck {
+  width: 44px;
+  margin-left: -14px;
+  color: var(--mut);
+  font-size: 30px;
+  line-height: 44px;
+  text-align: center;
+  text-decoration: none;
+}
+.kt .hell {
+  width: 44px;
+  color: var(--mut);
+}
+.kt .link {
+  color: var(--gold);
+  text-align: left;
+  text-decoration: none;
+}
+.kt a.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.kt .still {
+  color: var(--mut);
+  font-size: 14.5px;
+}
+.kt .warn {
+  margin: 12px 0;
+  padding-left: 12px;
+  border-left: 3px solid var(--gold);
+}
+.kt .wahl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+}
+.kt .wahl button[aria-pressed] {
+  color: var(--mut);
+  border-bottom: 2px solid transparent;
+}
+.kt .wahl button[aria-pressed='true'] {
+  color: var(--ink);
+  border-color: var(--gold);
+}
+.kt canvas {
+  display: block;
+  width: 100%;
+  border-radius: 4.76% / 3.4%;
+}
+.kt ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 26px 20px;
+  margin-top: 12px;
+  list-style: none;
+}
+.kt li {
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.kt .karte {
+  display: block;
+  width: 100%;
+  margin-bottom: 8px;
+}
+.kt .zahler {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.kt .zahler button {
+  width: 48px;
+  color: var(--gold);
+  font-size: 26px;
+  line-height: 1;
+}
+.kt .zahler b {
+  min-width: 32px;
+  font-size: 20px;
+}
+.kt section {
+  margin-top: 30px;
+  border-top: 1px solid var(--line);
+}
+.kt .haken {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+.kt .haken input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--gold);
+}
+.kt summary {
+  line-height: 44px;
+  color: var(--gold);
+}
+.kt form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 4px 20px;
+}
+.kt form p {
+  flex: 1 0 100%;
+}
+.kt label:not(.haken) {
+  display: block;
+  color: var(--mut);
+  font-size: 14px;
+}
+.kt :is(input:not([type]), textarea) {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  border-bottom: 2px solid var(--mut);
+  color: var(--ink);
+  font-size: 17px;
+}
+.kt textarea {
+  padding: 8px 0;
+  line-height: 1.4;
+  resize: vertical;
+}
+.kt .zahl {
+  width: 130px;
+}
+.kt .los {
+  width: 100%;
+  min-height: 54px;
+  margin-top: 16px;
+  padding: 0 20px;
+  border-radius: 27px;
+  background: var(--gold);
+  color: var(--auf);
+  font-weight: 700;
+}
+.kt .ansicht {
+  width: min(100%, 380px);
+  margin: 6px auto 0;
+}
+.kt .ansicht .wahl {
+  justify-content: center;
+}
+.kt .regler {
+  display: grid;
+  gap: 4px;
+}
+.kt [type='range'] {
+  display: block;
+  width: 100%;
+  height: 40px;
+  accent-color: var(--gold);
+}
+.kt .texte {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px 24px;
+  margin-bottom: 20px;
+}
+.kt .texte label:not(.zahl) {
+  grid-column: 1 / -1;
+}
+.kt .texte .zahl {
+  width: auto;
+}
+@media (min-width: 820px) {
+  .kt .werkbank {
+    display: grid;
+    grid-template-columns: 380px 1fr;
+    gap: 56px;
+    align-items: start;
+  }
+  .kt .ansicht {
+    position: sticky;
+    top: 16px;
+  }
+  .kt ul {
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  }
+}

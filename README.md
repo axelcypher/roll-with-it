@@ -148,6 +148,18 @@ A camera above the board can send its pictures itself: create a key under "Mehr"
 `POST /api/heroquest/cam` with `Authorization: Bearer <key>`. With `?wann=zwischendurch`, `vorher`, `nachher` (ends the round) or `zug` it is used at once,
 otherwise it waits for the button on the phone.
 
+### Cards of your own
+
+`/karten` makes cards in the look of the game, for the same people as the board: heroes with front and back, and equipment.
+The frames are drawn for this app; nothing of the original is part of it. The page gives you a request to copy into an image
+generator, takes the picture (PNG, JPEG or WebP, also with a transparent background) and saves while you type. "PDF erstellen"
+puts the cards on A4 at 600 dpi with marks to cut along; the backs come on the page after them, turned over the long side.
+The size of a card is a setting on the page and starts at 63 × 88 mm: measure one of yours before you print.
+
+A card is `{ kind, fields, picture, view }`, and `picture` is the SHA-256 of its file. So cards and pictures can go to another
+server together, for example beside an adventure. A card that was removed stays in the database. A new kind of card is an entry
+in `src/shared/cards.ts` and a painter in `src/web/card-art.ts`.
+
 ## The adventure
 
 A small adventure to practise is built in. Your own one is a JSON file: save the current one under "Tisch einrichten"
