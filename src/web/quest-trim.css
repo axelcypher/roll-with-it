@@ -1,17 +1,17 @@
-/* The trimmings of the page of the DM, on top of quest-dm.css. The drawings in trim/ come from scripts/trim.py. */
-.dm.hq {
+/* The trimmings of both HeroQuest pages: .dm on top of quest-dm.css, .sp (players) with quest-play.css. The drawings in trim/ come from scripts/trim.py. */
+:is(.dm, .sp).hq {
   background:
     radial-gradient(90% 34% at 50% 52%, #ff9a3a24, transparent),
     url('./trim/mauer.svg') 0 0 / 216px 144px,
     #1b1513;
 }
-.dm.light {
+:is(.dm, .sp).light {
   background:
     radial-gradient(90% 34% at 50% 52%, #ffd98a66, transparent),
     url('./trim/mauer.svg') 0 0 / 216px 144px,
     #d9c9a8;
 }
-.dm > header {
+:is(.dm, .sp) > header {
   position: relative;
   z-index: 3;
   padding-bottom: 7px;
@@ -20,13 +20,13 @@
     url('./trim/bohlen.svg') 0 0 / 300px 120px,
     #4b2c17;
 }
-.dm.light > header {
+:is(.dm, .sp).light > header {
   background:
     linear-gradient(#dcb87fd9, #c39a62cc),
     url('./trim/bohlen.svg') 0 0 / 300px 120px,
     #c39a62;
 }
-.dm > header::after {
+:is(.dm, .sp) > header::after {
   content: '';
   position: absolute;
   inset: auto 0 -2px;
@@ -34,7 +34,7 @@
   background: url('./trim/kante.svg') 50% 0 / 32px 10px repeat-x;
   pointer-events: none;
 }
-.dm > header h1 {
+:is(.dm, .sp) > header h1 {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -43,15 +43,15 @@
     0 2px 0 #170b04,
     0 0 12px #ff9a3a80;
 }
-.dm .wappen {
+:is(.dm, .sp) .wappen {
   width: 33px;
   height: 38px;
 }
-.dm .runde {
+:is(.dm, .sp) .runde {
   position: relative;
   padding: 0 2px;
 }
-.dm .runde span {
+:is(.dm, .sp) .runde span {
   min-width: 104px;
   padding: 3px 14px 6px;
   margin: 0 -4px;
@@ -62,11 +62,11 @@
   text-shadow: 0 1px 2px #2a0703;
   padding: 2px 2px 3px;
 }
-.dm .runde button {
+:is(.dm, .sp) .runde button {
   color: #ffcf7a;
   text-shadow: 0 2px 2px #000;
 }
-.dm > header .link {
+:is(.dm, .sp) > header .link {
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -78,7 +78,7 @@
   width: 24px;
   height: 24px;
 }
-.dm.light > header :is(h1, .link, .runde button) {
+:is(.dm, .sp).light > header :is(h1, .link, .runde button) {
   color: #4a1d06;
   text-shadow: 0 1px 0 #ffe9bd;
 }
@@ -161,13 +161,13 @@
 .dm .monster {
   padding-top: 0;
 }
-.dm .fass {
+:is(.dm, .sp) .fass {
   position: relative;
   display: block;
   width: fit-content;
   line-height: 0;
 }
-.dm .fass .ring {
+:is(.dm, .sp) .fass .ring {
   position: absolute;
   inset: -13%;
   width: 126%;
@@ -193,7 +193,7 @@
   background: radial-gradient(closest-side, #ffb74a99 60%, transparent);
   animation: glut 1.8s ease-in-out infinite alternate;
 }
-.dm .tot .ring {
+:is(.dm, .sp) .tot .ring {
   filter: grayscale(1) brightness(0.5);
 }
 .dm .leise .stein:not(.tot) .ring {
@@ -281,13 +281,13 @@
   border: 3px dotted #d9973c;
   border-radius: 50%;
 }
-.dm .trenner {
+:is(.dm, .sp) .trenner {
   height: 20px;
   margin: 4px 0 0;
   display: grid;
   place-items: center;
 }
-.dm .trenner svg {
+:is(.dm, .sp) .trenner svg {
   width: min(100%, 420px);
   height: 22px;
   overflow: visible;
@@ -428,16 +428,16 @@
 .dm :is(.arten5, .regal) .dingbild {
   filter: drop-shadow(0 2px 2px #000b);
 }
-.dm .viel h2 {
+:is(.dm .viel, .sp main) h2 {
   display: flex;
   align-items: center;
   gap: 10px;
   color: #ffd68a;
 }
-.dm.light .viel h2 {
+:is(.dm.light .viel, .sp.light main) h2 {
   color: #6b1d10;
 }
-.dm .viel h2::after {
+:is(.dm .viel, .sp main) h2::after {
   content: '';
   flex: 1;
   height: 10px;
@@ -448,7 +448,7 @@
 }
 
 /* Torches only where there is room for them. */
-.dm .fackel {
+:is(.dm, .sp) .fackel {
   display: none;
 }
 @keyframes glut {
@@ -475,21 +475,21 @@
   }
 }
 @media (min-width: 900px) and (min-height: 600px) {
-  .dm > header {
+  :is(.dm, .sp) > header {
     min-height: 62px;
   }
-  .dm .wappen {
+  :is(.dm, .sp) .wappen {
     width: 42px;
     height: 48px;
   }
-  .dm > header h1 {
+  :is(.dm, .sp) > header h1 {
     font-size: 34px;
   }
-  .dm .runde span {
+  :is(.dm, .sp) .runde span {
     min-width: 140px;
     font-size: 27px;
   }
-  .dm .fackeln {
+  :is(.dm, .sp) .fackeln {
     flex: 1;
     min-height: 150px;
     display: flex;
@@ -497,30 +497,30 @@
     align-items: center;
     pointer-events: none;
   }
-  .dm .fackel {
+  :is(.dm, .sp) .fackel {
     position: relative;
     display: grid;
     justify-items: center;
     width: 60px;
   }
-  .dm .fackel::before {
+  :is(.dm, .sp) .fackel::before {
     content: '';
     position: absolute;
     inset: -70px -80px;
     background: radial-gradient(closest-side, #ff9a3a4d, transparent);
     animation: glut 1.3s ease-in-out infinite alternate;
   }
-  .dm .fackel svg {
+  :is(.dm, .sp) .fackel svg {
     position: relative;
     width: 46px;
   }
-  .dm .fackel svg:first-of-type {
+  :is(.dm, .sp) .fackel svg:first-of-type {
     width: 40px;
     margin-bottom: -5px;
     transform-origin: 50% 95%;
     animation: flackern 0.9s linear infinite;
   }
-  .dm .fackel + .fackel svg:first-of-type {
+  :is(.dm, .sp) .fackel + .fackel svg:first-of-type {
     animation-duration: 1.1s;
   }
   .dm main {
@@ -552,7 +552,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .dm * {
+  :is(.dm, .sp) * {
     animation: none !important;
   }
 }
