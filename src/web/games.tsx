@@ -30,10 +30,34 @@ const dungeon: Paint = async (c) => {
     c.getContext('2d')!.drawImage(img, x * square, y * square, 1.9 * square, 1.9 * square);
   }
 };
+/** The tomb from above, with whoever wakes in it. Its canvas is drawn in inches. */
+const tomb: Paint = async (c) => {
+  const { paintBoard, DEFS, figure } = await import('./paint/tomb.js');
+  const inch = c.clientWidth > 700 ? 44 : 32;
+  paintBoard(c, inch);
+  const there: [string, string, number, number][] = [
+    ['crawler', '#8fdc2e', 12.6, 8.2],
+    ['warrior', '#8fdc2e', 9.6, 6.6],
+    ['blademaster', '#b9d8ea', 11.6, 14.6],
+    ['bombard', '#b9d8ea', 15.4, 14.2],
+  ];
+  for (const [kind, ring, x, y] of there) {
+    const img = new Image(64, 64);
+    const ground = ring === '#8fdc2e' ? 'gnec' : 'gdw';
+    img.src =
+      'data:image/svg+xml,' +
+      encodeURIComponent(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 64 64"><defs>${DEFS}</defs><circle cx="32" cy="32" r="30" fill="url(#${ground})"/><g clip-path="url(#rund)">${figure(kind)}</g><circle cx="32" cy="32" r="30" fill="none" stroke="${ring}" stroke-width="2.5"/></svg>`,
+      );
+    await img.decode();
+    c.getContext('2d')!.drawImage(img, x, y, 3, 3);
+  }
+};
 /** Every game that can be played here. One more is one more line. */
 const GAMES: { name: string; text: string; href: string; look: string; paint: Paint }[] = [
   { name: 'Dungeons & Dragons', text: 'Dein Held, dein Würfel, eure Geschichte', href: '/?spiel=dnd', look: 'dnd', paint: campfire },
   { name: 'HeroQuest', text: 'Brett, Lebenspunkte und die Monster', href: '/heroquest', look: 'hq', paint: dungeon },
+  { name: 'Kill Team', text: 'Gruftwelt: dein Trupp gegen die Necrons', href: '/killteam', look: 'kt', paint: tomb },
 ];
 function Picture({ paint, light }: { paint: Paint; light: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);

@@ -86,7 +86,7 @@ function status(s: Game) {
   return 'Wen aktivierst du? Tippe jemanden an.';
 }
 
-function Acting({ s, look, choose, act }: { s: Game; look: Look; choose: (k: Deed) => void; act: Act }) {
+function Acting({ s, look, note, choose, act }: { s: Game; look: Look; note: string; choose: (k: Deed) => void; act: Act }) {
   const a = s.act!;
   const f = fig(s, a.id);
   const T = targets(s, look.mode);
@@ -94,7 +94,8 @@ function Acting({ s, look, choose, act }: { s: Game; look: Look; choose: (k: Dee
   const g = look.ghost;
   const all = options(s, f).sort((x, y) => Number(!!x.why) - Number(!!y.why));
   let hint = s.note;
-  if (look.mode === 'shoot') hint = 'Auf wen? Tippe das Ziel an.';
+  if (note) hint = note;
+  else if (look.mode === 'shoot') hint = 'Auf wen? Tippe das Ziel an.';
   else if (look.mode === 'fight') hint = 'Gegen wen?';
   else if (g) {
     if (!g.legs.length) hint = 'Über das Teleportfeld. Wer dort steht, tauscht den Platz.';
@@ -174,7 +175,7 @@ export function Play({ view, s, trouble, act, fresh }: { view: KillView; s: Game
 
   // a new step: what was planned on the old one is over, and the board shows who is busy now
   const scene = [s.act?.id, s.npo?.id, s.dice?.a, s.dice?.b].join();
-  const shown = useRef(scene);
+  const shown = useRef('');
   useEffect(() => {
     setNote('');
     setLook((o) => {
@@ -451,7 +452,6 @@ export function Play({ view, s, trouble, act, fresh }: { view: KillView; s: Game
       </div>
       <section class="tafel" ref={panel} aria-live="polite">
         {trouble && <p class="warn">{trouble}</p>}
-        {note && s.act && <p class="wink">{note}</p>}
         {s.dice ? (
           <Rolling s={s} act={act} />
         ) : s.npo ? (
@@ -459,7 +459,7 @@ export function Play({ view, s, trouble, act, fresh }: { view: KillView; s: Game
         ) : s.phase === 'strategie' && !fix ? (
           <Strategy s={s} act={act} fix={() => (setFix(true), setTab('nec'))} />
         ) : s.act ? (
-          <Acting s={s} look={look} choose={choose} act={act} />
+          <Acting s={s} look={look} note={note} choose={choose} act={act} />
         ) : (
           tabs
         )}

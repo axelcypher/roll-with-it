@@ -150,7 +150,7 @@ export function Rolling({ s, act }: { s: Game; act: Act }) {
     <Roll
       text={
         <>
-          <b class={p.side}>{p.name}</b>, {p.w} Wunden. {q.n}, ab {needs(s, p, q)}, Schaden {q.d[0]} oder {q.d[1]}
+          <b class={p.side}>{p.name}</b>, {p.w} Wunden{D.st === 0 && `. ${q.n}`}, trifft ab {needs(s, p, q)}, Schaden {q.d.join('/')}
         </>
       }
     >
@@ -163,9 +163,7 @@ export function Rolling({ s, act }: { s: Game; act: Act }) {
       <Title a={f} b={e} title="Nahkampf" text={`${f.name} gegen ${e.name}`} />
       {D.st === 0 && mine && <Weapons f={f} list={D.ws} on={D.wi} pick={(i) => act({ do: 'weapon', i })} />}
       {D.st === 0 && !mine && <Weapons f={e} list={melee} on={D.wj} pick={(i) => act({ do: 'retaliate', i })} />}
-      {D.end && (
-        <p class="fazit">{e.out || f.out ? `${e.out ? e.name : f.name} ausgeschaltet` : `${f.name} ${f.w}, ${e.name} ${e.w} Wunden`}</p>
-      )}
+      {D.end && <p class="fazit">{e.out || f.out ? `${e.out ? e.name : f.name} ausgeschaltet` : 'Beide stehen noch'}</p>}
       {D.st === 2 && !D.end && <Blows s={s} act={act} />}
       {line(f, w, A, 'a')}
       {line(e, v, B, 'd')}

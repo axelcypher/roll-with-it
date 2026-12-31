@@ -52,11 +52,10 @@ export function Strategy({ s, act, fix }: { s: Game; act: Act; fix: () => void }
   const r = s.strat;
   return (
     <>
-      <h2>Strategiephase</h2>
       {!r ? (
-        <p>Du beginnst. Die Gruft schläft, bis es laut wird.</p>
+        <p class="wink">Du beginnst. Die Gruft schläft, bis es laut wird.</p>
       ) : (
-        <p>
+        <p class="wink">
           {s.threat ? `Du ${r.a}, Gruft ${r.b}. ` : 'Die Gruft schläft noch. '}
           {r.mine ? 'Du beginnst und bekommst 1 Befehlspunkt.' : 'Die Gruft beginnt, du bekommst 2 Befehlspunkte.'}
         </p>

@@ -303,8 +303,8 @@ header svg,
 }
 .lupe {
   position: absolute;
+  top: 20px;
   right: 20px;
-  bottom: 20px;
   width: 44px;
   border: 2px solid #94865e;
   border-radius: 50%;
@@ -896,6 +896,9 @@ button.haupt {
 }
 .tor .link {
   display: block;
+  min-height: 0;
+  padding: 11px 0;
+  line-height: 1.35;
 }
 .aufstellung {
   height: 100dvh;

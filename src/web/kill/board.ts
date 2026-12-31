@@ -177,7 +177,7 @@ export class Board {
         this.tokens.set(f.id, t);
         this.layers[1]!.append(t.g);
       }
-      const asleep = s.phase === 'kampf' && !f.ready && s.act?.id !== f.id && s.npo?.id !== f.id;
+      const asleep = s.phase === 'kampf' && (f.side === 'dw' || s.threat > 0) && !f.ready && s.act?.id !== f.id && s.npo?.id !== f.id;
       t.g.setAttribute('class', `fig${f.out ? ' weg' : ''}${asleep ? ' fertig' : ''}`);
       t.g.style.transform = `translate(${f.x}px,${f.y}px)`;
       const html = token(s, look, f, Math.max(f.r, (this.tv ? w * 0.016 : SMALL) * u), u);

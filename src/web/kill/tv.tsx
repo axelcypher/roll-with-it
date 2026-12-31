@@ -28,7 +28,7 @@ export function Screen({ s, up }: { s: Game | null; up: boolean }) {
           </p>
           <div class="nr">
             {tomb.map((f) => (
-              <span key={f.id} class={f.ready ? '' : 'fertig'}>
+              <span key={f.id} class={f.ready || !s.threat ? '' : 'fertig'}>
                 <Face {...f} />
               </span>
             ))}

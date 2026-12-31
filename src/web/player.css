@@ -567,6 +567,15 @@ body {
 .spiele nav .hq::after {
   background: linear-gradient(#0a070500 35%, #0a0705e6 90%), radial-gradient(60% 90% at 62% 40%, #ffb34714, #07060fc0);
 }
+.spiele nav .kt canvas {
+  inset: -12%;
+  width: 124%;
+  height: 124%;
+  transform: rotate(4deg);
+}
+.spiele nav .kt::after {
+  background: linear-gradient(#04090800 30%, #040908e6 90%);
+}
 .spiele nav a:is(:hover, :active) canvas {
   filter: brightness(1.2);
 }
@@ -591,6 +600,24 @@ body {
     600 44px/1 Grenze,
     serif;
   color: #ffcb6b;
+}
+.spiele nav .kt span {
+  color: #d5f59a;
+  font:
+    600 42px/1 'Barlow Condensed',
+    sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.spiele nav .kt small {
+  letter-spacing: 0;
+  text-transform: none;
+}
+@font-face {
+  font-family: 'Barlow Condensed';
+  font-weight: 600;
+  font-display: swap;
+  src: url('@fontsource/barlow-condensed/files/barlow-condensed-latin-600-normal.woff2') format('woff2');
 }
 .spiele nav small {
   display: block;
@@ -631,6 +658,9 @@ body {
   }
   .spiele nav .hq span {
     font-size: 64px;
+  }
+  .spiele nav .kt span {
+    font-size: 60px;
   }
   .spiele nav small {
     font-size: 19px;
