@@ -5,7 +5,8 @@
  * Looked up on 31.12.2026. Values come from photos of the printed cards where there is one: geekdad.com (2024/01 Rogue Heir and
  * Wandering Monk, 2024/01 Rise of the Dread Moon, 2024/04 Prophecy of Telor and Spirit Queen's Torment) and elvyler.com (2024/05
  * Jungles of Delthrak). Abilities are compared with hquestmaster.com. The first box follows its rulebook. What no card confirmed
- * says so in `unsure`. The German names are translations, `card` is the English name on the card.
+ * says so in `unsure`. The Waldläufer follows a card of the table, the names of its abilities are
+ * ours. The other German names are translations, `card` is the English name on the card.
  */
 export interface Ability {
   name: string;
@@ -58,8 +59,14 @@ export const HEROES: Record<string, Hero> = {
   },
   Waldläufer: {
     values: ['Wa', 5, 3, 2, 2],
-    can: [],
-    unsure: 'Zu dieser Klasse ist keine offizielle Karte zu finden. Was auf eurer Karte steht, tragt ihr bei „Zauber dazu“ ein.',
+    limits: 'Kein Helm, keine schwere Rüstung.',
+    can: [
+      {
+        name: 'Schneller Schütze',
+        text: 'Mit einer Fernkampfwaffe: Verzichtest du auf die Bewegung, hast du dafür eine zweite Aktion.',
+      },
+      { name: 'Leichtfüßig', text: 'Du kannst immer mindestens 4 Felder weit ziehen, wenn dich nichts aufhält.' },
+    ],
   },
   Barde: {
     values: ['Bd', 5, 4, 2, 2],
