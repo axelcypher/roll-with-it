@@ -1,7 +1,22 @@
 /** Makes cards of one's own for HeroQuest, and prints them. */
 import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { type Card, type CardData, type CardKind, KINDS, SIZE, type Size, newCard, sheetOf } from '../shared/cards.ts';
+import {
+  type Back,
+  type Backs,
+  type Card,
+  type CardData,
+  type CardKind,
+  KINDS,
+  SIZE,
+  type Size,
+  type View,
+  backFor,
+  backPrompt,
+  newCard,
+  pileOf,
+  sheetOf,
+} from '../shared/cards.ts';
 import { type Side, paint } from './card-art.ts';
 import { printCards } from './card-print.ts';
 import { ApiError, api, sayError, useStored } from './common.ts';
@@ -10,7 +25,7 @@ import './cards.css';
 
 const titleOf = (c: CardData) => c.fields.name?.trim() || 'Ohne Namen';
 
-function Face({ card, side, size, width }: { card: CardData; side: Side; size: Size; width: number }) {
+function Face({ card, side, size, width, back = null }: { card: CardData; side: Side; size: Size; width: number; back?: Back | null }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [missing, setMissing] = useState(false);
   const turn = useRef(Promise.resolve());
@@ -20,12 +35,12 @@ function Face({ card, side, size, width }: { card: CardData; side: Side; size: S
     // one after the other, and only the newest: painting waits for pictures, and an old one must not come in last
     turn.current = turn.current.then(async () => {
       if (mine !== newest.current || !ref.current) return;
-      await paint(ref.current, card, side, size, width / size.w).then(
+      await paint(ref.current, card, side, size, width / size.w, { back }).then(
         (v) => setMissing(v.missing),
         () => setMissing(true),
       );
     });
-  }, [card, side, size.w, size.h, width]);
+  }, [card, side, size.w, size.h, width, back]);
   return (
     <>
       <canvas
@@ -67,10 +82,10 @@ async function upload(file: File): Promise<string> {
   return v.id;
 }
 
-function Prompt({ card }: { card: CardData }) {
+function Prompt({ name, make }: { name: string; make: (motif: string) => string }) {
   const [motif, setMotif] = useState('');
   const [copied, setCopied] = useState(false);
-  const text = KINDS[card.kind].prompt(motif.trim() || titleOf(card));
+  const text = make(motif.trim() || name);
   const copy = async (area: HTMLTextAreaElement) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -85,12 +100,7 @@ function Prompt({ card }: { card: CardData }) {
       <summary>Bildauftrag für ChatGPT</summary>
       <label>
         Was soll zu sehen sein?
-        <input
-          value={motif}
-          placeholder={titleOf(card)}
-          maxLength={200}
-          onInput={(e) => (setMotif(e.currentTarget.value), setCopied(false))}
-        />
+        <input value={motif} placeholder={name} maxLength={200} onInput={(e) => (setMotif(e.currentTarget.value), setCopied(false))} />
       </label>
       <textarea ref={area} readOnly rows={7} value={text} aria-label="Bildauftrag" />
       <button class="link" onClick={() => void copy(area.current!)}>
@@ -100,7 +110,23 @@ function Prompt({ card }: { card: CardData }) {
   );
 }
 
-function Editor({ start, size, close, out }: { start: Card; size: Size; close: (c: Card, gone?: boolean) => void; out: () => void }) {
+function Editor({
+  start,
+  size,
+  backs,
+  setBack,
+  trouble,
+  close,
+  out,
+}: {
+  start: Card;
+  size: Size;
+  backs: Backs;
+  setBack: (pile: string, b: Back | null) => void;
+  trouble: string;
+  close: (c: Card, gone?: boolean) => void;
+  out: () => void;
+}) {
   const [card, setCard] = useState<CardData>(start);
   const [side, setSide] = useState<Side>('front');
   const [state, setState] = useState<'saved' | 'busy' | 'open'>('saved');
@@ -167,11 +193,19 @@ function Editor({ start, size, close, out }: { start: Card; size: Size; close: (
       setProblem(sayError(e));
     }
   };
+  const pile = side === 'back' ? pileOf(card) : null;
+  const back = backFor(backs, card);
+  const shown = pile !== null ? back : card.picture ? { picture: card.picture, view: card.view } : null;
+  const makePrompt = pile !== null ? backPrompt : side === 'front' ? KINDS[card.kind].prompt : undefined;
+  const put = (to: Back | null) => {
+    if (pile !== null) setBack(pile, to);
+    else change(to ?? { picture: null });
+  };
   const choose = async (list: FileList | null) => {
     if (!list?.[0]) return;
     setLoading(true);
     try {
-      change({ picture: await upload(list[0]), view: { zoom: 1, x: 0, y: 0 } });
+      put({ picture: await upload(list[0]), view: { zoom: 1, x: 0, y: 0 } });
       setProblem('');
     } catch (e) {
       setProblem(sayError(e));
@@ -179,7 +213,7 @@ function Editor({ start, size, close, out }: { start: Card; size: Size; close: (
     setLoading(false);
     if (file.current) file.current.value = '';
   };
-  const slider = (label: string, key: 'zoom' | 'x' | 'y', min: number, max: number) => (
+  const slider = (label: string, key: keyof View, min: number, max: number) => (
     <label>
       {label}
       <input
@@ -187,8 +221,8 @@ function Editor({ start, size, close, out }: { start: Card; size: Size; close: (
         min={min}
         max={max}
         step={0.01}
-        value={card.view[key]}
-        onInput={(e) => change({ view: { ...now.current.card.view, [key]: Number(e.currentTarget.value) } })}
+        value={shown?.view[key] ?? 0}
+        onInput={(e) => shown && put({ ...shown, view: { ...shown.view, [key]: Number(e.currentTarget.value) } })}
       />
     </label>
   );
@@ -203,9 +237,9 @@ function Editor({ start, size, close, out }: { start: Card; size: Size; close: (
           {state === 'saved' ? 'Gespeichert' : state === 'busy' ? 'Speichert …' : problem ? 'Nicht gespeichert' : ''}
         </span>
       </header>
-      {problem && (
+      {(problem || trouble) && (
         <p class="warn" role="alert">
-          {problem}{' '}
+          {problem || trouble}{' '}
           {state === 'open' && (
             <button class="link" onClick={() => void save()}>
               Noch einmal
@@ -215,7 +249,7 @@ function Editor({ start, size, close, out }: { start: Card; size: Size; close: (
       )}
       <div class="werkbank">
         <div class="ansicht">
-          <Face card={card} side={side} size={size} width={744} />
+          <Face card={card} side={side} size={size} width={744} back={back} />
           <div class="wahl">
             <button aria-pressed={side === 'front'} onClick={() => setSide('front')}>
               Vorderseite
@@ -226,40 +260,64 @@ function Editor({ start, size, close, out }: { start: Card; size: Size; close: (
           </div>
         </div>
         <div class="felder">
-          <h2>Bild</h2>
+          {makePrompt && <h2>{pile !== null ? 'Bild der Rückseite' : 'Bild'}</h2>}
+          {pile !== null && <p class="still">Gilt für alle Karten mit „{pile}“ auf der Rückseite.</p>}
           <input ref={file} type="file" accept="image/*" hidden onChange={(e) => void choose(e.currentTarget.files)} />
-          <div class="wahl">
+          <div class="wahl" hidden={!makePrompt}>
             <button class="link" disabled={loading} onClick={() => file.current?.click()}>
-              {loading ? 'Lädt …' : card.picture ? 'Anderes Bild' : 'Bild auswählen'}
+              {loading ? 'Lädt …' : shown ? 'Anderes Bild' : 'Bild auswählen'}
             </button>
-            {card.picture && (
-              <button class="link" onClick={() => change({ picture: null })}>
+            {shown && (
+              <button class="link" onClick={() => put(null)}>
                 Ohne Bild
               </button>
             )}
           </div>
-          {card.picture && (
+          {shown && makePrompt && (
             <div class="regler">
               {slider('Größe', 'zoom', 1, 3)}
               {slider('Links und rechts', 'x', -1, 1)}
               {slider('Oben und unten', 'y', -1, 1)}
             </div>
           )}
-          <Prompt card={card} />
+          {makePrompt && <Prompt key={side} name={pile ?? titleOf(card)} make={makePrompt} />}
           <h2>Text</h2>
           <div class="texte">
             {KINDS[card.kind].fields.map((f) => {
               const own = {
                 value: card.fields[f.key] ?? '',
                 maxLength: f.max,
-                onFocus: () => setSide(f.key === 'lead' || (card.kind === 'held' && f.key === 'text') ? 'back' : 'front'),
+                onFocus: () =>
+                  setSide(f.key === 'lead' || f.key === 'back' || (card.kind === 'held' && f.key === 'text') ? 'back' : 'front'),
                 onInput: (e: { currentTarget: { value: string } }) =>
                   change({ fields: { ...now.current.card.fields, [f.key]: e.currentTarget.value } }),
               };
               return (
                 <label key={f.key} class={f.max < 4 ? 'zahl' : ''}>
                   {f.label}
-                  {f.long ? <textarea rows={5} {...own} /> : <input autocomplete="off" {...own} />}
+                  {f.options ? (
+                    <select value={own.value} onFocus={own.onFocus} onInput={own.onInput}>
+                      {f.options.map((o) => (
+                        <option key={o}>{o}</option>
+                      ))}
+                    </select>
+                  ) : f.long ? (
+                    <textarea rows={5} {...own} />
+                  ) : (
+                    <input
+                      autocomplete="off"
+                      placeholder={f.key === 'back' ? KINDS[card.kind].back : undefined}
+                      list={f.suggest?.length ? 'vorschlag' : undefined}
+                      {...own}
+                    />
+                  )}
+                  {!!f.suggest?.length && (
+                    <datalist id="vorschlag">
+                      {f.suggest.map((s) => (
+                        <option key={s} value={s} />
+                      ))}
+                    </datalist>
+                  )}
                 </label>
               );
             })}
@@ -312,6 +370,7 @@ function SizeForm({ size, set }: { size: Size; set: (s: Size) => void }) {
 function List({
   cards,
   size,
+  backs: pictures,
   setSize,
   add,
   open,
@@ -319,6 +378,7 @@ function List({
 }: {
   cards: Card[];
   size: Size;
+  backs: Backs;
   setSize: (s: Size) => void;
   add: (k: CardKind) => void;
   open: (c: Card) => void;
@@ -335,7 +395,7 @@ function List({
     setPart(0);
     setProblem('');
     try {
-      const url = URL.createObjectURL(await printCards(chosen, size, backs, setPart));
+      const url = URL.createObjectURL(await printCards(chosen, size, backs ? pictures : null, setPart));
       const a = document.createElement('a');
       a.href = url;
       a.download = 'karten.pdf';
@@ -363,7 +423,7 @@ function List({
           </button>
         </p>
       )}
-      {!cards.length && <p class="still">Noch keine Karten. Fang mit einem Helden oder einem Stück Ausrüstung an.</p>}
+      {!cards.length && <p class="still">Noch keine Karten. Such dir oben eine Art aus.</p>}
       <ul>
         {cards.map((c) => (
           <li key={c.id}>
@@ -453,7 +513,7 @@ function Join({ done }: { done: () => void }) {
 
 function App() {
   const [light, setLight] = useStored('hell', false);
-  const [data, setData] = useState<{ size: Size; cards: Card[] } | null>(null);
+  const [data, setData] = useState<{ size: Size; backs: Backs; cards: Card[] } | null>(null);
   const [inside, setInside] = useState(true);
   const [open, setOpen] = useState<Card | null>(null);
   const [gone, setGone] = useState<Card | null>(null);
@@ -463,12 +523,35 @@ function App() {
     else setProblem(sayError(e));
   };
   const load = () =>
-    api<{ size: Size; cards: Card[] }>('/api/karten').then((v) => {
+    api<{ size: Size; backs: Backs; cards: Card[] }>('/api/karten').then((v) => {
       setData(v);
       setInside(true);
       setProblem('');
     }, fail);
   useEffect(() => void load(), []);
+  const waiting = useRef(new Map<string, { timer: number; send: () => Promise<boolean> }>());
+  /** Shown at once, saved as soon as the slider rests. */
+  const setBack = (pile: string, b: Back | null) => {
+    setData((d) => {
+      if (!d) return d;
+      const others = Object.entries(d.backs).filter(([k]) => k !== pile);
+      return { ...d, backs: Object.fromEntries(b ? [...others, [pile, b]] : others) };
+    });
+    clearTimeout(waiting.current.get(pile)?.timer);
+    const send = async () => {
+      clearTimeout(waiting.current.get(pile)?.timer);
+      waiting.current.delete(pile);
+      try {
+        await api('/api/karten/back', { pile, picture: b?.picture ?? null, view: b?.view });
+        setProblem('');
+        return true;
+      } catch (e) {
+        fail(new ApiError(e instanceof ApiError ? e.status : 0, `Die Rückseite ist nicht gespeichert: ${sayError(e)}`));
+        return false;
+      }
+    };
+    waiting.current.set(pile, { timer: window.setTimeout(() => void send(), 500), send });
+  };
   const add = async (kind: CardKind) => {
     const card = newCard(kind);
     try {
@@ -485,14 +568,24 @@ function App() {
     setData((d) => d && { ...d, cards: away ? d.cards.filter((v) => v.id !== c.id) : d.cards.map((v) => (v.id === c.id ? c : v)) });
     setGone(away ? c : null);
     setOpen(null);
-    void load(); // somebody else may have made cards in the meantime
+    // somebody else may have made cards in the meantime; but what is not saved yet must not be lost to the older state
+    void Promise.all([...waiting.current.values()].map((w) => w.send())).then((ok) => (ok.every(Boolean) ? load() : undefined));
   };
   return (
     <div class={'kt' + (light ? ' light' : '')}>
       {!inside ? (
         <Join done={() => void load()} />
       ) : open ? (
-        <Editor key={open.id} start={open} size={data?.size ?? SIZE} close={close} out={() => setInside(false)} />
+        <Editor
+          key={open.id}
+          start={open}
+          size={data?.size ?? SIZE}
+          backs={data?.backs ?? {}}
+          setBack={setBack}
+          trouble={problem}
+          close={close}
+          out={() => setInside(false)}
+        />
       ) : (
         <>
           <header>
@@ -516,6 +609,7 @@ function App() {
             <List
               cards={data.cards}
               size={data.size}
+              backs={data.backs}
               setSize={(size) => setData({ ...data, size })}
               add={(k) => void add(k)}
               open={(c) => (setGone(null), setOpen(c), scrollTo(0, 0))}

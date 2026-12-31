@@ -2,7 +2,7 @@
  * Paints cards on a canvas: the same painter makes the preview and the print, so that both look alike.
  * Everything is laid out on 744 × 1039 units; a card of another shape keeps its content in the middle.
  */
-import { BLEED, type Card, type CardData, type Size } from '../shared/cards.ts';
+import { BLEED, type Back, type Card, type CardData, type Size, type View, pileOf } from '../shared/cards.ts';
 import bannerUrl from './cards/banner.svg?url';
 import crestUrl from './cards/crest.svg?url';
 import frameUrl from './cards/frame.svg?url';
@@ -10,6 +10,10 @@ import gearUrl from './cards/gear.jpg?url';
 import heroBackUrl from './cards/hero-back.jpg?url';
 import heroUrl from './cards/hero.jpg?url';
 import knotUrl from './cards/knot.svg?url';
+import axeUrl from './cards/sign-axe.svg?url';
+import eyeUrl from './cards/sign-eye.svg?url';
+import flameUrl from './cards/sign-flame.svg?url';
+import skullUrl from './cards/sign-skull.svg?url';
 import tableUrl from './cards/table.svg?url';
 
 const W = 744;
@@ -52,6 +56,7 @@ const art = once(async () => {
     HTMLImageElement
   >;
 });
+const SIGNS: Record<string, string> = { Totenkopf: skullUrl, Axt: axeUrl, Flamme: flameUrl, Auge: eyeUrl };
 type Art = Awaited<ReturnType<typeof art>>;
 
 const font = (c: Ctx, style: string, size: number) => void (c.font = `${style} ${size}px ${FONT}`);
@@ -72,6 +77,7 @@ interface Run {
 interface Block {
   runs: Run[];
   before?: number; // room above, in lines
+  point?: boolean; // one of a list
 }
 type Word = Run & { w: number };
 function wrap(c: Ctx, runs: Run[], size: number, max: number): { words: Word[]; space: number }[] {
@@ -104,7 +110,7 @@ function wrap(c: Ctx, runs: Run[], size: number, max: number): { words: Word[]; 
 function text(c: Ctx, blocks: Block[], x: number, y: number, max: number, height: number, size: number, centred: boolean) {
   const set = (s: number) =>
     blocks.map((b) => {
-      const lines = wrap(c, b.runs, s, max);
+      const lines = wrap(c, b.runs, s, max - (b.point ? s * 0.8 : 0));
       if (!centred || lines.length < 2) return lines;
       let [low, high] = [max / 2, max];
       for (let i = 0; i < 7; i++) {
@@ -125,10 +131,16 @@ function text(c: Ctx, blocks: Block[], x: number, y: number, max: number, height
   c.textAlign = 'left';
   let at = y;
   all.forEach((lines, i) => {
+    const inset = blocks[i]!.point ? s * 0.8 : 0;
     at += (blocks[i]!.before ?? 0) * s * 1.17;
+    if (inset) {
+      c.beginPath();
+      c.arc(x + s * 0.35, at + s * 0.62, s * 0.12, 0, 7);
+      c.fill();
+    }
     for (const l of lines) {
       const w = l.words.reduce((sum, v) => sum + v.w, 0) + l.space * (l.words.length - 1);
-      let left = centred ? x + (max - w) / 2 : x;
+      let left = centred ? x + (max - w) / 2 : x + inset;
       for (const word of l.words) {
         font(c, word.style, s);
         c.fillText(word.text, left, at + s * 0.9);
@@ -150,19 +162,36 @@ function banner(c: Ctx, a: Art, name: string, y: number, scale: number) {
   line(c, name, W / 2 + 3 * scale, y + 56 * scale, 480 * scale, '800', 56 * scale);
 }
 
-function heroFront(c: Ctx, a: Art, card: CardData, img: HTMLImageElement | null) {
-  const f = card.fields;
+/** Fills a window with a picture. */
+function cover(c: Ctx, img: HTMLImageElement, view: View, x: number, y: number, w: number, h: number, round = 0) {
+  const scale = Math.max(w / img.width, h / img.height) * view.zoom;
+  const [pw, ph] = [img.width * scale, img.height * scale];
+  c.save();
+  c.beginPath();
+  c.roundRect(x, y, w, h, round);
+  c.clip();
+  c.drawImage(img, x + ((w - pw) / 2) * (1 - view.x), y + ((h - ph) / 2) * (1 - view.y), pw, ph);
+  c.restore();
+}
+
+/** Somebody who stands behind the table with the numbers. */
+function figure(c: Ctx, card: CardData, img: HTMLImageElement | null, bottom: number) {
   if (img) {
-    const bottom = 740;
-    const scale = Math.min(W / img.width, 560 / img.height) * card.view.zoom;
+    const room = bottom - 180;
+    const scale = Math.min(W / img.width, room / img.height) * card.view.zoom;
     const [w, h] = [img.width * scale, img.height * scale];
     c.save();
     c.beginPath();
     c.rect(-W, -H, 3 * W, H + bottom + 90); // below the table nothing of the picture may show
     c.clip();
-    c.drawImage(img, (W - w) / 2 + (card.view.x * Math.max(W, w)) / 2, bottom - h + (card.view.y * Math.max(560, h)) / 2, w, h);
+    c.drawImage(img, (W - w) / 2 + (card.view.x * Math.max(W, w)) / 2, bottom - h + (card.view.y * Math.max(room, h)) / 2, w, h);
     c.restore();
   }
+}
+
+function heroFront(c: Ctx, a: Art, card: CardData, img: HTMLImageElement | null) {
+  const f = card.fields;
+  figure(c, card, img, 740);
   banner(c, a, f.name ?? '', 56, 1);
   const [x, y] = [72, 712];
   c.drawImage(a.table, x, y, 600, 178);
@@ -231,60 +260,119 @@ function heroBack(c: Ctx, a: Art, card: CardData) {
   text(c, [...(lead ? [{ runs: [{ text: lead, style: '900' }] }] : []), ...blocks], 112, 312, 520, 455, 42, true);
 }
 
+function monsterFront(c: Ctx, a: Art, card: CardData, img: HTMLImageElement | null, sign: HTMLImageElement | null) {
+  const f = card.fields;
+  const [x, y] = [72, 752];
+  figure(c, card, img, y + 28);
+  banner(c, a, f.name ?? '', 56, 1);
+  if (sign) c.drawImage(sign, 84, y - 122, 132, 132);
+  c.drawImage(a.table, x, y, 600, 178);
+  const [left, right] = [x + 16, x + 582];
+  const col = (right - left) / 5;
+  c.fillStyle = '#1c1310';
+  c.fillRect(left, y + 82, right - left, 2);
+  for (let i = 1; i < 5; i++) c.fillRect(left + i * col, y + 16, 2, 138);
+  c.fillStyle = INK;
+  const columns: [string, string, string | undefined][] = [
+    ['Bewegungs-', 'felder', f.move],
+    ['Angriffs-', 'würfel', f.attack],
+    ['Verteidigungs-', 'würfel', f.defend],
+    ['Körper-', 'kraft', f.body],
+    ['Intelligenz', '', f.mind],
+  ];
+  columns.forEach(([one, two, value], i) => {
+    const mid = left + (i + 0.5) * col + (i === 0 ? 4 : i === 4 ? -4 : 0); // away from the torn edge
+    line(c, one, mid, y + (two ? 39 : 50), col - 24, '800', 22);
+    if (two) line(c, two, mid, y + 61, col - 10, '800', 22);
+    line(c, value ?? '', mid, y + 119, col - 20, '900', 62);
+  });
+  line(c, f.group ?? '', W / 2, y + 206, 540, '800', 32);
+}
+
+/** Headings and points, for what everybody wants to look up at the table. */
+function overview(c: Ctx, card: CardData) {
+  const lines = (card.fields.text ?? '').split('\n').filter((l) => l.trim());
+  const blocks = lines.map((l): Block => {
+    const [, mark, rest] = /^\s*(#+|[-•*](?=\s))?\s*(.*)$/.exec(l)!;
+    if (mark?.startsWith('#')) return { runs: [{ text: rest!, style: '900' }], before: 0.45 };
+    return { runs: [{ text: rest!, style: '500' }], point: !!mark, before: mark ? 0.08 : 0.2 };
+  });
+  line(c, card.fields.name ?? '', W / 2, 104, 560, '800', 52);
+  text(c, blocks, 88, 148, 568, 806, 38, false);
+}
+
 function gearFront(c: Ctx, a: Art, card: CardData, img: HTMLImageElement | null) {
   const f = card.fields;
   line(c, f.name ?? '', W / 2, 103, 548, '800', 58);
   const [x, y, w, h] = [102, 154, 540, 360];
-  if (img) {
-    const scale = Math.max(w / img.width, h / img.height) * card.view.zoom;
-    const [pw, ph] = [img.width * scale, img.height * scale];
-    c.save();
-    c.beginPath();
-    c.rect(x, y, w, h);
-    c.clip();
-    c.drawImage(img, x + ((w - pw) / 2) * (1 - card.view.x), y + ((h - ph) / 2) * (1 - card.view.y), pw, ph);
-    c.restore();
-  }
+  if (img) cover(c, img, card.view, x, y, w, h);
   c.drawImage(a.frame, 94, 146, 556, 376);
   const type = f.type?.trim();
   const blocks = paragraphs(f.text ?? '', '500', type ? { text: `${type}:`, style: 'italic 800' } : undefined);
+  const flavor = f.flavor?.trim();
+  if (flavor && blocks[0]) blocks[0].before = 0.5;
+  if (flavor) blocks.unshift({ runs: [{ text: flavor, style: 'italic 700' }] });
   const price = f.price?.trim();
   text(c, [...blocks, ...(price ? [{ runs: [{ text: price, style: '800' }], before: 0.5 }] : [])], 106, 546, 532, 400, 39, false);
 }
 
-/** All pieces of equipment have the same back, so that nobody can tell them apart in a pile. */
-function gearBack(c: Ctx, a: Art) {
+/** Without a picture of its own a pile shows the coat of arms. */
+function pileBack(c: Ctx, a: Art, name: string) {
   c.drawImage(a.crest, W / 2 - 210, 270, 420, 420);
-  line(c, 'Ausrüstung', W / 2, 780, 548, '800', 84);
+  line(c, name, W / 2, 780, 548, '800', 84);
 }
 
 /**
- * Paints one side; `k` is pixels per millimetre. With `bleed` the paper goes on beyond the cut: it is mirrored there,
- * so that no edge shows.
+ * Paints one side; `k` is pixels per millimetre, `back` the picture of the pile. With `bleed` the paper goes on beyond the
+ * cut: it is mirrored there, so that no edge shows.
  */
-export async function paint(canvas: HTMLCanvasElement, card: Card | CardData, side: Side, size: Size, k: number, bleed = false) {
+export async function paint(
+  canvas: HTMLCanvasElement,
+  card: Card | CardData,
+  side: Side,
+  size: Size,
+  k: number,
+  { bleed = false, back = null }: { bleed?: boolean; back?: Back | null } = {},
+) {
   const a = await art('');
-  const img = side === 'front' && card.picture ? await load(pictureUrl(card.picture)).catch(() => null) : null;
+  const pile = side === 'back' ? pileOf(card) : null;
+  const wanted = side === 'front' ? card.picture : pile !== null ? (back?.picture ?? null) : null;
+  const img = wanted ? await load(pictureUrl(wanted)).catch(() => null) : null;
+  const signUrl = side === 'front' && card.kind === 'monster' ? SIGNS[card.fields.sign ?? ''] : undefined;
+  const sign = signUrl ? await load(signUrl) : null;
   const edge = bleed ? BLEED * k : 0;
   const [w, h] = [size.w * k, size.h * k];
   canvas.width = Math.round(w + 2 * edge);
   canvas.height = Math.round(h + 2 * edge);
   const c = canvas.getContext('2d')!;
-  const ground = card.kind === 'ausruestung' ? a.gear : side === 'front' ? a.hero : a.heroBack;
+  const bare = card.kind === 'held' || card.kind === 'monster' || card.kind === 'uebersicht';
+  const ground = pile !== null || !bare ? a.gear : side === 'front' ? a.hero : a.heroBack;
+  const whole = pile !== null && img && back && card.kind === 'monster'; // the picture goes to the edge
   c.translate(edge, edge);
   for (const i of bleed ? [-1, 1, 0] : [0])
     for (const j of bleed ? [-1, 1, 0] : [0]) {
       c.save();
       c.translate(i > 0 ? 2 * w : 0, j > 0 ? 2 * h : 0);
       c.scale(i ? -1 : 1, j ? -1 : 1);
-      c.drawImage(ground, 0, 0, w, h);
+      if (whole) cover(c, img, back.view, 0, 0, w, h);
+      else if (pile !== null && img) {
+        c.fillStyle = '#21130f';
+        c.fillRect(0, 0, w, h);
+      } else c.drawImage(ground, 0, 0, w, h);
       c.restore();
     }
+  if (pile !== null && img && back && !whole) cover(c, img, back.view, 0.045 * w, 0.045 * w, 0.91 * w, h - 0.09 * w, 0.03 * w);
   const scale = Math.min(w / W, h / H);
   c.translate((w - W * scale) / 2, (h - H * scale) / 2);
   c.scale(scale, scale);
   c.fillStyle = INK;
-  if (card.kind === 'held') side === 'front' ? heroFront(c, a, card, img) : heroBack(c, a, card);
-  else side === 'front' ? gearFront(c, a, card, img) : gearBack(c, a);
-  return { missing: !!card.picture && side === 'front' && !img };
+  if (pile !== null) {
+    if (!img) pileBack(c, a, pile);
+    else if (!whole) banner(c, a, pile, 836, 0.92);
+  } else if (side === 'back') heroBack(c, a, card);
+  else if (card.kind === 'held') heroFront(c, a, card, img);
+  else if (card.kind === 'monster') monsterFront(c, a, card, img, sign);
+  else if (card.kind === 'uebersicht') overview(c, card);
+  else gearFront(c, a, card, img);
+  return { missing: !!wanted && !img };
 }

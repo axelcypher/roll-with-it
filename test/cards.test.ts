@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { type TestContext, test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import { Db } from '../src/server/db.ts';
-import { A4, SIZE, newCard, readCard, sheetOf } from '../src/shared/cards.ts';
+import { A4, type CardKind, KINDS, SIZE, backFor, newCard, pileOf, readCard, sheetOf } from '../src/shared/cards.ts';
 import { pdfOf } from '../src/shared/pdf.ts';
 
 const PNG = Buffer.from('89504e470d0a1a0a00000000', 'hex');
@@ -47,6 +47,16 @@ test('only what belongs to a card is taken', () => {
     [c.fields.name, c.fields.attack, c.fields.fremd, c.picture, c.view],
     ['A B', '123', undefined, null, { zoom: 3, x: 0, y: 0 }],
   );
+});
+
+test('every kind can be made and read again, and an older card finds its pile', () => {
+  for (const kind of Object.keys(KINDS) as CardKind[]) assert.deepEqual(readCard(newCard(kind)), newCard(kind));
+  assert.equal(readCard({ kind: 'monster', fields: { sign: 'fremd' } })!.fields.sign, 'Ohne Zeichen');
+  const old = readCard({ kind: 'ausruestung', fields: { name: 'Seil' } })!;
+  assert.equal(pileOf(old), 'Ausrüstung');
+  assert.equal(pileOf(newCard('held')), null);
+  const odd = readCard({ kind: 'zauber', fields: { back: 'constructor' } })!;
+  assert.equal(backFor({}, odd), null, 'a pile may have any name');
 });
 
 async function start(t: TestContext) {
@@ -115,6 +125,14 @@ test('cards are saved, survive being taken away, and nobody from outside gets in
   assert.equal((await call('/api/karten/save', { card: { ...card, picture: 'a'.repeat(64) } })).status, 400);
   const picture = (await call('/api/karten/picture', PNG)).body.id;
   assert.equal((await call('/api/karten/save', { card: { ...card, picture } })).status, 200);
+
+  assert.equal((await call('/api/karten/back', { pile: ' ', picture })).status, 400);
+  assert.equal((await call('/api/karten/back', { pile: 'Seile', picture: 'a'.repeat(64) })).status, 400);
+  await call('/api/karten/back', { pile: 'Seile', picture, view: { zoom: 2 } });
+  assert.deepEqual((await list()).backs, { Seile: { picture, view: { zoom: 2, x: 0, y: 0 } } });
+  await call('/api/karten/back', { pile: 'Seile', picture: null });
+  assert.deepEqual((await list()).backs, {});
+
   const res = await fetch(`${base}/api/karten/picture?id=${picture}`, { headers: { cookie: cookie() } });
   assert.equal(res.headers.get('content-type'), 'image/png');
   assert.deepEqual(Buffer.from(await res.arrayBuffer()), PNG);

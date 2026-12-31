@@ -60,7 +60,10 @@ body {
     600 25px/1.2 Grenze,
     serif;
 }
-.kt :is(button, input, textarea) {
+.kt .wahl[hidden] {
+  display: none;
+}
+.kt :is(button, input, textarea, select) {
   font: inherit;
   color: inherit;
   background: none;
@@ -204,13 +207,17 @@ body {
   color: var(--mut);
   font-size: 15px;
 }
-.kt :is(input:not([type]), textarea) {
+.kt :is(input:not([type]), textarea, select) {
   display: block;
   width: 100%;
   min-height: 44px;
   border-bottom: 2px solid var(--mut);
   color: var(--ink);
   font-size: 17px;
+}
+.kt option {
+  color: #1c1310;
+  background: #fff;
 }
 .kt textarea {
   padding: 8px 0;
