@@ -521,50 +521,118 @@ body {
     Georgia,
     serif;
 }
+/* one painted band per game, from edge to edge */
 .spiele nav {
   flex: 1;
   display: flex;
   flex-direction: column;
+  gap: 3px;
+  margin: 0 calc(50% - 50vw) 10px;
 }
 .spiele nav a {
+  position: relative;
   flex: 1;
-  min-height: 132px;
-  max-height: 260px;
+  min-height: 190px;
+  max-height: 420px;
   display: flex;
-  align-items: center;
-  gap: 22px;
-  border-top: 1px solid var(--line);
-  color: inherit;
+  align-items: flex-end;
+  overflow: hidden;
+  background: #15110f;
+  color: #f6e9d2;
   text-decoration: none;
 }
-.spiele nav a:last-child {
-  border-bottom: 1px solid var(--line);
+.spiele nav canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
-.spiele nav a:is(:hover, :active) {
-  background: var(--hov);
+.spiele nav .dnd canvas {
+  height: 88%;
+  mask-image: linear-gradient(#000 78%, #0000);
+}
+.spiele nav .hq canvas {
+  inset: -30%;
+  width: 160%;
+  height: 160%;
+  transform: rotate(-7deg);
+}
+.spiele nav a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(#0a070500 25%, #0a0705e6 88%);
+}
+.spiele nav .hq::after {
+  background: linear-gradient(#0a070500 35%, #0a0705e6 90%), radial-gradient(60% 90% at 62% 40%, #ffb34714, #07060fc0);
+}
+.spiele nav a:is(:hover, :active) canvas {
+  filter: brightness(1.2);
 }
 .spiele nav a:focus-visible {
-  outline: 2px solid var(--gold);
-  outline-offset: -2px;
-}
-.spiele nav svg {
-  flex: none;
-  width: 60px;
-  height: 60px;
-  color: var(--gold);
+  outline: 3px solid #ffb74a;
+  outline-offset: -3px;
 }
 .spiele nav span {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 0 20px 16px;
   font:
-    600 26px/1.2 Fraunces,
+    600 34px/1.1 Fraunces,
     Georgia,
     serif;
 }
+.spiele nav .hq span {
+  font:
+    600 44px/1 Grenze,
+    serif;
+  color: #ffcb6b;
+}
 .spiele nav small {
   display: block;
-  margin-top: 6px;
-  color: var(--mut);
+  margin-top: 5px;
+  color: #e3d3b8;
   font:
     500 16px/1.4 Figtree,
     system-ui,
     sans-serif;
+}
+@font-face {
+  font-family: Grenze;
+  font-weight: 600;
+  font-display: swap;
+  src: url('@fontsource/grenze-gotisch/files/grenze-gotisch-latin-600-normal.woff2') format('woff2');
+}
+
+/* wide: the bands stand side by side */
+@media (min-width: 760px) {
+  .sp.spiele {
+    max-width: none;
+    padding-inline: 5vw;
+  }
+  .spiele > h1 {
+    font-size: 48px;
+  }
+  .spiele nav {
+    flex-direction: row;
+    gap: 6px;
+    margin-inline: -5vw;
+  }
+  .spiele nav a {
+    max-height: none;
+  }
+  .spiele nav span {
+    padding: 0 5vw 34px;
+    font-size: 46px;
+  }
+  .spiele nav .hq span {
+    font-size: 64px;
+  }
+  .spiele nav small {
+    font-size: 19px;
+  }
 }

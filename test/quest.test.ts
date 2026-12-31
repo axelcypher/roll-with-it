@@ -7,7 +7,7 @@ import { type TestContext, test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import { Db } from '../src/server/db.ts';
 import { QuestBoard } from '../src/server/quest.ts';
-import { type Quest, freshQuest, planMoves, stops } from '../src/shared/quest.ts';
+import { MONSTERS, type Quest, freshQuest, planMoves, pub, roomAt, stops } from '../src/shared/quest.ts';
 
 type Json = Record<string, any>;
 const JPEG = '/9j/4AAQSkZJRgABAQ==';
@@ -530,4 +530,33 @@ test('a photo goes to the helper with the figures of the table and in larger pie
     ['Bildverzeichnis', ...Array(4).fill('Vergrößerter, überlappender Ausschnitt aus dem Foto vom Brett')],
   );
   assert.ok(job.more.every((p: { data: string }) => p.data === JPEG));
+});
+
+test('what a photo leaves open is settled figure by figure', (t) => {
+  const { quest } = table(t);
+  const fig = (id: string) => quest.state.figs.find((f) => f.id === id)!;
+  quest.take('pc', ['claude'], true);
+  quest.read(JPEG);
+  const job = quest.take('pc', ['claude'], true)!;
+  const figuren = [
+    { id: 'h1', feld: 'H11', sicher: false, oder: 'H12' },
+    { id: 'h2', feld: 'G16', sicher: true, oder: 'G17' },
+    { art: 'Anderes Monster', feld: 'G14', sicher: false },
+  ];
+  quest.answered(job.id, { text: JSON.stringify({ figuren }) });
+  const m = quest.state.figs.at(-1)!.id;
+  assert.deepEqual([quest.state.unsure, quest.state.maybe], [['h1', m], { h1: [7, 11] }]);
+  assert.ok(!quest.state.seen!.includes('Barbar'));
+  // the same square again means: right
+  quest.apply({ type: 'set', id: 'h1', to: { at: [7, 10] } });
+  assert.deepEqual([quest.state.unsure, pub(quest.state).maybe], [[m], {}]);
+  // another kind brings its values and its name, its square is still open
+  quest.apply({ type: 'set', id: m, to: { kind: 'Ork' } });
+  assert.deepEqual([fig(m).name, fig(m).kind, fig(m).max, quest.state.unsure], ['Ork 1', 'Ork', MONSTERS.Ork![1], [m]]);
+  quest.apply({ type: 'set', id: m, to: { kind: 'Einhorn' } });
+  assert.equal(fig(m).kind, 'Ork');
+});
+
+test('the square where two printed rooms meet belongs to the red one', () => {
+  assert.equal(roomAt(17, 13), roomAt(16, 14));
 });

@@ -1,6 +1,6 @@
 {
   "name": "roll-with-it",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "private": true,
   "description": "Live help for game masters: what a player tries, what to ask, what to roll, what to read aloud",
   "license": "MIT",
@@ -32,6 +32,7 @@
     "sherpa-onnx-node": "^1.12.20"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.25.0"
+    "@anthropic-ai/sdk": "^1.25.0",
+    "@fontsource/grenze-gotisch": "^6.0.2"
   }
 }

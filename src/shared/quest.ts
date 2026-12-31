@@ -140,6 +140,7 @@ export interface Quest {
   ask: { id: string; at: number; photo: boolean; by: string; only?: boolean } | null;
   seen: string; // what came out of the last photo
   unsure: string[]; // ids of figures to look at again
+  maybe?: Record<string, [number, number]>; // where else such a figure may stand
   plan: { id: string; by: string; moves: Move[]; note: string; tell: string } | null;
   trouble: string;
   run: string; // changes with every new quest
@@ -241,7 +242,8 @@ export function squareOf(text: unknown): [number, number] | null {
   const y = Number(m[2]) - 1;
   return y >= 0 && y < H ? [x, y] : null;
 }
-export const roomAt = (x: number, y: number) => ROOMS.findIndex(([a, b, c, d]) => x >= a && x <= c && y >= b && y <= d);
+/** Where two rooms overlap the later one lies on top, as it is printed. */
+export const roomAt = (x: number, y: number) => ROOMS.findLastIndex(([a, b, c, d]) => x >= a && x <= c && y >= b && y <= d);
 /** The key of the edge between two squares side by side. */
 export const edge = ([ax, ay]: [number, number], [bx, by]: [number, number]) =>
   ax === bx ? `h:${ax},${Math.min(ay, by)}` : `v:${Math.min(ax, bx)},${ay}`;
@@ -276,7 +278,10 @@ export function sight([x, y]: [number, number]): [number, number][] {
   const room = roomAt(x, y);
   if (room >= 0) {
     const [a, b, c, d] = ROOMS[room]!;
-    return Array.from({ length: (c - a + 1) * (d - b + 1) }, (_, n) => [a + (n % (c - a + 1)), b + Math.floor(n / (c - a + 1))]);
+    return Array.from({ length: (c - a + 1) * (d - b + 1) }, (_, n): [number, number] => [
+      a + (n % (c - a + 1)),
+      b + Math.floor(n / (c - a + 1)),
+    ]).filter((s) => roomAt(...s) === room);
   }
   const all: [number, number][] = [[x, y]];
   for (const [dx, dy] of [
@@ -335,6 +340,7 @@ export function pub(q: Quest): Quest {
     doors: q.doors.filter((k) => sides(k).some((s) => isOpen(q, s))),
     blocks: q.blocks.filter((k) => isOpen(q, square(k))),
     unsure: q.unsure.filter(seen),
+    maybe: Object.fromEntries(Object.entries(q.maybe ?? {}).filter(([id]) => q.unsure.includes(id) && seen(id))),
     plan: q.plan && { ...q.plan, moves: q.plan.moves.filter((m) => seen(m.id)) },
   };
 }
