@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import { Db } from '../src/server/db.ts';
@@ -51,11 +54,11 @@ test('a move against the rules is replaced', () => {
   }
 });
 
-async function start(t: TestContext) {
+async function start(t: TestContext, figures = '') {
   const db = new Db(':memory:');
   const app = createApp(db, {
     ...{ dist: '/nowhere', version: 'test', apiKey: 'key', setupCode: 'SETUP-CODE', publicUrl: '', trustProxy: false, modelDir: '' },
-    ...{ gamesDir: '/nowhere', threads: 1, eventHelper: 'Bote', clientHeader: 'x-mcp-agent' },
+    ...{ figures, gamesDir: '/nowhere', threads: 1, eventHelper: 'Bote', clientHeader: 'x-mcp-agent' },
   });
   await new Promise<void>((done) => app.server.listen(0, '127.0.0.1', done));
   t.after(() => {
@@ -190,7 +193,7 @@ test('the photo and the board also come over MCP', async (t) => {
   await new Promise((r) => setTimeout(r, 100));
   await ask({ photo: JPEG });
   const { content, structuredContent: seen } = await waiting;
-  assert.equal(content[1].data, JPEG);
+  assert.equal(content[2].data, JPEG);
   assert.equal(
     (await call('heroquest_antworte', { anfrage: seen.anfrage, zuege: [{ id: 'm1', nach: 'M10' }] })).structuredContent.status,
     'angenommen',
@@ -500,4 +503,29 @@ test('a camera above the board sends its pictures with a key of its own', async 
   assert.equal((await ask({ cam: true, when: 'vorher' })).status, 200);
   assert.equal(await send(key, '?wann=nachher'), 200);
   assert.deepEqual([state().shots.length, state().round], [2, 2]);
+});
+
+test('a photo goes to the helper with the figures of the table and in larger pieces', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'rwi-figures-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'figuren.jpg'), Buffer.from(JPEG, 'base64'));
+  writeFileSync(join(dir, 'notes.txt'), 'no picture');
+  const { app, post, op, ask, place } = await start(t, dir);
+  await place();
+  await op({ type: 'want', want: 'claude' });
+  const auth = { authorization: 'Bearer ' + app.auth.issue('helper', 'PC') };
+  const next = () => post('/api/helper/play/next', { can: ['claude'], sees: true }, auth);
+  const waiting = next();
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal((await ask({ photo: JPEG, parts: [JPEG] })).status, 400);
+  assert.equal((await ask({ photo: JPEG, parts: [JPEG, JPEG, JPEG, 'x'] })).status, 400);
+  await ask({ photo: JPEG, parts: [JPEG, JPEG, JPEG, JPEG] });
+  await waiting;
+  const { job } = (await next()).body;
+  assert.equal(job.image, JPEG);
+  assert.deepEqual(
+    job.more.map((p: { text: string }) => p.text.split(':')[0]),
+    ['Bildverzeichnis', ...Array(4).fill('Vergrößerter, überlappender Ausschnitt aus dem Foto vom Brett')],
+  );
+  assert.ok(job.more.every((p: { data: string }) => p.data === JPEG));
 });

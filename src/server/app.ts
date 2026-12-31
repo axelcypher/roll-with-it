@@ -1,6 +1,6 @@
 /** Everything over HTTP: pages, signing in, and to which game a request belongs. */
 import { randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
@@ -13,7 +13,7 @@ import type { post } from './events.ts';
 import { type Game, createGame } from './game.ts';
 import { Oidc, type OidcConfig, OidcError, SIGN_IN_MS } from './oidc.ts';
 import type { PaidConfig } from './paid.ts';
-import { type Actor, QuestBoard } from './quest.ts';
+import { type Actor, PARTS, QuestBoard } from './quest.ts';
 import { type Ctx, HEADERS, type Handler, Refused, body, cookies, json, readJson } from './web.ts';
 
 export interface Config {
@@ -24,6 +24,7 @@ export interface Config {
   publicUrl: string; // for the link and the QR code; empty = the address of the page
   trustProxy: boolean;
   modelDir: string; // empty = no speech recognition
+  figures?: string; // directory with photos of the figures for HeroQuest
   threads: number;
   eventHelper: string; // how the helper behind the event is called at the table
   clientHeader: string;
@@ -52,6 +53,21 @@ const TOKEN: [path: RegExp, token: (c: Ctx) => string | undefined][] = [
   [/^\/api\/play\//, (c) => cookies(c.req).rwi_player],
   [/^\/api\/helper\//, (c) => c.req.headers.authorization?.replace(/^Bearer /, '')],
 ];
+
+/** The photos of the figures, read again every time, so that a new one counts at once. */
+function figures(dir = ''): string[] {
+  if (!dir) return [];
+  try {
+    const names = readdirSync(dir).filter((n) => /\.jpe?g$/i.test(n));
+    return names
+      .sort()
+      .slice(0, 4)
+      .map((n) => readFileSync(join(dir, n)).toString('base64'));
+  } catch (e) {
+    console.error('The photos of the figures cannot be read:', e instanceof Error ? e.message : e);
+    return [];
+  }
+}
 
 export function createApp(db: Db, cfg: Config) {
   let oidc: Oidc | null = null;
@@ -82,6 +98,7 @@ export function createApp(db: Db, cfg: Config) {
    */
   const quest = new QuestBoard(db);
   const main = createGame(db, cfg, ears, '', !!accounts, { mcp, helpElsewhere: helpElsewhere(''), quest });
+  quest.figures = () => figures(cfg.figures);
   quest.events = main.events;
   quest.wake = () => helped().practice.wake();
   games.set('', main);
@@ -270,18 +287,21 @@ export function createApp(db: Db, cfg: Config) {
     },
     'POST /api/heroquest/ask': async (c) => {
       const may = needQuester(c);
-      const { photo: sent = '', when, key, cam } = await readJson(c.req, 4 * 1024 * 1024);
+      const { photo: sent = '', parts = [], when, key, cam } = await readJson(c.req, 16 * 1024 * 1024);
       if (!may()) throw new Refused(401, 'Bitte neu anmelden.');
       const photo = cam === true ? quest.camera : sent;
       if (cam === true && !photo) throw new Refused(409, 'Von der Kamera ist noch kein Bild da.');
       if (photo !== '' && !isJpeg(photo)) throw new Refused(400, 'Das ist kein JPEG.');
+      if (!Array.isArray(parts) || ![0, PARTS.length].includes(parts.length) || !parts.every(isJpeg))
+        throw new Refused(400, 'Die Ausschnitte sind keine JPEGs.');
+      const pieces = cam === true ? [] : parts;
       if (photo && quest.arrived(key)) return json(c.res, 200, {});
       if (photo && (when === 'vorher' || when === 'nachher')) {
         quest.keep(photo, when);
-        quest.read(photo);
+        quest.read(photo, pieces);
         return json(c.res, 200, {});
       }
-      const why = quest.ask(photo);
+      const why = quest.ask(photo, pieces);
       if (why) throw new Refused(409, why);
       json(c.res, 200, {});
     },

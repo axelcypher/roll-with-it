@@ -360,7 +360,12 @@ export class Mcp {
         return {
           content: [
             { type: 'text', text: JSON.stringify(result) },
-            ...(photo ? [{ type: 'image', data: photo, mimeType: 'image/jpeg' }] : []),
+            ...(photo
+              ? [{ text: 'Foto vom Brett:', data: photo }, ...this.quest!.more()].flatMap((p) => [
+                  { type: 'text', text: p.text },
+                  { type: 'image', data: p.data, mimeType: 'image/jpeg' },
+                ])
+              : []),
           ],
           structuredContent: result,
         };

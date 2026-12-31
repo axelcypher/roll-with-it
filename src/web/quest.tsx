@@ -32,24 +32,38 @@ const TINTS =
     ' ',
   );
 const EDGE = 1600; // pixels of the longer side of a photo
+const SHARP = 3200; // the same for the four pieces of it, in which the figures are large enough to tell them apart
 
 const when = (at: number) => new Date(at).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' });
-/** A JPEG small enough to send, as base64. */
-function jpeg(from: CanvasImageSource, width: number, height: number): string {
-  const scale = Math.min(1, EDGE / Math.max(width, height));
+interface Shot {
+  photo: string;
+  parts: string[];
+}
+/** A JPEG of a part of a picture, as base64; x, y and size go from 0 to 1. */
+function jpeg(from: CanvasImageSource, width: number, height: number, edge: number, x = 0, y = 0, size = 1): string {
+  const scale = Math.min(1, edge / Math.max(width, height));
   const canvas = document.createElement('canvas');
-  canvas.width = Math.round(width * scale);
-  canvas.height = Math.round(height * scale);
-  canvas.getContext('2d')!.drawImage(from, 0, 0, canvas.width, canvas.height);
+  canvas.width = Math.round(width * scale * size);
+  canvas.height = Math.round(height * scale * size);
+  const [w, h] = [width * size, height * size];
+  canvas.getContext('2d')!.drawImage(from, x * width, y * height, w, h, 0, 0, canvas.width, canvas.height);
   const text = canvas.toDataURL('image/jpeg', 0.85).split(',')[1]!;
   canvas.width = canvas.height = 0; // gives the memory back at once
   return text;
 }
-async function shrink(file: File): Promise<string> {
+/** The whole picture small, and larger in four pieces that overlap, if there is more to see in them. */
+function shoot(from: CanvasImageSource, width: number, height: number): Shot {
+  const corners = Math.max(width, height) > EDGE ? [0, 0.45].flatMap((y) => [0, 0.45].map((x) => [x, y] as const)) : [];
+  return {
+    photo: jpeg(from, width, height, EDGE),
+    parts: corners.map(([x, y]) => jpeg(from, width, height, SHARP, x, y, 0.55)),
+  };
+}
+async function shrink(file: File): Promise<Shot> {
   // already small when it is decoded: a phone may not have the memory for the whole picture
-  const picture = await createImageBitmap(file, { imageOrientation: 'from-image', resizeWidth: EDGE, resizeQuality: 'medium' });
+  const picture = await createImageBitmap(file, { imageOrientation: 'from-image', resizeWidth: 2400, resizeQuality: 'medium' });
   try {
-    return jpeg(picture, picture.width, picture.height);
+    return shoot(picture, picture.width, picture.height);
   } finally {
     picture.close();
   }
@@ -59,7 +73,7 @@ async function shrink(file: File): Promise<string> {
  * The camera inside the page. With the camera app of the phone in front, Android may end the browser for want of memory,
  * and then the photo is gone.
  */
-function Camera({ take, close }: { take: (photo: string) => void; close: () => void }) {
+function Camera({ take, close }: { take: (shot: Shot | null) => void; close: () => void }) {
   const video = useRef<HTMLVideoElement>(null);
   const [state, setState] = useState<'wait' | 'on' | 'none'>('wait');
   useEffect(() => {
@@ -69,7 +83,7 @@ function Camera({ take, close }: { take: (photo: string) => void; close: () => v
     (async () => {
       try {
         stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } },
         });
         if (gone) return stop();
         video.current!.srcObject = stream;
@@ -102,14 +116,14 @@ function Camera({ take, close }: { take: (photo: string) => void; close: () => v
             accept="image/*"
             onChange={async (e) => {
               const file = e.currentTarget.files?.[0];
-              if (file) take(await shrink(file).catch(() => ''));
+              if (file) take(await shrink(file).catch(() => null));
             }}
           />
         </label>
         <button
           class="los"
           disabled={state !== 'on'}
-          onClick={() => take(jpeg(video.current!, video.current!.videoWidth, video.current!.videoHeight))}
+          onClick={() => take(shoot(video.current!, video.current!.videoWidth, video.current!.videoHeight))}
         >
           Auslösen
         </button>
@@ -118,7 +132,7 @@ function Camera({ take, close }: { take: (photo: string) => void; close: () => v
   );
 }
 
-function Photo({ label, main, busy, take }: { label: string; main?: boolean; busy: boolean; take: (photo: string) => Promise<void> }) {
+function Photo({ label, main, busy, take }: { label: string; main?: boolean; busy: boolean; take: (shot: Shot | null) => Promise<void> }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -128,9 +142,9 @@ function Photo({ label, main, busy, take }: { label: string; main?: boolean; bus
       {open && (
         <Camera
           close={() => setOpen(false)}
-          take={(photo) => {
+          take={(shot) => {
             setOpen(false);
-            void take(photo);
+            void take(shot);
           }}
         />
       )}
@@ -1068,15 +1082,15 @@ function Game({
   const [older, setOlder] = useState(false);
   const [near, setNear] = useState(false);
   const [tab, setTab] = useState<Tab>('held');
-  const [left, setLeft] = useState<{ photo: string; when?: string; key: string } | null>(null); // a photo that did not arrive
+  const [left, setLeft] = useState<(Shot & { when?: string; key: string }) | null>(null); // a photo that did not arrive
   useStory(q, loud);
-  const transmit = async (body: { photo: string; when?: string; key: string }) => {
+  const transmit = async (body: Shot & { when?: string; key: string }) => {
     setBusy(true);
     setLeft((await send(body)) ? null : body);
     setBusy(false);
   };
-  const photo = async (jpeg: string, moment?: 'vorher' | 'nachher') => {
-    if (jpeg) return transmit({ photo: jpeg, when: moment, key: uid() });
+  const photo = async (shot: Shot | null, moment?: 'vorher' | 'nachher') => {
+    if (shot) return transmit({ ...shot, when: moment, key: uid() });
     await send({ photo: 'kaputt' });
   };
   const put = (to: Tool, what = '') => {

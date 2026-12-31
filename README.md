@@ -31,6 +31,7 @@ open `/`. Browsers allow the microphone only over https (or on localhost), so pu
 | `DATABASE_PATH`        | SQLite file, default `/data/table.db` in the image                                                                                                                               |
 | `SPEECH_MODEL_DIR`     | directory for the speech model (490 MB, fetched once); empty hides the microphone                                                                                                |
 | `SPEECH_THREADS`       | processor threads for the speech recognition, default 4                                                                                                                          |
+| `HEROQUEST_FIGURES`    | directory with photos of your figures for HeroQuest, names written below them; up to four JPEGs go to the AI with every photo of the board                                       |
 | `EVENT_HELPER_NAME`    | how the helper behind the MCP event is called at the table                                                                                                                       |
 | `PAID_ANTHROPIC_KEY`   | key of the Claude API, which can then be chosen as the last way out                                                                                                              |
 | `PAID_OPENAI_KEY`      | key of the OpenAI API, which can then be chosen as the last way out                                                                                                              |
