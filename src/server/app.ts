@@ -263,6 +263,7 @@ export function createApp(db: Db, cfg: Config) {
     if (!may) throw new Refused(401, 'Bitte mit dem Beitrittscode anmelden.');
     return may;
   };
+  const isMoment = (v: unknown): v is 'vorher' | 'nachher' | 'zwischendurch' => v === 'vorher' || v === 'nachher' || v === 'zwischendurch';
   const isJpeg = (v: unknown): v is string => typeof v === 'string' && /^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(v);
 
   // --- routes ---
@@ -296,7 +297,7 @@ export function createApp(db: Db, cfg: Config) {
         throw new Refused(400, 'Die Ausschnitte sind keine JPEGs.');
       const pieces = cam === true ? [] : parts;
       if (photo && quest.arrived(key)) return json(c.res, 200, {});
-      if (photo && (when === 'vorher' || when === 'nachher')) {
+      if (photo && isMoment(when)) {
         quest.keep(photo, when);
         quest.read(photo, pieces);
         return json(c.res, 200, {});
@@ -352,7 +353,7 @@ export function createApp(db: Db, cfg: Config) {
       if (!isJpeg(photo)) throw new Refused(400, 'Das ist kein JPEG.');
       quest.setCam(photo);
       const when = c.url.searchParams.get('wann');
-      if (when === 'vorher' || when === 'nachher') {
+      if (isMoment(when)) {
         quest.keep(photo, when);
         quest.read(photo);
       } else if (when === 'zug') {
