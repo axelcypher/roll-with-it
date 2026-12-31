@@ -1533,3 +1533,79 @@ test('the DM renames an adventure, says how long it takes, throws it away and fe
   quest.apply({ type: 'map', id: 1 }, DM);
   assert.match((quest as any).page(DM).steps[0].text, /Drei/);
 });
+
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+
+test('pictures: nobody but the DM learns of them until one is shown, and its address ends with it', async (t) => {
+  const { base, post, cookie, state } = await start(t);
+  const dm = (await post('/api/heroquest/dm', { pin: 'geheim' }, { cookie })).cookie;
+  const both = `${cookie}; ${dm}`;
+  const op = (o: object) => post('/api/heroquest/op', o, { cookie: both });
+  const put = (who: string, data: Buffer) =>
+    fetch(`${base}/api/heroquest/bild?name=GEHEIM`, { method: 'POST', body: new Uint8Array(data), headers: { cookie: who } });
+  const get = async (query: string, who = cookie) =>
+    (await fetch(`${base}/api/heroquest/bild?${query}`, { headers: { cookie: who } })).status;
+  const live = async (query: string, who: string) => {
+    const res = await fetch(base + '/api/heroquest/live' + query, { headers: { cookie: who } });
+    const reader = res.body!.getReader();
+    const text = new TextDecoder().decode((await reader.read()).value);
+    await reader.cancel();
+    return text;
+  };
+  assert.deepEqual([(await put(cookie, PNG)).status, (await put(both, Buffer.from('<svg/>'))).status], [403, 400]);
+  assert.equal((await put(both, PNG)).status, 200);
+  assert.equal((await put(both, PNG)).status, 400); // the same one twice
+  const { id, file } = state().pics[0]!;
+  const secret = async () => {
+    // the big screen counts as a player, also in the browser of the DM
+    for (const page of [await live('', cookie), await live('?tv', both)])
+      for (const s of ['GEHEIM', id, file]) assert.ok(!page.includes(s), s);
+  };
+  await secret();
+  assert.deepEqual([await get(`id=${id}`), await get(`id=${id}`, both), await get('key='), await get('key=x')], [404, 200, 404, 404]);
+  assert.equal((await post('/api/heroquest/op', { type: 'picshow', id }, { cookie })).status, 400);
+  await op({ type: 'picshow', id });
+  const { key } = state().shown!;
+  assert.ok((await live('?tv', both)).includes(key));
+  await secret();
+  assert.deepEqual([await get(`key=${key}`), await get(`key=${key}`, '')], [200, 401]);
+  await op({ type: 'picshow', id: '' });
+  assert.equal(await get(`key=${key}`), 404);
+});
+
+test('an adventure brings its pictures, those put in by hand stay, and a game from before goes on', (t) => {
+  const { quest, db } = table(t);
+  const bilder = [{ name: 'GEHEIM Eins', notiz: 'GEHEIM wann', daten: `data:image/png;base64,${PNG.toString('base64')}` }];
+  const add = (map: object) => quest.apply({ type: 'mapadd', map }, DM);
+  assert.match(String(add({ ...MAP, bilder: [{ name: 'x', daten: 'PHN2Zy8+' }] })), /bilder 1/);
+  assert.match(String(add({ ...MAP, bilder: [{ name: 'x' }] })), /bilder 1/);
+  assert.equal(add({ ...MAP, bilder }), true);
+  assert.ok(!db.map(1)!.json.includes('base64')); // the list stays small
+  const names = () => quest.state.pics.map((p) => p.name);
+  const own = Buffer.concat([PNG, Buffer.from('x')]);
+  assert.equal(quest.addPic(DM, 'Eigenes', own), null);
+  quest.apply({ type: 'script', id: 1 }, DM);
+  assert.deepEqual(names(), ['Eigenes', 'GEHEIM Eins']);
+  quest.apply({ type: 'undo', id: db.steps(1)[0]!.id }, DM);
+  assert.deepEqual(names(), ['Eigenes']);
+  quest.apply({ type: 'map', id: 1 }, DM);
+  assert.deepEqual(names(), ['GEHEIM Eins', 'Eigenes']);
+  const { id } = quest.state.pics[0]!;
+  quest.apply({ type: 'picshow', id }, DM);
+  assert.ok(!JSON.stringify([quest.view(), (quest as any).page(ANNA)]).includes('GEHEIM'));
+  // others go on playing, the picture stays; taking it out takes it off the screen
+  quest.apply({ type: 'hp', id: 'h1', by: -1 }, ANNA);
+  assert.equal(quest.state.shown?.id, id);
+  quest.apply({ type: 'picdrop', id }, DM);
+  assert.deepEqual([names(), quest.state.shown], [['Eigenes'], null]);
+  quest.apply({ type: 'undo', id: db.steps(1)[0]!.id }, DM);
+  assert.deepEqual(names(), ['GEHEIM Eins', 'Eigenes']);
+  quest.apply({ type: 'reset' }, DM);
+  assert.deepEqual([names(), quest.state.shown], [['Eigenes'], null]);
+  // saved by a version without pictures
+  const { pics: _, shown: __, ...before } = quest.state;
+  db.set('heroquest', JSON.stringify(before));
+  const later = new QuestBoard(db);
+  t.after(() => later.close());
+  assert.deepEqual([later.state.pics, later.state.shown, later.state.figs.length], [[], null, before.figs.length]);
+});

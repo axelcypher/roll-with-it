@@ -2,18 +2,12 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { type Backs, type Card, SIZE, type Size, readBack, readCard, readSize } from '../shared/cards.ts';
 import type { Db } from './db.ts';
+import { typeOf } from './quest-pics.ts';
 import { type Ctx, HEADERS, type Handler, Refused, body, json, readJson } from './web.ts';
 
 const MAX_CARDS = 500;
 const MAX_PILES = 100;
 const MAX_PICTURE = 12 * 1024 * 1024;
-
-const typeOf = (b: Buffer): string | null => {
-  if (b.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) return 'image/png';
-  if (b.subarray(0, 3).equals(Buffer.from('ffd8ff', 'hex'))) return 'image/jpeg';
-  if (b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
-  return null;
-};
 
 /** `need` refuses whoever may not come in, and gives a check for after the body of the request has arrived. */
 export function cardRoutes(db: Db, need: (c: Ctx) => () => unknown): Record<string, Handler> {

@@ -69,6 +69,7 @@ import { dueNow, whenText } from '../shared/quest-script.ts';
 import { roomText } from '../shared/quest-rooms.ts';
 import { Bag, GiveCard, Loot } from './quest-goods.tsx';
 import { Abilities, MoreHeroes } from './quest-heroes.tsx';
+import { PicBar, PicList } from './quest-pics.tsx';
 import { RoomCard } from './quest-rooms.tsx';
 import { RuleSets } from './quest-rules.tsx';
 import { NOW, topicsOf } from '../shared/quest-topics.ts';
@@ -600,6 +601,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
               Truhen und Fallen
             </button>
           </div>
+          <PicList q={q} act={act} />
           <Adventures q={q} act={act} />
           <h2>Neu beginnen</h2>
           <NewGame q={q} act={act} />
@@ -1657,6 +1659,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
       </QuestMap>
       <main>
         <ScriptBar q={q} act={act} open={read} list={(to) => (setPick(null), setAdding(''), setPanel(to))} hand={hand} />
+        <PicBar q={q} act={act} />
         <section class="helden" aria-label="Helden">
           {heroes.map((f) => stone(f))}
         </section>

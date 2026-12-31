@@ -219,6 +219,19 @@ const TOOLS = [
             },
           }),
         },
+        bilder: {
+          type: 'array',
+          description:
+            'Bilder für den Fernseher, etwa Rätsel. Der DM blendet sie von Hand ein und aus, vorher sieht sie außer ihm niemand. Lösungen gehören nicht hinein. Höchstens 40, zusammen mit dem Abenteuer höchstens 32 MB',
+          items: object(
+            {
+              name: s('Wie es beim DM heißt. Auf dem Fernseher steht der Name nicht', { maxLength: 60 }),
+              notiz: s('Nur für den DM, etwa wann es dran ist', { maxLength: 300 }),
+              daten: s('PNG, JPEG oder WebP in Base64, auch als data:-Adresse, höchstens 10 MB'),
+            },
+            ['name', 'daten'],
+          ),
+        },
         gegenstaende: {
           type: 'array',
           description: 'Was die Helden finden können. Nur der DM sieht es, bis er es einem Helden gibt, dann zeigen es alle Seiten kurz an',

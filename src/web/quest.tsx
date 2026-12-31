@@ -70,6 +70,7 @@ import {
   useStory,
 } from './quest-parts.tsx';
 import { BackIcon, Crest, DiceIcon, Divider, Ring as Setting, Sign, Torch, TrimDefs } from './quest-trim.tsx';
+import { BigPicture } from './quest-pics.tsx';
 import './quest.css';
 import './quest-play.css';
 
@@ -628,6 +629,7 @@ function Screen({ q, up }: { q: QuestView; up: boolean }) {
         pick={() => {}}
         placed={() => {}}
       />
+      <BigPicture q={q} />
       <SceneShow q={q} ms={7000} />
       <aside>
         <h1>Runde {q.round}</h1>

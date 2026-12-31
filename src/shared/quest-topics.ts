@@ -45,6 +45,7 @@ export const TOPICS: readonly TopicName[] = [
     about: 'Aufbauen, Texte und Ereignisse, neu beginnen',
     finds: [
       ['Texte und Ereignisse', 'vorlesen auslösen Ablauf Raumtexte Szenario', 'd'],
+      ['Bilder für den Fernseher', 'TV Rätsel zeigen einblenden ausblenden hochladen Handout', 'd'],
       ['Truhen und Fallen', 'offen ausgelöst Schätze', 'd'],
       ['Abenteuer aufbauen und verwalten', 'Szenario Szenarien umbenennen löschen Spielzeit laden', 'd', 'Aufbauen'],
       ['Gelöschte Abenteuer', 'zurückholen Papierkorb', 'd'],

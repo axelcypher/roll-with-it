@@ -73,6 +73,14 @@ export interface Item {
   counts?: string; // id of a display that goes on when this is taken away or used
   good?: Good; // somebody can pick it up
 }
+/** A picture for the big screen, for the DM only until it is shown. */
+export interface Pic {
+  id: string;
+  name: string;
+  file: string; // what the server keeps it under
+  note?: string;
+  own?: boolean; // put in by hand, so it stays when another adventure begins
+}
 /** Whom the dice of the app favour. Only the DM ever learns of it. */
 export type Luck = 'normal' | Fig['side'];
 export type Level = 'gnädig' | 'normal' | 'gemein';
@@ -184,6 +192,8 @@ export interface Quest {
   fired: Fired; // for the DM only
   loot: Good[]; // still to be found, for the DM only
   scene: Scene | null;
+  pics: Pic[]; // for the DM only
+  shown: { key: string; id?: string } | null; // on the big screen; `key` opens just this picture, just as long, `id` is for the DM only
   aim: string; // what the monsters are up to; for the next answer only, the page never gets it
 }
 
@@ -281,6 +291,8 @@ export const freshQuest = (): Quest => ({
   fired: {},
   loot: [],
   scene: null,
+  pics: [],
+  shown: null,
   // named here, so that nothing of the game before stays
   gone: [],
   flip: undefined,
@@ -320,6 +332,8 @@ export type QuestOp =
   | { type: 'spend'; id: string }
   | { type: 'goodset'; id: string; use: boolean }
   // only the DM
+  | { type: 'picshow'; id: string } // nothing: off the big screen again
+  | { type: 'picdrop'; id: string }
   | { type: 'fog'; on: boolean }
   | { type: 'reveal'; at: [number, number]; on: boolean; one?: boolean }
   | { type: 'show'; id: string; on: boolean }
@@ -496,6 +510,7 @@ export function pub(q: Quest): Quest {
     plan: q.plan && { ...q.plan, moves: q.plan.moves.filter((m) => seen(m.id)) },
     rolls: q.rolls.filter((r) => !r.hid),
     luck: 'normal',
+    ...{ pics: [], shown: q.shown && { key: q.shown.key } },
     blow: q.blow && seen(q.blow.from) ? q.blow : null,
   };
 }
