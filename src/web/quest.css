@@ -197,7 +197,7 @@ body {
   text-align: left;
   line-height: 1.15;
 }
-.hq .wer > span {
+.hq .wer > span:not(.fass) {
   min-width: 0;
   overflow-wrap: anywhere;
   hyphens: auto;

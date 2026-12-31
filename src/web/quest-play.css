@@ -1,0 +1,466 @@
+/* The page of the players: how the trimmings of quest-trim.css sit on it, and how it keeps room for the lists. */
+.sp > header {
+  margin: 0 -16px;
+  padding: 0 12px 8px 16px;
+}
+.sp > header .zurueck {
+  color: #ffcf7a;
+}
+.sp .dran {
+  color: #fff0d2;
+  border-color: #0006;
+}
+.sp .dran .link {
+  min-width: 72px;
+}
+.sp.light > header :is(.dran, .zurueck) {
+  color: #4a1d06;
+}
+
+body:has(.sp) {
+  background: url('./trim/mauer.svg') 50% 0 / 216px 144px #1b1513;
+}
+body:has(.sp.light) {
+  background: url('./trim/mauer.svg') 50% 0 / 216px 144px #d9c9a8;
+}
+
+/* the board in its frame */
+.sp .oben {
+  border: 0;
+  background: #1b1310;
+  box-shadow: 0 5px 14px #000a;
+}
+.sp.light .oben {
+  background: #dcc9a4;
+}
+.sp .bild::after {
+  content: '';
+  box-sizing: border-box;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  border: 22px solid transparent;
+  border-image: url('./trim/rahmen.svg') 40 / 22px stretch;
+}
+.sp .oben.werte .bild::after {
+  display: none;
+}
+
+/* what the photo left open waits on the edge of the board and may stay there */
+.sp .ruhig {
+  position: absolute;
+  z-index: 2;
+  inset: auto 10px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+.sp :is(.ruhig > p, .eck) {
+  display: none;
+}
+.sp .ruhig > button {
+  pointer-events: auto;
+}
+.sp :is(.ruhig > button, .pruef button, .pruef select) {
+  min-height: 44px;
+  border: 0 solid transparent;
+  border-width: 3px 8px;
+  border-radius: 0;
+  padding: 0 2px;
+  background: none;
+  border-image: url('./trim/taste.svg') 16 fill / 13px stretch;
+  color: #ffdc94;
+  text-shadow: 0 1px 2px #000;
+}
+.sp .fragen {
+  margin-right: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 800;
+}
+.sp .fragen i {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #ffc957;
+  color: #1d1116;
+  font-style: normal;
+  font-weight: 900;
+  line-height: 22px;
+  text-shadow: none;
+}
+.sp .pruef .ja {
+  border-image-source: url('./trim/taste-los.svg');
+  color: #2a1303;
+  text-shadow: 0 1px 0 #ffe9b5;
+}
+.sp .pruef small .link {
+  min-height: 0;
+  border: 0;
+  border-image-source: none;
+}
+.sp .pruef .spaeter {
+  width: 40px;
+  font-size: 24px;
+  line-height: 1;
+}
+.sp :is(.pruef, .hilfe) {
+  background:
+    linear-gradient(#2a180dcc, #1b0f08cc),
+    url('./trim/bohlen.svg') 0 0 / 300px 120px,
+    #3a2212;
+  color: #f6e9d2;
+}
+.sp.light :is(.pruef, .hilfe) {
+  --gold: #ffb74a;
+  --mut: #c2ad91;
+}
+
+.sp nav {
+  position: relative;
+  justify-content: space-around;
+  gap: 6px;
+  padding: 0 8px 5px;
+}
+.sp nav::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -5px;
+  height: 10px;
+  background: url('./trim/kante.svg') 50% 0 / 32px 10px repeat-x;
+  pointer-events: none;
+}
+.sp nav button {
+  padding: 0 6px;
+  border: 0;
+}
+.sp nav button[aria-pressed='true'] {
+  color: #ffd68a;
+  text-shadow: 0 0 14px #ff9a3a;
+  background: radial-gradient(closest-side, #ff9a3a3d, transparent);
+}
+.sp.light nav button[aria-pressed='true'] {
+  color: #6b1d10;
+  text-shadow: none;
+  background: radial-gradient(closest-side, #ffb74a99, transparent);
+}
+
+/* the lists on the wall */
+.sp main {
+  margin: 0 -16px;
+  padding: 12px 16px 24px;
+  background: linear-gradient(#17100dcc, #17100dcc);
+}
+.sp.light main {
+  background: linear-gradient(#efe4cdd9, #efe4cdd9);
+}
+.sp .fig {
+  min-height: 66px;
+  border: 0;
+  background: linear-gradient(90deg, transparent, #d9973c66 20%, #d9973c66 80%, transparent) 0 100% / 100% 1px no-repeat;
+}
+.sp .fig.an {
+  background:
+    linear-gradient(90deg, transparent, #d9973c 20%, #d9973c 80%, transparent) 0 100% / 100% 1px no-repeat,
+    linear-gradient(90deg, #ffb74a47, transparent 85%);
+}
+.sp .fig.an .ring {
+  filter: drop-shadow(0 0 7px #ffb74a) brightness(1.25);
+}
+.sp .fass {
+  flex: none;
+  margin: 3px 4px 3px 3px;
+}
+.sp .wer {
+  gap: 13px;
+}
+.sp .wer strong {
+  font:
+    600 23px/1 Grenze,
+    serif;
+}
+.sp .zeichen {
+  width: 21px;
+  height: 21px;
+  margin: -4px 4px -4px 0;
+  vertical-align: middle;
+}
+.sp .pm {
+  color: #ffcf7a;
+  text-shadow: 0 2px 2px #000;
+}
+.sp.light .pm {
+  color: #7a2f08;
+  text-shadow: none;
+}
+.sp .fig b {
+  font-family: Grenze, serif;
+  font-weight: 600;
+  font-size: 32px;
+}
+.sp .fig b small {
+  font-family: 'Alegreya Sans', sans-serif;
+}
+.sp .trenner {
+  margin: 14px 0 6px;
+}
+.sp .trenner + h2 {
+  margin-top: 6px;
+}
+.sp .fackeln {
+  display: none;
+}
+
+/* the wooden bar */
+.sp .leiste,
+.sp.light .leiste {
+  padding: 18px 12px calc(8px + env(safe-area-inset-bottom));
+  border: 0;
+  background:
+    url('./trim/leiste.svg') 50% 0 / 48px 12px repeat-x,
+    linear-gradient(#3a220f80, #22130899),
+    url('./trim/bohlen.svg') 0 10px / 330px 132px,
+    #40260f;
+  box-shadow: 0 -5px 16px #000a;
+  color: #f6e9d2;
+}
+.sp.light .leiste {
+  --gold: #ffb74a;
+  --mut: #c2ad91;
+  --ink: #f6e9d2;
+  --weh: #ff7a5c;
+}
+.sp .leiste .knoepfe {
+  gap: 7px;
+}
+.sp .leiste .knoepfe > * {
+  min-height: 54px;
+  border: 0 solid transparent;
+  border-width: 3px 8px;
+  border-radius: 0;
+  border-image: url('./trim/taste.svg') 16 fill / 15px stretch;
+  background: none;
+  color: #ffdc94;
+  font:
+    600 20px/1 Grenze,
+    serif;
+  text-shadow: 0 1px 2px #000;
+}
+.sp .leiste .knoepfe > .los {
+  border-image-source: url('./trim/taste-los.svg');
+  color: #2a1303;
+  text-shadow: 0 1px 0 #ffe9b5;
+}
+.sp .leiste .knoepfe > :is(.wuerfel, .zurueckholen) {
+  flex: 0 0 54px;
+  border-width: 3px;
+}
+.sp .leiste .knoepfe > .wuerfel[aria-pressed='true'] {
+  border-image-source: url('./trim/taste-los.svg');
+}
+.sp .leiste .knoepfe > :is(.wuerfel, .zurueckholen) svg {
+  width: 33px;
+  height: 33px;
+  stroke: none;
+}
+.sp .ruf {
+  position: absolute;
+  inset: auto 10px 100%;
+  display: grid;
+  justify-items: center;
+  pointer-events: none;
+}
+.sp .ruf p {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 100%;
+  padding: 2px 6px;
+  border: solid transparent;
+  border-width: 5px 10px;
+  border-image: url('./trim/papier.svg') 10 fill / 10px stretch;
+  color: #2a1608;
+  filter: drop-shadow(0 2px 4px #000a);
+}
+.sp .ruf .link {
+  min-height: 40px;
+  color: #8f2a08;
+  font-weight: 800;
+  pointer-events: auto;
+}
+
+@media (max-width: 899px) and (min-height: 501px), (max-width: 559px) {
+  /* over the board, on the side where the figure is not: the list below never jumps */
+  .sp .oben:not(.werte) .frei > :is(.pruef, .hilfe) {
+    position: absolute;
+    z-index: 2;
+    inset: auto 7px 7px;
+    padding: 4px 9px;
+    box-shadow: 0 0 0 2px #17100c;
+  }
+  .sp .oben:not(.werte) .frei.tief > :is(.pruef, .hilfe) {
+    inset: 7px 7px auto;
+  }
+  .sp .frei .pruef {
+    gap: 4px 5px;
+  }
+  .sp .frei .pruef div {
+    gap: 4px;
+  }
+  .sp .frei .pruef button {
+    border-width: 3px 6px;
+  }
+  .sp .frei .pruef small .link {
+    margin-left: 8px;
+    padding: 4px 0;
+    font-size: 15px;
+  }
+  /* the lens keeps to the other side */
+  .sp .oben:not(.werte) .frei > .eck {
+    display: flex;
+    inset: 10px 10px auto auto;
+  }
+  .sp .oben:not(.werte) .frei.tief > .eck {
+    inset: auto 10px 10px auto;
+  }
+  .sp .oben:not(.werte) .frei > :is(.pruef, .hilfe) .lupe {
+    display: none;
+  }
+}
+@media (max-width: 899px) and (min-height: 501px), (max-width: 559px) {
+  .sp .bild:not(.frei) > .hilfe {
+    padding: 6px 14px 12px;
+  }
+}
+@media (max-width: 379px) {
+  .sp .leiste .knoepfe > * {
+    font-size: 18px;
+  }
+  .sp > header h1 {
+    font-size: 26px;
+  }
+  .sp > header .wappen {
+    display: none;
+  }
+}
+@media (max-width: 350px) {
+  .sp > header h1 {
+    font-size: 22px;
+  }
+  .sp > header .runde span {
+    min-width: 80px;
+    font-size: 20px;
+  }
+  .sp .leiste .knoepfe > * {
+    font-size: 16px;
+    border-width: 3px 5px;
+  }
+}
+@media (min-width: 900px), (orientation: landscape) and (max-height: 500px) and (min-width: 560px) {
+  .hq.sp:not(.tv):has(.oben) {
+    grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+  }
+  .sp > header {
+    margin: 0 calc(50% - 50vw) 14px;
+    padding-inline: 28px;
+  }
+  .sp .oben {
+    background: none;
+    box-shadow: none;
+  }
+  .sp .bild {
+    grid-area: 2 / 1 / 6 / 2;
+  }
+  .sp .bild::after {
+    inset: 0 0 auto;
+    height: auto;
+    aspect-ratio: 26 / 19;
+    border-width: 34px;
+    border-image-width: 34px;
+  }
+  .sp main {
+    margin: 0;
+    padding: 14px 16px 16px;
+  }
+  .sp .ruhig {
+    position: static;
+    padding: 8px 0;
+  }
+  .sp .ruhig > p {
+    display: block;
+    margin-right: auto;
+  }
+  .sp .fragen {
+    margin: 0;
+  }
+  .sp :is(.pruef, .hilfe) {
+    padding: 6px 14px;
+  }
+  .sp .leiste,
+  .sp.light .leiste {
+    position: relative;
+    grid-area: 5 / 2;
+    margin-bottom: 14px;
+    padding: 18px 12px 10px;
+  }
+}
+@media (min-width: 900px) and (min-height: 760px) {
+  .sp .fackeln {
+    grid-area: 4 / 2;
+    display: flex;
+    min-height: 130px;
+  }
+  .sp main > .fig .wer strong {
+    font-size: 28px;
+  }
+}
+@media (min-width: 900px) and (max-width: 1599px) {
+  .hq.sp:not(.tv) main > .fig {
+    grid-template-columns: minmax(0, 1fr) 44px 58px 44px;
+    min-height: 74px;
+    .kopf {
+      width: 56px;
+      height: 56px;
+    }
+    .wer strong {
+      font-size: 23px;
+    }
+    .herzen svg {
+      flex-basis: 17px;
+      height: 16px;
+    }
+  }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .sp > header {
+    margin-bottom: 4px;
+    padding: 0 16px 6px;
+  }
+  .sp .leiste,
+  .sp.light .leiste {
+    margin-bottom: 0;
+    padding: 14px 8px 4px;
+  }
+  .sp .leiste .knoepfe > * {
+    min-height: 46px;
+    font-size: 17px;
+  }
+  .sp .ruhig {
+    padding: 2px 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sp .ruf p {
+    animation: ruf 0.25s ease-out;
+  }
+  @keyframes ruf {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+}

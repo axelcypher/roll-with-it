@@ -59,7 +59,9 @@ import {
   usePhotos,
   useStory,
 } from './quest-parts.tsx';
+import { BackIcon, Crest, DiceIcon, Divider, Ring as Setting, Sign, Torch, TrimDefs } from './quest-trim.tsx';
 import './quest.css';
+import './quest-play.css';
 
 type Tool = 'wahl' | 'figur' | 'door' | 'block' | 'monster';
 type Tab = 'wurf' | 'held' | 'monster' | 'zug' | 'mehr';
@@ -207,10 +209,16 @@ function Row({
     <>
       <div class={'fig' + (f.hp ? '' : ' tot') + (hurt(f) ? ' weh' : '') + (on ? ' an' : '')} ref={line}>
         <button class="wer" aria-pressed={on} onClick={pick}>
-          <Face name={faceOf(f)} />
+          <span class="fass">
+            <Face name={faceOf(f)} />
+            <Setting hero={f.side === 'held'} />
+          </span>
           <span>
             <strong>{called(f)}</strong>
             <small>
+              {(f.hp > 0 ? (f.states ?? []) : []).map((x) => (
+                <Sign key={x} s={x} />
+              ))}
               {about}
               {turn && <em> am Zug</em>}
               {ask && <em> prüfen</em>}
@@ -646,6 +654,22 @@ function Screen({ q, up }: { q: QuestView; up: boolean }) {
   );
 }
 
+/** What was done last, for a moment. Not for what lay there when the page came up. */
+function useDone(undo: QuestView['undo']) {
+  const known = useRef(undo?.id);
+  const [text, setText] = useState('');
+  useEffect(() => {
+    const id = undo?.id;
+    const more = id !== undefined && id > (known.current ?? 0);
+    if (more) known.current = id;
+    setText(more ? undo!.text : '');
+    if (!more) return;
+    const t = setTimeout(() => setText(''), 4000);
+    return () => clearTimeout(t);
+  }, [undo?.id]);
+  return text;
+}
+
 function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: Act; send: Send; problem: string }) {
   const [light, setLight] = useStored('hell', false);
   const [mine, setMine] = useStored('mein-held', '');
@@ -657,10 +681,12 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
   const [values, setValues] = useState('');
   const [search, setSearch] = useState('');
   const [near, setNear] = useState(false);
+  const [asking, setAsking] = useState(false); // going through what the photo left open, only if somebody wants to
   const [tab, setTab] = useState<Tab>('held');
   const [duel, setDuel] = useState<Duel>({ who: mine, foe: '' });
   const fresh = useFresh(q, 9000);
   useStory(q, loud);
+  const done = useDone(q.undo);
   const photos = usePhotos(q, send, fixed);
   const put = (to: Tool, what = '') => {
     setPicked('');
@@ -697,6 +723,7 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
     setDuel(d);
     show('wurf');
   };
+  useEffect(() => void (!q.unsure.length && setAsking(false)), [q.unsure.length]);
   const planned = q.plan?.id;
   useEffect(() => {
     if (planned !== undefined) show('zug');
@@ -731,7 +758,10 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
   const moreKinds = Object.keys(MORE).filter((k) => k.toLowerCase().includes(search.trim().toLowerCase()));
   const kindButton = (k: string) => (
     <button key={k} onClick={() => put('monster', k)}>
-      <Face name={faceOfKind(k)} />
+      <span class="fass">
+        <Face name={faceOfKind(k)} />
+        <Setting hero={false} />
+      </span>
       <span>
         {k}
         {skillsOf(k) && <small>{skillsOf(k)}</small>}
@@ -773,11 +803,11 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
     monster: `Jeder Tipp stellt einmal ${kind} auf.`,
   };
   const free = tool === 'wahl' || tool === 'figur';
-  // after a photo: one figure after the other, the picked one first
+  // after a photo: one figure after the other, the picked one first; nobody has to
   const doubt =
-    tool === 'wahl' && (!picked || q.unsure.includes(picked)) ? q.figs.find((f) => f.id === (picked || q.unsure[0])) : undefined;
+    tool === 'wahl' && (picked ? q.unsure.includes(picked) : asking) ? q.figs.find((f) => f.id === (picked || q.unsure[0])) : undefined;
   const other = doubt && q.maybe?.[doubt.id];
-  const open = doubt ? '' : tool === 'wahl' ? (picked && q.unsure.includes(picked) ? picked : picked ? '' : (q.unsure[0] ?? '')) : '';
+  const open = doubt ? '' : tool === 'wahl' ? (picked && q.unsure.includes(picked) ? picked : picked || !asking ? '' : (q.unsure[0] ?? '')) : '';
   const found = open ? spotOf(q, open) : null;
   const check = (ok: boolean, shut = false) => {
     act({ type: 'check', id: open, ok, shut });
@@ -787,13 +817,24 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
     act({ type: 'set', id: doubt!.id, to: { at } });
     clear();
   };
+  const later = () => {
+    clear();
+    setAsking(false);
+  };
+  // the row over the board keeps away from the figure it asks about
+  const deep = (doubt?.at ?? q.figs.find((f) => f.id === picked)?.at ?? found?.box ?? thing?.at ?? [0, 0])[1] > 9;
+  const calm = tool === 'wahl' && !doubt && !found && !chosen && !thing;
   return (
-    <div class={'hq' + (light ? ' light' : '')}>
+    <div class={'hq sp' + (light ? ' light' : '')}>
+      <TrimDefs />
       <header>
         <a class="zurueck" href="/?spiel" aria-label="Zur Auswahl der Spiele">
           ‹
         </a>
-        <h1>HeroQuest</h1>
+        <h1>
+          <Crest />
+          HeroQuest
+        </h1>
         <div class="runde">
           <button aria-label="Eine Runde zurück" disabled={q.round < 2} onClick={() => act({ type: 'round', by: -1 })}>
             −
@@ -816,7 +857,7 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
       </header>
 
       <div class={'oben' + (values ? ' werte' : '')}>
-        <div class="bild">
+        <div class={'bild' + (tool === 'wahl' ? ' frei' : '') + (deep ? ' tief' : '')}>
           <Board
             {...{
               q,
@@ -830,7 +871,18 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
             pick={select}
             placed={() => (thing && q.unsure.includes(picked) ? clear() : setTool('wahl'))}
           />
-          {doubt ? (
+          {calm ? (
+            <div class="ruhig">
+              <p>{help.wahl}</p>
+              {q.unsure.length > 0 && (
+                <button class="fragen" aria-label={`${q.unsure.length} Stellen vom Foto prüfen`} onClick={() => setAsking(true)}>
+                  <i>?</i>
+                  {q.unsure.length} prüfen
+                </button>
+              )}
+              {lens}
+            </div>
+          ) : doubt ? (
             <div class="pruef">
               <p>
                 {doubt.at ? (
@@ -844,7 +896,7 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
                   </>
                 )}
                 <small>
-                  {q.unsure.length > 1 ? `Noch ${q.unsure.length} zu prüfen` : 'Dann ist alles geprüft'}
+                  {q.unsure.length > 1 ? `Noch ${q.unsure.length} offen` : 'Dann ist alles geprüft'}
                   {chosen && (
                     <button class="link" aria-expanded={values === picked} onClick={() => setValues(values === picked ? '' : picked)}>
                       Werte
@@ -869,13 +921,18 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
                 >
                   Woanders
                 </button>
+                {asking && (
+                  <button class="spaeter" aria-label="Später prüfen" onClick={later}>
+                    ×
+                  </button>
+                )}
               </div>
             </div>
           ) : found ? (
             <div class="pruef">
               <p>
                 <strong>{found.label}</strong> auf {found.where}?
-                <small>{q.unsure.length > 1 ? `Noch ${q.unsure.length} zu prüfen` : 'Dann ist alles geprüft'}</small>
+                <small>{q.unsure.length > 1 ? `Noch ${q.unsure.length} offen` : 'Dann ist alles geprüft'}</small>
               </p>
               {lens}
               <div>
@@ -895,6 +952,11 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
                   </button>
                 )}
                 <button onClick={() => check(false)}>Weg</button>
+                {asking && (
+                  <button class="spaeter" aria-label="Später prüfen" onClick={later}>
+                    ×
+                  </button>
+                )}
               </div>
             </div>
           ) : (
@@ -951,6 +1013,7 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
               {lens}
             </div>
           )}
+          {!calm && <div class="ruhig eck">{lens}</div>}
         </div>
         <nav>
           {(
@@ -992,6 +1055,7 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
                 Anderer Held dazu
               </button>
             </div>
+            <Divider />
             <h2>Söldner</h2>
             <p class="still">Kosten je 75 Gold und kämpfen auf eurer Seite.</p>
             <div class="wahl">
@@ -1006,7 +1070,8 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
         {now === 'monster' && (
           <>
             {rows('monster')}
-            <p class="still" style="margin-top:10px">
+            <Divider />
+            <p class="still">
               Wähl eine Art und tipp auf die Felder. Neue Monster bekommen die Werte aus „{q.rules.name}“, du kannst sie jederzeit ändern:
             </p>
             <div class="arten-wahl">{Object.keys(FIRST_BOX).map(kindButton)}</div>
@@ -1085,28 +1150,27 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
         )}
       </main>
 
+      <div class="fackeln" aria-hidden="true">
+        <Torch />
+        <Torch />
+      </div>
       <div class="leiste">
         <div role={up && (problem || photos.left) ? 'alert' : 'status'}>
-          {hasNews(q, up, problem, photos) ? (
-            <News {...{ q, up, problem, photos, act }} />
-          ) : fresh && now !== 'wurf' ? (
-            <>
-              <span class="kurz">
+          {hasNews(q, up, problem, photos) && <News {...{ q, up, problem, photos, act }} />}
+        </div>
+        {/* floats over the list for a moment and takes no room */}
+        <div class="ruf" aria-live="polite">
+          {fresh && now !== 'wurf' ? (
+            <p>
+              <span>
                 {title(fresh)}: <strong>{outcome(fresh)}</strong>
               </span>
               <button class="link" onClick={() => show('wurf')}>
                 Ansehen
               </button>
-            </>
+            </p>
           ) : (
-            q.undo && (
-              <>
-                <span class="kurz">{q.undo.text}</span>
-                <button class="link" onClick={() => act({ type: 'undo', id: q.undo!.id })}>
-                  Rückgängig
-                </button>
-              </>
-            )
+            done && <p key={done}>{done}</p>
           )}
         </div>
         <div class="knoepfe">
@@ -1120,10 +1184,16 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
               dice(f ? { who: f.id, foe: '' } : { who: duel.who || mine, foe: '' });
             }}
           >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 2.500L20.500 7V17L12 21.500L3.500 17V7ZM3.500 7L12 11.500L20.500 7M12 11.500V21.500" />
-              <path class="augen" d="M12 7H12.010M7 12.500H7.010M8.500 16.500H8.510M16.500 14.500H16.510" />
-            </svg>
+            <DiceIcon />
+          </button>
+          <button
+            class="zurueckholen"
+            aria-label={q.undo ? `Rückgängig: ${q.undo.text}` : 'Rückgängig'}
+            title={q.undo?.text}
+            disabled={!q.undo}
+            onClick={() => act({ type: 'undo', id: q.undo!.id })}
+          >
+            <BackIcon />
           </button>
           {now === 'zug' && q.plan ? (
             <>
