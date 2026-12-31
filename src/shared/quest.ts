@@ -1,6 +1,6 @@
 /** HeroQuest beside the table: the printed board, who stands where, and which moves a monster may make. */
 import { type BoardName, boardOf } from './quest-boards.ts';
-import type { Roll } from './quest-dice.ts';
+import type { Face, Roll } from './quest-dice.ts';
 import { HIRED, MORE, type Printed, SKILLS } from './quest-monsters.ts';
 import type { Fired, Gauge, QuestEvent } from './quest-script.ts';
 import { type State, thingOf } from './quest-objects.ts';
@@ -118,6 +118,20 @@ export type QuestView = Quest & {
   presets: Rules[]; // for whoever may choose
   cam: number; // when the fixed camera sent its last picture
 };
+/** An attack on a hero, waiting for the shields. Nobody but the players rolls for a hero. */
+export interface Blow {
+  id: string;
+  from: string;
+  to: string;
+  who: string; // names, in case somebody is taken off the board
+  name: string;
+  white: Face[];
+  defend: number; // dice
+  plan?: string;
+}
+/** The blow a hero still has to answer; one on somebody who is gone or down does not count. */
+export const openBlow = (q: Pick<Quest, 'blow' | 'figs'>) =>
+  q.blow && q.figs.some((f) => f.id === q.blow!.to && f.hp > 0) ? q.blow : null;
 export interface Quest {
   board: BoardName; // the side of the printed board that lies on the table
   figs: Fig[];
@@ -144,6 +158,7 @@ export interface Quest {
   level: Level;
   rules: Rules; // for new monsters; those on the board stay as they are
   rolls: Roll[]; // the last ones, the newest at the end
+  blow: Blow | null; // a hero was hit and has not rolled yet
   script: QuestEvent[]; // for the DM only
   gauges: Gauge[];
   fired: Fired; // for the DM only
@@ -232,6 +247,7 @@ export const freshQuest = (): Quest => ({
   level: 'normal',
   rules: ORIGINAL,
   rolls: [],
+  blow: null,
   aim: '',
   script: [],
   gauges: [],
@@ -262,7 +278,8 @@ export type QuestOp =
   | { type: 'gold'; id: string; by: number }
   | { type: 'check'; id: string; ok: boolean; shut?: boolean } // a thing from a photo: right, or not there; a door that is there, but shut
   | { type: 'roll'; n: number; red?: boolean; id?: string } // id of the figure it is for
-  | { type: 'fight'; id: string; to: string; attack: number; defend: number; plan?: string } // plan: the move of a monster is done with it
+  | { type: 'fight'; id: string; to: string; attack: number; defend: number; plan?: string; skulls?: number } // plan: the move of a monster is done with it; skulls: of a hero, from real dice
+  | { type: 'guard'; id: string; shields?: number } // the hero of the open blow: from real dice, or the server rolls for a player who tapped
   | { type: 'turn'; to: string } // id of a hero, "monster", "next" or nothing
   | { type: 'level'; to: Level }
   | { type: 'board'; to: BoardName }
@@ -443,6 +460,7 @@ export function pub(q: Quest): Quest {
     maybe: Object.fromEntries(Object.entries(q.maybe ?? {}).filter(([id]) => q.unsure.includes(id) && seen(id))),
     plan: q.plan && { ...q.plan, moves: q.plan.moves.filter((m) => seen(m.id)) },
     rolls: q.rolls.filter((r) => !r.hid),
+    blow: q.blow && seen(q.blow.from) ? q.blow : null,
   };
 }
 
