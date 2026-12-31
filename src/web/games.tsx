@@ -53,11 +53,48 @@ const tomb: Paint = async (c) => {
     c.getContext('2d')!.drawImage(img, x, y, 3, 3);
   }
 };
+/** The pitch between two crowds, in the middle of a drive. */
+const pitch: Paint = async (c) => {
+  const [{ paintPitch, HEADS, BALL }, { PITCH }] = await Promise.all([import('./paint/bowl.js'), import('../shared/bowl.ts')]);
+  await document.fonts.load('20px "Alfa Slab One"').catch(() => {});
+  const [w, h] = [c.clientWidth, c.clientHeight];
+  const tall = h > w * 0.8;
+  const q = tall ? Math.max(46, w / 9) : Math.max(40, h / 6.5);
+  const pitchSize = PITCH.sevens;
+  const [cols, rows] = tall ? [pitchSize.h, pitchSize.w] : [pitchSize.w, pitchSize.h];
+  const edge: [number, number] = [(w * (tall ? 1 : 1.25) - cols * q) / 2, (h * 0.85 - rows * q) / 2];
+  paintPitch(c, w, h, q, edge, pitchSize, false, tall);
+  const g = c.getContext('2d')!;
+  const there: [string, string, number, number][] = [
+    ['gral', '#e2453f', 9, 5],
+    ['werfer', '#e2453f', 7, 6],
+    ['squire', '#e2453f', 9, 3],
+    ['waechter', '#22b3b0', 10, 5],
+    ['skelett', '#22b3b0', 11, 3],
+    ['tblitzer', '#22b3b0', 11, 7],
+  ];
+  const put = async (svg: string, x: number, y: number, size: number) => {
+    const img = new Image(100, 100);
+    img.src =
+      'data:image/svg+xml,' +
+      encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 100 100">${svg}</svg>`);
+    await img.decode();
+    const [px, py] = tall ? [y, pitchSize.w - 1 - x] : [x, y];
+    g.drawImage(img, edge[0] + px * q - ((size - 1) * q) / 2, edge[1] + py * q - ((size - 1) * q) / 2, size * q, size * q);
+  };
+  for (const [kind, ring, x, y] of there)
+    await put(
+      `<circle cx="50" cy="52" r="47" fill="#0009"/><circle cx="50" cy="50" r="45" fill="${ring}"/><circle cx="50" cy="50" r="38" fill="${ring === '#e2453f' ? '#6e1518' : '#0b4c50'}"/><svg x="13" y="8" width="74" height="80" viewBox="0 -4 100 100">${HEADS[kind]}</svg>`,
+      ...([x, y, 1.15] as const),
+    );
+  await put(BALL, 7.4, 5.45, 0.7);
+};
 /** Every game that can be played here. One more is one more line. */
 const GAMES: { name: string; text: string; href: string; look: string; paint: Paint }[] = [
   { name: 'Dungeons & Dragons', text: 'Dein Held, dein Würfel, eure Geschichte', href: '/?spiel=dnd', look: 'dnd', paint: campfire },
   { name: 'HeroQuest', text: 'Brett, Lebenspunkte und die Monster', href: '/heroquest', look: 'hq', paint: dungeon },
   { name: 'Kill Team', text: 'Gruftwelt: dein Trupp gegen die Necrons', href: '/killteam', look: 'kt', paint: tomb },
+  { name: 'Blood Bowl', text: 'Barons gegen Nightmares, mit KI oder zu zweit', href: '/bloodbowl', look: 'bb', paint: pitch },
 ];
 function Picture({ paint, light }: { paint: Paint; light: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);

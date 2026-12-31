@@ -1,0 +1,1965 @@
+/* Blood Bowl: wood, leather and parchment around a pitch. The ornaments (--holz, --messing, ...) are drawn by paint/bowl-trim.js. */
+@font-face {
+  font-family: 'Alfa Slab One';
+  font-weight: 400;
+  font-display: swap;
+  src: url('@fontsource/alfa-slab-one/files/alfa-slab-one-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Barlow Semi Condensed';
+  font-weight: 500;
+  font-display: swap;
+  src: url('@fontsource/barlow-semi-condensed/files/barlow-semi-condensed-latin-500-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Barlow Semi Condensed';
+  font-weight: 600;
+  font-display: swap;
+  src: url('@fontsource/barlow-semi-condensed/files/barlow-semi-condensed-latin-600-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Barlow Semi Condensed';
+  font-weight: 700;
+  font-display: swap;
+  src: url('@fontsource/barlow-semi-condensed/files/barlow-semi-condensed-latin-700-normal.woff2') format('woff2');
+}
+:root {
+  --bg: #14231a;
+  --tief: #0c1710;
+  --ink: #f4efdc;
+  --mut: #b4c0a4;
+  --line: #f4efdc26;
+  --akz: #ffd447;
+  --auf: #241a00;
+  --b: #e2453f;
+  --n: #22b3b0;
+  --bt: #ff9086;
+  --nt: #6fded6;
+  --bein: #f2e8cd;
+  --weh: #ff8a6b;
+  color-scheme: dark;
+}
+.hell {
+  --bg: #e3e8c8;
+  --tief: #cdd6a9;
+  --ink: #1b2812;
+  --mut: #4b5a39;
+  --line: #1b281230;
+  --akz: #22491f;
+  --auf: #fbf7e2;
+  --bt: #a81f1b;
+  --nt: #0b625f;
+  --weh: #a8300f;
+  color-scheme: light;
+}
+* {
+  box-sizing: border-box;
+  min-width: 0;
+}
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+body {
+  overflow: hidden;
+  background: #0c1710;
+  color: #f4efdc;
+}
+body {
+  font:
+    500 17px/1.35 'Barlow Semi Condensed',
+    system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+h1,
+h2,
+h3,
+p,
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+}
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  min-height: 44px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+:focus-visible {
+  outline: 3px solid var(--akz);
+  outline-offset: 2px;
+}
+h2,
+h3,
+.slab {
+  font-family: 'Alfa Slab One', Rockwell, serif;
+  font-weight: 400;
+  letter-spacing: 0.01em;
+}
+#spiel {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  background: var(--bg);
+  color: var(--ink);
+  overflow: hidden;
+  display: grid;
+}
+.hoch {
+  grid: 'tafel' auto 'feld' minmax(0, 1fr) 'dock' auto 'tabs' auto/minmax(0, 1fr);
+}
+.quer {
+  grid: 'feld tafel' auto 'feld dock' minmax(0, 1fr) 'feld tabs' auto/minmax(0, 1fr) var(--seite);
+}
+.tvm {
+  grid: 'tafel tafel' auto 'feld seite' minmax(0, 1fr) / minmax(0, 1fr) 380px;
+}
+
+#feld {
+  grid-area: feld;
+  position: relative;
+  overflow: auto;
+  background: #0b130d;
+  scrollbar-width: none;
+}
+#feld > div {
+  position: relative;
+  margin: auto;
+}
+#feld canvas,
+#feld svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: block;
+}
+.tok {
+  transition: transform 0.26s ease-out;
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tok {
+    transition: none;
+  }
+  * {
+    animation: none !important;
+  }
+}
+
+#dock {
+  grid-area: dock;
+  border-top: 3px solid var(--tief);
+  padding: 9px 14px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.hoch #dock {
+  height: 194px;
+}
+.quer #dock {
+  overflow: auto;
+  border: 0;
+}
+#dock .kopf {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+#dock .kopf svg,
+.reihe svg.ge {
+  width: 44px;
+  height: 44px;
+  flex: none;
+}
+#dock .kopf p {
+  flex: 1;
+  line-height: 1.22;
+}
+#dock .kopf b {
+  font-weight: 700;
+  font-size: 18px;
+}
+#dock small,
+.mut {
+  color: var(--mut);
+  font-size: 15px;
+}
+.zu {
+  width: 44px;
+  font-size: 26px;
+  color: var(--mut);
+  margin-right: -10px;
+}
+.werte {
+  display: flex;
+  gap: 2px 13px;
+  flex-wrap: wrap;
+  font-size: 15px;
+  color: var(--mut);
+}
+.werte b {
+  color: var(--ink);
+  font-size: 17px;
+}
+.kn-r {
+  display: flex;
+  gap: 10px;
+  margin-top: auto;
+}
+.quer .kn-r {
+  flex-wrap: wrap;
+}
+.gross {
+  flex: 1 1 0;
+  min-height: 46px;
+  padding: 4px 10px;
+  border-radius: 5px;
+  font-weight: 700;
+  font-size: 17px;
+  line-height: 1.1;
+  border: 2px solid var(--akz);
+  color: var(--akz);
+}
+.gross.v {
+  background: var(--akz);
+  color: var(--auf);
+}
+.quer .gross {
+  flex-basis: 44%;
+}
+.link {
+  color: var(--akz);
+  font-weight: 600;
+  padding: 0 2px;
+}
+.wuerfel {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 54px;
+}
+.wuerfel p {
+  flex: 1;
+  line-height: 1.2;
+  font-size: 16px;
+}
+.wuerfel svg {
+  width: 52px;
+  height: 52px;
+  flex: none;
+  display: block;
+}
+.wuerfel button {
+  min-height: 52px;
+  border-radius: 9px;
+  line-height: 0;
+}
+.wuerfel button svg {
+  box-shadow: 0 0 0 3px var(--akz);
+  border-radius: 9px;
+}
+.roll svg {
+  animation: r 0.38s ease-out;
+}
+@keyframes r {
+  from {
+    transform: rotate(-200deg) scale(0.5);
+  }
+}
+.aus {
+  color: var(--weh);
+}
+#tabs {
+  grid-area: tabs;
+  display: flex;
+  border-top: 1px solid var(--line);
+  padding: 0 6px;
+}
+#tabs button {
+  flex: 1;
+  min-height: 46px;
+  font:
+    400 15px/1 'Alfa Slab One',
+    serif;
+  color: var(--mut);
+  position: relative;
+}
+#tabs button[aria-current] {
+  color: var(--ink);
+}
+#tabs button[aria-current]::before {
+  content: '';
+  position: absolute;
+  inset: -1px 14% auto;
+  height: 4px;
+  background: var(--akz);
+  border-radius: 0 0 3px 3px;
+}
+
+.hoch.frage #blatt {
+  grid-row: 2/3;
+}
+#ruf {
+  grid-area: feld;
+  place-self: center;
+  z-index: 1;
+  pointer-events: none;
+  width: 130%;
+  margin: 0 -15%;
+  padding: 0.18em 0 0.24em;
+  text-align: center;
+  font:
+    400 46px/1 'Alfa Slab One',
+    serif;
+  color: #fff6dc;
+  -webkit-text-stroke: 0.05em #14100c;
+  paint-order: stroke fill;
+  background: var(--rf);
+  border-block: 5px solid #14100c;
+  transform: rotate(-7deg);
+  animation: ruf 0.32s cubic-bezier(0.2, 1.6, 0.5, 1);
+}
+#ruf[hidden] {
+  display: none;
+}
+.tvm #ruf {
+  font-size: 150px;
+}
+@keyframes ruf {
+  from {
+    transform: rotate(-7deg) scale(2.2);
+    opacity: 0;
+  }
+}
+.zaehl {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+}
+.zaehl span {
+  flex: 1;
+}
+.zaehl button {
+  width: 50px;
+  font-size: 26px;
+  color: var(--akz);
+  font-weight: 700;
+}
+.zaehl b {
+  width: 34px;
+  text-align: center;
+  font: 400 22px 'Alfa Slab One';
+}
+/* sheets over the pitch */
+#blatt {
+  grid-row: 2/4;
+  grid-column: 1;
+  z-index: 1;
+  background: var(--bg);
+  overflow: auto;
+  padding: 16px 16px 28px;
+  -webkit-overflow-scrolling: touch;
+}
+.quer #blatt {
+  grid-area: 1/1/4/2;
+}
+#blatt[hidden] {
+  display: none;
+}
+#blatt h2 {
+  font-size: 25px;
+  line-height: 1.1;
+}
+#blatt h3 {
+  font-size: 18px;
+  margin: 26px 0 6px;
+  line-height: 1.15;
+}
+#blatt p {
+  max-width: 64ch;
+}
+#blatt li {
+  margin: 0 0 7px 20px;
+  max-width: 62ch;
+}
+#blatt a {
+  color: var(--akz);
+}
+.reihe {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  padding: 7px 0;
+  line-height: 1.22;
+}
+.reihe > span {
+  flex: 1;
+}
+.reihe small {
+  display: block;
+  color: var(--mut);
+  font-size: 15px;
+}
+.wahl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0;
+}
+.wahl button {
+  padding: 2px 14px;
+  border: 2px solid var(--line);
+  border-radius: 5px;
+  font-weight: 600;
+}
+.wahl button[aria-pressed='true'] {
+  border-color: var(--akz);
+  background: var(--akz);
+  color: var(--auf);
+}
+.wahl button small {
+  display: block;
+  font-size: 14px;
+  opacity: 0.85;
+}
+
+/* the dugout */
+.bank {
+  margin: 12px 0 26px;
+  color: #f4efdc;
+}
+.bank .titel {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  color: var(--ink);
+}
+.grube {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr 1fr;
+  gap: 4px;
+  margin-top: 6px;
+  padding: 7px;
+  border-radius: 5px;
+  background: linear-gradient(#5b6b36, #46552a);
+  box-shadow: inset 0 0 0 2px #2c3819;
+}
+.grube > div {
+  min-height: 126px;
+  padding: 7px 7px 8px;
+  background:
+    repeating-linear-gradient(0deg, #0000 0 21px, #0003 21px 22px), repeating-linear-gradient(90deg, #0000 0 21px, #0003 21px 22px), #59564c;
+  box-shadow:
+    inset 0 13px 13px -5px #000b,
+    inset 6px 0 9px -5px #0008;
+}
+.grube.stein {
+  background: linear-gradient(#8f897a, #777161);
+}
+.grube h4 {
+  margin: 0 0 4px;
+  font: 700 15px/1.1 'Barlow Semi Condensed';
+  text-shadow: 0 1px 2px #000;
+}
+.grube h4 small {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
+  color: #e5dcc4;
+}
+.grube button {
+  min-height: 46px;
+  line-height: 0;
+}
+.grube svg {
+  width: 46px;
+  height: 46px;
+}
+.spur {
+  display: grid;
+  grid-template-columns: 118px repeat(auto-fit, minmax(24px, 1fr));
+  gap: 4px;
+  align-items: center;
+  margin-top: 6px;
+  color: var(--ink);
+  font-size: 15px;
+}
+.spur i {
+  font: 400 16px/30px 'Alfa Slab One';
+  text-align: center;
+  border-radius: 4px;
+  background: #8a8470;
+  color: #2a281f;
+}
+.spur i.an {
+  background: #ffd447;
+  color: #241a00;
+  box-shadow: 0 0 0 2px #241a00;
+}
+.spur i.leer {
+  opacity: 0.38;
+}
+
+.mk {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 13px;
+  padding: 3px 11px 4px;
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 1.1;
+  color: #161616;
+  min-width: 98px;
+  flex: none;
+}
+.log {
+  border-bottom: 1px solid var(--line);
+  padding: 7px 0;
+  line-height: 1.25;
+  display: flex;
+  gap: 10px;
+}
+.log i {
+  flex: none;
+  width: 6px;
+  border-radius: 3px;
+  background: var(--mut);
+}
+.log i.b {
+  background: var(--b);
+}
+.log i.n {
+  background: var(--n);
+}
+.log.t {
+  font: 400 16px/1.2 'Alfa Slab One';
+  border: 0;
+  padding-top: 18px;
+}
+.log.x {
+  color: var(--weh);
+  font-weight: 700;
+}
+
+#seite {
+  grid-area: seite;
+  padding: 16px 20px;
+  display: none;
+  flex-direction: column;
+  gap: 14px;
+  font-size: 22px;
+  overflow: hidden;
+}
+.tvm #seite {
+  display: flex;
+}
+.tvm #dock,
+.tvm #tabs {
+  display: none;
+}
+#seite .wuerfel {
+  min-height: 100px;
+}
+#seite .wuerfel svg {
+  width: 92px;
+  height: 92px;
+}
+#seite .wuerfel p {
+  font-size: 24px;
+}
+#seite .bank {
+  margin: 0;
+}
+#seite .grube > div {
+  min-height: 104px;
+}
+#seite .grube h4 {
+  font-size: 19px;
+}
+#seite .grube h4 small {
+  font-size: 17px;
+}
+#seite .grube svg {
+  width: 52px;
+  height: 52px;
+}
+#seite .titel {
+  font-size: 21px;
+}
+#seite .spur {
+  display: none;
+}
+#seite .letzt {
+  margin-top: auto;
+  line-height: 1.3;
+}
+
+/* --- the ornaments --- */
+#spiel {
+  background: var(--bg) var(--leder-d) 0 0/240px;
+}
+.hell#spiel {
+  background-image: var(--leder-h);
+}
+#tafel {
+  grid-area: tafel;
+  position: relative;
+  z-index: 4;
+  cursor: pointer;
+  color: #fff3d6;
+  font-size: 16px;
+  background:
+    linear-gradient(#0000 60%, #0008),
+    var(--holz) 0 0/360px 120px;
+  border-bottom: 4px solid #0d0703;
+  box-shadow:
+    inset 0 2px 0 #e0a86455,
+    inset 0 -3px 0 #c9a24c,
+    0 5px 12px #000a;
+  display: grid;
+  grid: 'nb nn' auto 'wb wn' auto/minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0 24px;
+  padding: 6px 0 7px;
+}
+#tafel .name {
+  height: 34px;
+  padding: 0 1.6em 1px 0.75em;
+  display: flex;
+  align-items: center;
+  font:
+    400 1.16em/1 'Alfa Slab One',
+    serif;
+  text-shadow: 0 2px 0 #0009;
+  white-space: nowrap;
+  border: solid transparent;
+  border-width: 0 1px;
+  border-image: var(--tbr) 0 20 0 14 fill/0 20px 0 14px stretch;
+  filter: brightness(0.8) saturate(0.75);
+}
+#tafel .name.n {
+  justify-content: flex-end;
+  padding: 0 0.75em 1px 1.6em;
+  border-image: var(--tnl) 0 14 0 20 fill/0 14px 0 20px stretch;
+}
+#tafel .name.an {
+  filter: none;
+}
+#tafel .seite {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 8px 0;
+  height: 50px;
+}
+#tafel .seite.n {
+  flex-direction: row-reverse;
+}
+#tafel .wappen {
+  width: 58px;
+  height: 55px;
+  flex: none;
+  filter: drop-shadow(0 3px 2px #000a);
+}
+#tafel .rr {
+  display: grid;
+  line-height: 1.05;
+}
+#tafel .rr small {
+  font-size: 14px;
+  color: #f0dcb4;
+  text-shadow: 0 1px 1px #000;
+}
+#tafel .muenzen {
+  display: flex;
+  gap: 3px;
+  margin-top: 3px;
+}
+#tafel .n .muenzen {
+  justify-content: flex-end;
+}
+#tafel .rr svg {
+  width: 21px;
+  height: 21px;
+  display: block;
+}
+#tafel .stand {
+  position: absolute;
+  left: 50%;
+  bottom: -13px;
+  transform: translateX(-50%);
+  display: grid;
+  justify-items: center;
+}
+#tafel .zahlen {
+  display: flex;
+  gap: 4px;
+  padding: 7px 9px 6px;
+  border: 1px solid transparent;
+  border-image: var(--eisen) 14 fill/14px;
+}
+#tafel .zahl {
+  min-width: 1.32em;
+  text-align: center;
+  font:
+    400 27px/1 'Alfa Slab One',
+    serif;
+  padding: 3px 5px 5px;
+  color: #fff6dc;
+  border-radius: 2px;
+  background: linear-gradient(#0000 48%, #0007 48% 52%, #fff1 52%), #17120d;
+  box-shadow:
+    inset 0 0 0 1.5px #000,
+    inset 0 3px 5px #000;
+}
+#tafel .zb {
+  border-bottom: 4px solid var(--b);
+}
+#tafel .zn {
+  border-bottom: 4px solid var(--n);
+}
+#tafel .stand small {
+  position: relative;
+  margin-top: -3px;
+  font-size: 14.5px;
+  line-height: 1.1;
+  font-weight: 700;
+  white-space: nowrap;
+  padding: 4px 14px 5px;
+  color: #2b1503;
+  border: 1px solid transparent;
+  border-image: var(--messing) 14 fill/11px;
+}
+.quer #tafel .name {
+  font-size: 14px;
+  height: 30px;
+  padding-inline: 0.7em 1.2em;
+}
+.quer #tafel .name.n {
+  padding-inline: 1.2em 0.7em;
+}
+.quer #tafel {
+  gap: 0 6px;
+  padding-left: 12px;
+}
+.quer #tafel .wappen {
+  width: 48px;
+  height: 46px;
+}
+.quer #tafel .seite {
+  padding-inline: 4px;
+  height: 46px;
+  gap: 3px;
+}
+.quer #tafel .rr small {
+  display: none;
+}
+.quer #tafel .rr svg {
+  width: 24px;
+  height: 24px;
+}
+.quer #tafel .zahl {
+  font-size: 23px;
+}
+.quer #tafel .zahlen {
+  padding: 6px 8px 5px;
+}
+.tvm #tafel {
+  grid: 'wb nb . nn wn' / auto minmax(0, 1fr) 210px minmax(0, 1fr) auto;
+  align-items: center;
+  padding: 12px 18px 14px;
+  gap: 0 14px;
+  font-size: 24.5px;
+}
+.tvm #tafel .name {
+  height: 66px;
+  border-image-width: 0 36px 0 26px;
+}
+.tvm #tafel .name.n {
+  border-image-width: 0 26px 0 36px;
+}
+.tvm #tafel .seite {
+  height: 92px;
+  gap: 14px;
+  padding: 0;
+}
+.tvm #tafel .wappen {
+  width: 112px;
+  height: 106px;
+}
+.tvm #tafel .rr small {
+  font-size: 21px;
+}
+.tvm #tafel .rr svg {
+  width: 36px;
+  height: 36px;
+}
+.tvm #tafel .zahl {
+  font-size: 56px;
+  padding: 5px 12px 9px;
+}
+.tvm #tafel .stand {
+  bottom: -20px;
+}
+.tvm #tafel .zahlen {
+  padding: 12px 16px 10px;
+  gap: 8px;
+}
+.tvm #tafel .stand small {
+  font-size: 23px;
+  padding: 6px 24px 8px;
+}
+
+/* leather with fittings, an iron fence in front */
+#dock,
+#blatt,
+#seite {
+  background:
+    var(--w-ol) 0 0/38px no-repeat,
+    var(--w-or) 100% 0/38px no-repeat,
+    var(--w-ul) 0 100%/38px no-repeat,
+    var(--w-ur) 100% 100%/38px no-repeat,
+    radial-gradient(ellipse at 50% 30%, #0000 40%, #0007),
+    var(--leder-d) 0 0/240px;
+}
+.hell #dock,
+.hell #blatt {
+  background-image:
+    var(--w-ol), var(--w-or), var(--w-ul), var(--w-ur), radial-gradient(ellipse at 50% 30%, #0000 50%, #6b4a1a44), var(--leder-h);
+}
+#dock {
+  position: relative;
+  z-index: 2;
+  border: 0;
+  padding: 13px 14px 9px;
+  gap: 7px;
+  box-shadow:
+    inset 0 0 0 2px #0b0d08,
+    inset 0 0 0 4px #8a6d3566;
+}
+.hoch #dock {
+  height: 226px;
+  padding-top: 17px;
+}
+.hoch #dock::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -15px;
+  height: 26px;
+  background: var(--zaun) 50% 0/30px 26px repeat-x;
+  pointer-events: none;
+}
+.hoch #dock {
+  background-position:
+    0 9px,
+    100% 9px,
+    0 100%,
+    100% 100%,
+    0 0,
+    0 0;
+}
+.quer #dock {
+  padding: 18px 14px 10px 20px;
+}
+.quer::after {
+  content: '';
+  grid-area: 1/2/4/3;
+  justify-self: start;
+  width: 12px;
+  z-index: 4;
+  pointer-events: none;
+  background:
+    var(--ketteh) 0 0/12px 24px repeat-y,
+    linear-gradient(90deg, #0a0b08, #4a4d45 30% 60%, #0a0b08);
+}
+#dock .kopf {
+  gap: 10px;
+  min-height: 0;
+  align-items: center;
+}
+#dock .kopf .wappen {
+  width: 76px;
+  height: 72px;
+  flex: none;
+}
+.medaille {
+  position: relative;
+  width: 78px;
+  height: 78px;
+  flex: none;
+  border-radius: 50%;
+  padding: 7px;
+  background:
+    radial-gradient(circle, #0000 60%, #0008 61% 64%, #0000 65%),
+    conic-gradient(from 20deg, #fff0b0, #a9660f 12%, #f3bf45 25%, #7a470a 40%, #ffe28a 52%, #a9660f 66%, #f3bf45 78%, #7a470a 90%, #fff0b0);
+  box-shadow:
+    0 0 0 2px #1c1006,
+    0 3px 6px #000b;
+}
+.medaille svg {
+  width: 64px !important;
+  height: 64px !important;
+  display: block;
+}
+.dat {
+  flex: 1;
+  display: grid;
+  gap: 4px;
+}
+.dat .oben {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  line-height: 1.1;
+}
+.dat .oben > div {
+  flex: 1;
+}
+.dat .oben b {
+  font:
+    400 17px/1.1 'Alfa Slab One',
+    serif;
+  letter-spacing: 0.01em;
+}
+.dat .oben small {
+  display: block;
+}
+.werk {
+  width: 40px;
+  height: 44px;
+  margin: -6px 0 -6px 2px;
+  display: grid;
+  place-items: center;
+  color: var(--akz);
+}
+.kopf .werk svg {
+  width: 22px !important;
+  height: 22px !important;
+  overflow: visible;
+}
+.werte {
+  gap: 4px;
+  flex-wrap: nowrap;
+  color: #2b1a08;
+}
+.werte span {
+  flex: 1 1 0;
+  max-width: 62px;
+  height: 41px;
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  padding-top: 7px;
+  line-height: 0.95;
+  background: var(--schild) 0 0/100% 100% no-repeat;
+}
+#spiel .werte small {
+  font-size: 13px;
+  line-height: 0.9;
+  font-weight: 700;
+  color: #6b4715;
+}
+.werte b {
+  font:
+    400 16px/1 'Alfa Slab One',
+    serif;
+  color: #1c1006;
+}
+.perg {
+  color: #2b1a08;
+  font-weight: 600;
+  font-size: 16px;
+  line-height: 1.18;
+  padding: 8px 14px 10px;
+  border: 1px solid transparent;
+  border-image: var(--pergament) 24 fill/12px;
+}
+#dock .perg {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  max-height: 62px;
+  min-height: 40px;
+}
+.quer #dock .perg {
+  flex: 0 0 auto;
+  max-height: none;
+}
+#dock .perg span {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+.kn-r {
+  gap: 8px;
+}
+.gross {
+  min-height: 50px;
+  padding: 5px 13px 7px;
+  border: 1px solid transparent;
+  border-radius: 0;
+  color: #ffe9b8;
+  text-shadow: 0 2px 0 #000b;
+  font:
+    400 15.5px/1.08 'Alfa Slab One',
+    serif;
+  border-image: var(--eisen) 14 fill/14px;
+}
+.gross.v {
+  background: none;
+  color: #2b1503;
+  text-shadow: 0 1px 0 #fff3c4aa;
+  border-image-source: var(--messing);
+}
+.gross:active,
+.wahl button:active,
+.werk:active {
+  transform: translateY(2px);
+  filter: brightness(0.85);
+}
+.titelb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font:
+    400 19px/1.12 'Alfa Slab One',
+    serif;
+}
+.titelb::after {
+  content: '';
+  flex: 1 1 20px;
+  min-width: 0;
+  height: 16px;
+  background:
+    var(--knauf) 100% 50%/46px 20px no-repeat,
+    var(--zier) 0 50%/200px 16px repeat-x;
+}
+.wuerfel {
+  flex: 1 1 auto;
+  max-height: 88px;
+  padding: 6px 12px;
+  color: #fbefd0;
+  border: 5px solid #5b3517;
+  border-image: linear-gradient(#a06a34, #4a2a10 50%, #2a1507) 1;
+  background: radial-gradient(ellipse at 30% 20%, #7f2420, #4a100f 75%);
+  box-shadow:
+    inset 0 4px 10px #000b,
+    0 0 0 1.5px #120702;
+}
+#dock .wuerfel small {
+  color: #f0cfae;
+}
+.wuerfel svg {
+  filter: drop-shadow(0 4px 3px #0009);
+}
+
+/* tabs: a beam with a pennant */
+#tabs {
+  position: relative;
+  z-index: 2;
+  border: 0;
+  padding: 0 8px;
+  background:
+    linear-gradient(#0003, #0000 30%, #0007),
+    var(--holz) 0 0/360px 120px;
+  box-shadow:
+    inset 0 2px 0 #0d0703,
+    inset 0 4px 0 #c9a24c;
+}
+#tabs button {
+  min-height: 58px;
+  padding-top: 6px;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  font-size: 14px;
+  color: #ecd3a4;
+  text-shadow: 0 1px 2px #000;
+}
+#tabs button svg {
+  width: 22px;
+  height: 22px;
+}
+#tabs button[aria-current] {
+  color: #fff6dc;
+}
+#tabs button[aria-current]::before {
+  inset: 0 6px 2px;
+  height: auto;
+  z-index: -1;
+  background: none;
+  border-radius: 0;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 88%, 0 100%);
+  background: linear-gradient(90deg, #f0c766 0 3px, #0000 3px calc(100% - 3px), #f0c766 0), linear-gradient(#5b1010, #b32a27 40%, #8d1f1d);
+}
+#tabs button[aria-current] {
+  z-index: 0;
+  padding-top: 2px;
+}
+.quer #tabs {
+  padding-left: 14px;
+}
+.quer #tabs button {
+  min-height: 52px;
+}
+.quer #tabs button svg {
+  width: 18px;
+  height: 18px;
+}
+
+#ruf {
+  padding: 0.36em 0 0.42em;
+  border: 0;
+  background: linear-gradient(#0005, #0000 25% 75%, #0006), repeating-linear-gradient(90deg, #0000 0 40px, #0002 40px 80px), var(--rf);
+  text-shadow: 0 0.08em 0 #14100c;
+}
+#ruf::before,
+#ruf::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 14px;
+  background:
+    var(--kette) 0 0/24px 12px repeat-x,
+    #17130d;
+}
+#ruf::before {
+  top: -6px;
+}
+#ruf::after {
+  bottom: -6px;
+}
+
+/* sheets */
+#blatt {
+  z-index: 3;
+  padding: 22px 20px 34px;
+}
+#blatt h2 {
+  display: flex;
+  align-items: center;
+  width: max-content;
+  max-width: 100%;
+  height: 46px;
+  margin: 0 0 10px -20px;
+  padding: 0 40px 3px 24px;
+  color: #fff3d6;
+  font-size: 23px;
+  text-shadow: 0 2px 0 #0009;
+  border: solid transparent;
+  border-width: 0 1px;
+  border-image: var(--tbr) 0 20 0 14 fill/0 26px 0 18px stretch;
+}
+#blatt h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 28px 0 8px;
+}
+#blatt h3::after {
+  content: '';
+  flex: 1 1 30px;
+  height: 20px;
+  background:
+    var(--knauf) 100% 50%/46px 20px no-repeat,
+    var(--zier) 0 50%/200px 16px repeat-x;
+}
+.reihe,
+.zaehl {
+  border-bottom: 2px dashed #8a6d3577;
+}
+.wahl {
+  gap: 8px 6px;
+}
+.wahl button {
+  border: 1px solid transparent;
+  border-radius: 0;
+  padding: 7px 16px 9px;
+  min-height: 48px;
+  color: #ffe9b8;
+  border-image: var(--eisen) 14 fill/14px;
+}
+.wahl button[aria-pressed='true'] {
+  background: none;
+  color: #2b1503;
+  border-image-source: var(--messing);
+}
+.zaehl {
+  padding: 5px 0;
+}
+.zaehl button {
+  height: 46px;
+  color: #ffe9b8;
+  border: 1px solid transparent;
+  border-image: var(--eisen) 14 fill/12px;
+}
+.zaehl b {
+  width: 44px;
+}
+.bericht {
+  color: #2b1a08;
+  padding: 16px 16px 22px;
+  margin: 4px -8px 0;
+  border: 1px solid transparent;
+  border-image: var(--pergament) 24 fill/16px;
+}
+.bericht .log {
+  border-bottom: 1px solid #8a5f2a55;
+}
+.bericht .log i {
+  background: #8a6d35;
+}
+.bericht .log i.b {
+  background: #b32a27;
+}
+.bericht .log i.n {
+  background: #137f7c;
+}
+.bericht .log.t {
+  justify-content: center;
+  text-align: center;
+  border: 0;
+  font-size: 17px;
+  color: #5b1010;
+}
+.bericht .log.t::before,
+.bericht .log.t::after {
+  content: '';
+  flex: 1;
+  align-self: center;
+  height: 3px;
+  border-block: 1px solid #8a5f2a;
+}
+.bericht .log.x {
+  color: #a01d12;
+}
+.mk {
+  border-radius: 3px;
+  box-shadow:
+    inset 0 0 0 1.5px #0006,
+    inset 0 2px 0 #fff7,
+    0 2px 3px #0008;
+}
+
+/* the dugout under its awning */
+.bank {
+  margin: 16px 0 30px;
+}
+.bank .titel {
+  position: relative;
+  z-index: 1;
+  align-items: center;
+  gap: 10px;
+  color: #fff3d6;
+  padding: 4px 12px 5px 74px;
+  min-height: 40px;
+  background: var(--holz) 0 -30px/360px 120px;
+  box-shadow:
+    0 0 0 2px #0d0703,
+    inset 0 2px 0 #e0a86466;
+  text-shadow: 0 2px 0 #000;
+}
+.bank .titel .wappen {
+  position: absolute;
+  left: 2px;
+  top: -12px;
+  width: 68px;
+  height: 65px;
+  filter: drop-shadow(0 3px 2px #000a);
+}
+.grube {
+  margin: 0 5px;
+  gap: 5px;
+  padding: 0 6px 7px;
+  border-radius: 0;
+  background: var(--holz) 0 0/360px 120px;
+  box-shadow:
+    0 0 0 2px #0d0703,
+    0 6px 10px #0009;
+  position: relative;
+}
+.grube.stein {
+  background: linear-gradient(#8f897a, #777161);
+}
+.grube::before {
+  content: '';
+  position: absolute;
+  left: -5px;
+  right: -5px;
+  top: 0;
+  height: 22px;
+  background: var(--mb) 0 0/40px 22px repeat-x;
+  filter: drop-shadow(0 4px 3px #0009);
+}
+.grube.n::before {
+  background-image: var(--mn);
+}
+.grube > div {
+  padding-top: 29px;
+  min-height: 142px;
+}
+.spur {
+  padding: 0 5px;
+  margin-top: 9px;
+}
+.spur i {
+  border-radius: 2px;
+  color: #221d12;
+  background: linear-gradient(#a9a28c, #7a7462);
+  box-shadow:
+    inset 0 1px 0 #fff6,
+    inset 0 -2px 0 #0005,
+    0 0 0 1.5px #14110a;
+}
+.spur i.an {
+  color: #2b1503;
+  background: linear-gradient(#ffe99c, #f2b93d 50%, #b26c12);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 0 0 2px #2b1503,
+    0 0 9px #ffc94a;
+}
+
+#seite {
+  padding: 26px 26px 16px;
+  gap: 18px;
+  box-shadow:
+    inset 5px 0 0 #0d0703,
+    inset 7px 0 0 #c9a24c;
+}
+#seite .titelb {
+  font-size: 30px;
+}
+#seite .perg {
+  font-size: 21px;
+  padding: 14px 20px 17px;
+  margin-top: 8px;
+}
+#seite .bank .titel .wappen {
+  width: 64px;
+  height: 61px;
+}
+#seite .grube > div {
+  min-height: 112px;
+  padding-top: 28px;
+}
+#seite .bericht {
+  margin: 0;
+  padding: 12px 20px 17px;
+  font-size: 20px;
+  line-height: 1.28;
+}
+#seite .bericht div {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#seite .wuerfel {
+  max-height: none;
+}
+/* low phones */
+#spiel.knapp .medaille {
+  width: 64px;
+  height: 64px;
+  padding: 6px;
+}
+#spiel.knapp .medaille svg {
+  width: 52px !important;
+  height: 52px !important;
+}
+#spiel.knapp.hoch #dock {
+  height: 204px;
+  gap: 5px;
+  padding-bottom: 7px;
+}
+#spiel.knapp .wappen {
+  height: 48px;
+  width: 51px;
+}
+#spiel.knapp.hoch #tafel .seite {
+  height: 44px;
+}
+#spiel.knapp #tabs button {
+  min-height: 50px;
+  gap: 1px;
+}
+#spiel.knapp #tabs svg {
+  width: 18px;
+  height: 18px;
+}
+#spiel.knapp .werte span {
+  height: 36px;
+  padding-top: 4px;
+}
+#spiel.knapp .werte b {
+  font-size: 15px;
+}
+#spiel.knapp .dat .oben {
+  min-height: 30px;
+}
+#spiel.knapp .gross {
+  min-height: 46px;
+}
+#dock > * {
+  flex-shrink: 0;
+}
+#dock .titelb {
+  margin: 0 0 0 12px;
+}
+.hoch #dock .wuerfel {
+  max-height: none;
+}
+.hoch #dock .perg,
+.hoch #dock .wuerfel {
+  flex-shrink: 1;
+}
+#seite .titelb {
+  margin-left: 14px;
+}
+.quer #dock {
+  padding-top: 16px;
+  padding-bottom: 7px;
+  gap: 5px;
+}
+.quer .dat .oben small {
+  display: inline;
+}
+.quer .dat .oben b {
+  font-size: 15px;
+}
+.quer .werk {
+  width: 34px;
+}
+.quer .kn-r {
+  gap: 6px;
+}
+.quer .gross {
+  flex-basis: 28%;
+  font-size: 14.5px;
+  padding-inline: 4px;
+}
+.quer .dat {
+  gap: 3px;
+}
+#spiel.knapp.quer #dock .kopf .wappen {
+  width: 58px;
+  height: 54px;
+}
+.titelb.lang::after {
+  display: none;
+}
+.hell .titelb::after,
+.hell #blatt h3::after {
+  filter: brightness(0.55);
+}
+.quer #dock .titelb {
+  font-size: 16px;
+}
+.quer #dock .wuerfel {
+  max-height: none;
+  padding: 6px 9px;
+  gap: 8px;
+}
+.quer #dock .wuerfel svg {
+  width: 44px;
+  height: 44px;
+}
+.quer #dock .wuerfel button {
+  min-height: 44px;
+}
+.quer #dock .wuerfel p {
+  font-size: 15px;
+  line-height: 1.1;
+}
+.quer #dock .wuerfel small {
+  font-size: 14px;
+}
+.quer .werte b {
+  font-size: 14px;
+  letter-spacing: -0.03em;
+}
+.quer .werte {
+  gap: 2px;
+  margin-right: -4px;
+}
+#seite {
+  padding-bottom: 54px;
+}
+#seite > * {
+  flex-shrink: 0;
+}
+#seite .bericht {
+  flex-shrink: 1;
+}
+#seite .titelb.lang {
+  font-size: 27px;
+}
+
+/* --- what the drafts did not have --- */
+.nur {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+#app {
+  overflow: hidden;
+}
+.wappen {
+  display: block;
+}
+.wappen svg,
+.wuerfel svg,
+.tasten svg {
+  display: block;
+}
+.wappen svg {
+  width: 100%;
+  height: 100%;
+}
+#tafel {
+  width: 100%;
+  text-align: left;
+  font-weight: 500;
+}
+#dock .kopf p > * {
+  display: block;
+}
+#dock .kopf b.slab {
+  font-weight: 400;
+  font-size: 19px;
+  line-height: 1.12;
+  margin-bottom: 3px;
+}
+.wuerfel p small {
+  display: block;
+}
+.hoch #dock {
+  height: auto;
+  min-height: 226px;
+  max-height: 58vh;
+  overflow-y: auto;
+  overflow-x: clip;
+}
+.hoch #dock::before {
+  top: 0;
+  height: 15px;
+  background-size: 30px 26px;
+  background-position: 50% -11px;
+}
+#spiel.knapp.hoch #dock {
+  height: auto;
+  min-height: 204px;
+}
+.hoch .kn-r {
+  flex-wrap: wrap;
+}
+.hoch .gross {
+  flex: 1 1 30%;
+}
+#feld svg .fang {
+  cursor: pointer;
+}
+#feld .tok {
+  pointer-events: none;
+}
+.ziel {
+  fill: #ffd447;
+  fill-opacity: 0.75;
+  stroke: #fff6dc;
+  stroke-width: 2;
+}
+.frei {
+  fill: #fff8dc;
+  fill-opacity: 0.32;
+}
+.wurf {
+  fill: none;
+}
+.ring {
+  fill: none;
+  stroke: #ffd447;
+  stroke-width: 3;
+}
+.ring.stark {
+  stroke-width: 5;
+}
+.weg {
+  fill: none;
+  stroke: #ffd447;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.weg.schatten {
+  stroke: #14100c;
+  opacity: 0.55;
+}
+.dw {
+  font:
+    700 15px 'Barlow Semi Condensed',
+    sans-serif;
+  fill: #1b1208;
+}
+.spurz {
+  fill: none;
+  stroke: #fff6dc;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.spurz circle {
+  fill: #14100c66;
+  stroke-width: 2;
+  stroke-dasharray: 4 4;
+}
+#ecke {
+  grid-area: feld;
+  place-self: end;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  margin: 0 10px 18px;
+}
+.rund {
+  width: 50px;
+  height: 50px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #2b1503;
+  background: radial-gradient(circle at 40% 30%, #ffe99c, #f2b93d 45%, #a9660f 80%);
+  box-shadow:
+    0 0 0 3px #1c1006,
+    0 0 0 6px #6d6f68,
+    0 0 0 8px #0a0b08,
+    0 6px 10px #000c;
+}
+.rund svg {
+  width: 25px;
+  height: 25px;
+}
+.rund:active {
+  transform: translateY(2px);
+}
+#meldung {
+  grid-area: feld;
+  align-self: start;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 20px 10px 0;
+  filter: drop-shadow(0 4px 6px #000a);
+}
+#meldung span {
+  flex: 1;
+}
+#meldung button {
+  width: 44px;
+  margin: -8px;
+  font-size: 26px;
+}
+#blatt .gross {
+  flex: 0 1 auto;
+  min-width: 170px;
+}
+#blatt .kn-r {
+  margin-top: 22px;
+  flex-wrap: wrap;
+}
+#blatt .perg {
+  margin-top: 16px;
+}
+#blatt .kopfz {
+  border: 0;
+}
+#blatt .kopfz b {
+  font-size: 21px;
+}
+.mk {
+  font-style: normal;
+}
+.letzt {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#seite .mk {
+  font-size: 19px;
+}
+/* typing real dice */
+.platz {
+  width: 52px;
+  height: 52px;
+  flex: none;
+  border: 3px dashed #fbefd077;
+  border-radius: 10px;
+}
+.tasten {
+  display: flex;
+  gap: 7px;
+  justify-content: center;
+}
+.tasten button {
+  flex: 1 1 0;
+  max-width: 62px;
+  min-height: 52px;
+  line-height: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+}
+.tasten button > span {
+  width: 100%;
+  filter: drop-shadow(0 3px 2px #0009);
+}
+.tasten svg {
+  width: 100%;
+  height: auto;
+}
+.tasten button:active {
+  transform: translateY(2px);
+}
+.tasten b {
+  width: 100%;
+  padding: 16px 4px;
+  border-radius: 10px;
+  background: #f2e8cd;
+  color: #1b1b1b;
+  font-size: 19px;
+  line-height: 1.1;
+}
+.rose {
+  display: flex;
+  gap: 12px;
+  align-items: stretch;
+}
+.rose > div:last-child {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.kompass {
+  display: grid;
+  grid-template-columns: repeat(3, 50px);
+  grid-auto-rows: minmax(50px, 1fr);
+  gap: 4px;
+  flex: none;
+}
+.kompass button {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 1px;
+  font:
+    400 18px/1 'Alfa Slab One',
+    serif;
+  color: #2b1503;
+  border: 1px solid transparent;
+  border-image: var(--messing) 14 fill/9px;
+}
+.kompass button svg {
+  width: 13px;
+  height: 13px;
+}
+.nabe {
+  border-radius: 50%;
+  margin: 8px;
+  background: radial-gradient(circle at 40% 30%, #c47a42, #6b3413);
+}
+/* players who wait to be set up */
+.leute {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.leute button {
+  flex: none;
+  line-height: 0;
+}
+.leute svg {
+  width: 50px;
+  height: 50px;
+}
+.quer .leute {
+  flex-wrap: wrap;
+}
+/* signing in */
+.tor {
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 12vh 20px;
+  display: grid;
+  gap: 18px;
+  color: #f4efdc;
+  font-size: 18px;
+}
+.tor h1 {
+  font-size: 44px;
+  color: #ffd447;
+  text-shadow: 0 3px 0 #000;
+}
+.tor form,
+.tor label {
+  display: grid;
+  gap: 12px;
+}
+.tor input {
+  font: inherit;
+  font-size: 24px;
+  letter-spacing: 0.12em;
+  padding: 10px 14px;
+  border: 3px solid #8a6d35;
+  border-radius: 4px;
+  background: #0b130d;
+  color: inherit;
+}
+.tor a {
+  color: #ffd447;
+}
+.tor .aus {
+  color: #ff8a6b;
+}
+/* the camera */
+.kamera {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  background: #050705;
+  color: #f4efdc;
+}
+.kamera video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.kamera p {
+  position: absolute;
+  inset: 30% 24px auto;
+  text-align: center;
+}
+.kamera .knoepfe {
+  display: flex;
+  gap: 8px;
+  padding: 12px;
+  background: var(--holz) 0 0/360px 120px;
+  box-shadow: inset 0 3px 0 #c9a24c;
+}
+.kamera :is(button, label) {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  min-height: 52px;
+  text-align: center;
+  color: #ffe9b8;
+  font:
+    400 15.5px/1.1 'Alfa Slab One',
+    serif;
+  border: 1px solid transparent;
+  border-image: var(--eisen) 14 fill/14px;
+  cursor: pointer;
+}
+.kamera .los {
+  color: #2b1503;
+  border-image-source: var(--messing);
+}
+.kamera input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+#dock .kopf .wappen svg {
+  width: 100%;
+  height: 100%;
+}
+#spiel.hoch #dock .wuerfel {
+  max-height: 104px;
+}
+.hoch .gross {
+  flex: 1 1 auto;
+}
+#dock .werte b {
+  font-size: 15px;
+  letter-spacing: -0.03em;
+}
+.quer #dock .wuerfel {
+  flex: 0 0 auto;
+  min-height: 84px;
+}
+.quer .dat .oben small {
+  margin-left: 6px;
+}
+.knapp.quer #ecke {
+  flex-direction: row;
+  margin: 0 12px 9px;
+}
+.knapp.quer .rund {
+  width: 44px;
+  height: 44px;
+}
+.quer #tafel .muenzen:has(:nth-child(3)) svg {
+  width: 15px;
+  height: 15px;
+}
+.knapp.hoch #tafel .muenzen:has(:nth-child(3)) svg {
+  width: 15px;
+  height: 15px;
+}
+.quer .kn-r.vier {
+  flex-wrap: wrap;
+}
+.quer .vier .gross {
+  flex: 1 1 44%;
+}
+.spur {
+  grid-template-columns: 78px repeat(8, minmax(0, 1fr));
+}
+/* nobody can scroll on a big screen */
+#seite .grube > div {
+  min-height: 0;
+}
+#seite .grube svg {
+  display: inline-block;
+}
+#seite .grube.voll svg {
+  width: 44px;
+  height: 44px;
+}
+.hoch #ecke {
+  flex-direction: row;
+}
+#seite .grube.voll {
+  grid-template-columns: 1fr;
+}
+#seite .grube.voll > div + div {
+  display: none;
+}

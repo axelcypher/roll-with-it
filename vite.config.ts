@@ -13,6 +13,7 @@ export default defineConfig({
         quest: resolve(import.meta.dirname, 'heroquest.html'),
         cards: resolve(import.meta.dirname, 'karten.html'),
         kill: resolve(import.meta.dirname, 'killteam.html'),
+        bowl: resolve(import.meta.dirname, 'bloodbowl.html'),
         room: resolve(import.meta.dirname, 'uebung.html'),
       },
     },
