@@ -16,6 +16,7 @@ import { Mcp } from './mcp.ts';
 import { readOp } from './ops.ts';
 import { Paid } from './paid.ts';
 import { PACES, Practice } from './practice.ts';
+import type { QuestBoard } from './quest.ts';
 import { Table } from './table.ts';
 import { type Ctx, HEADERS, type Handler, Refused, body, cookies, json, readJson } from './web.ts';
 
@@ -32,6 +33,8 @@ export interface House {
   mcp(): Mcp;
   /** Null: the helpers are in this game. Otherwise the title of the one where they are. */
   helpElsewhere(): string | null;
+  /** The HeroQuest board, which has nothing to do with any game. */
+  quest?: QuestBoard;
 }
 
 /** `id` is empty for the first game, the one that every installation has. */
@@ -66,8 +69,13 @@ export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = 
   broker.talk = () => practice.talk();
   broker.refresh();
   broker.freeOnly = () => practice.active; // a rehearsal never costs money
-  const mcp = new Mcp(table, broker, events, cfg.version, () =>
-    homeAuth.isSetUp || homeAuth.owner ? { url: cfg.publicUrl, code: homeAuth.startPairing('program', true) } : null,
+  const mcp = new Mcp(
+    table,
+    broker,
+    events,
+    cfg.version,
+    () => (homeAuth.isSetUp || homeAuth.owner ? { url: cfg.publicUrl, code: homeAuth.startPairing('program', true) } : null),
+    house?.quest,
   );
   const pace = new Map<string, { from: number; count: number }>();
   const streams = new Map<ServerResponse, { role: 'lead' | 'player'; hash: string; send: () => void; end: () => void }>();
@@ -391,9 +399,11 @@ export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = 
 
     'POST /api/helper/play/next': async (c) => {
       const row = need(c, 'helper');
-      const { can } = await fresh(c);
+      const { can, sees } = await fresh(c);
       if (missed(c)) return json(c.res, 200, { job: null });
       const list = (['claude', 'codex'] as const).filter((p) => Array.isArray(can) && can.includes(p));
+      const move = house?.quest?.take(row.hash, list, sees === true);
+      if (move) return json(c.res, 200, { job: move });
       const gone = new AbortController();
       c.res.on('close', () => gone.abort());
       json(c.res, 200, { job: await practice.next(row.hash, list, 25_000, gone.signal) });
@@ -401,7 +411,7 @@ export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = 
     'POST /api/helper/play/answer': async (c) => {
       need(c, 'helper');
       const b = await fresh(c);
-      json(c.res, 200, { taken: practice.answer(b.id, b) });
+      json(c.res, 200, { taken: house?.quest?.answered(b.id, b) || practice.answer(b.id, b) });
     },
 
     'POST /mcp': async (c) => {
@@ -429,6 +439,7 @@ export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = 
   return {
     id,
     db,
+    events,
     table,
     auth,
     broker,

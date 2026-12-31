@@ -10,6 +10,7 @@ export default defineConfig({
       input: {
         player: resolve(import.meta.dirname, 'index.html'),
         lead: resolve(import.meta.dirname, 'leitung.html'),
+        quest: resolve(import.meta.dirname, 'heroquest.html'),
         room: resolve(import.meta.dirname, 'uebung.html'),
       },
     },

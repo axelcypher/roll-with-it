@@ -138,11 +138,11 @@ export class Events implements PushWay {
   private checked = new Map<string, number>();
   private db: Db;
   readonly name: string;
-  private send: typeof post;
+  private post: typeof post;
   constructor(db: Db, name: string, send: typeof post = post) {
     this.db = db;
     this.name = name;
-    this.send = send;
+    this.post = send;
   }
 
   ready() {
@@ -151,12 +151,14 @@ export class Events implements PushWay {
 
   async push(r: Request) {
     const verlauf = r.data.verlauf as Memory | undefined;
-    const data = verlauf ? { ...r.data, verlauf: latest(verlauf, MEMORY) } : r.data;
-    const payload = { eventId: r.id, name: EVENT, timestamp: new Date(r.at).toISOString(), data, cursor: null };
+    await this.send(r.id, verlauf ? { ...r.data, verlauf: latest(verlauf, MEMORY) } : r.data, r.at);
+  }
+  async send(id: string, data: object, at = Date.now()) {
+    const payload = { eventId: id, name: EVENT, timestamp: new Date(at).toISOString(), data, cursor: null };
     const results = await Promise.allSettled(
       this.db.subs().map(async (sub) => {
         try {
-          await this.send(sub, r.id, payload);
+          await this.post(sub, id, payload);
           this.db.subError(sub.id, null);
         } catch (e) {
           this.db.subError(sub.id, e instanceof Error ? e.message : 'Fehler');
@@ -194,7 +196,7 @@ export class Events implements PushWay {
     if ((this.checked.get(id) ?? 0) < Date.now()) {
       if (!old && this.db.subs().length >= 10) throw new ParamError('too many subscriptions');
       const challenge = randomBytes(24).toString('base64url');
-      const answer = await this.send(
+      const answer = await this.post(
         { id, url, secret: String(secret), old_secret: null, old_until: null },
         'msg_verification_' + randomBytes(8).toString('hex'),
         { type: 'verification', challenge },

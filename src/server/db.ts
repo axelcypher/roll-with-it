@@ -44,6 +44,10 @@ export class Db {
         id INTEGER PRIMARY KEY, run TEXT NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL, ref TEXT NOT NULL,
         gone INTEGER NOT NULL DEFAULT 0, json TEXT NOT NULL
       ) STRICT;
+      CREATE TABLE IF NOT EXISTS quest_shot (
+        id INTEGER PRIMARY KEY, run TEXT NOT NULL, round INTEGER NOT NULL, moment TEXT NOT NULL, at INTEGER NOT NULL,
+        state TEXT NOT NULL, jpeg BLOB NOT NULL
+      ) STRICT;
       CREATE INDEX IF NOT EXISTS history_run ON history (run, kind, ref);
     `);
   }
@@ -88,6 +92,14 @@ export class Db {
   }
   hasHistory(run: string) {
     return !!this.db.prepare("SELECT 1 FROM history WHERE run = ? AND kind <> 'chat' LIMIT 1").get(run);
+  }
+  /** Photos of the HeroQuest board with the state of the page at that moment. */
+  addShot(run: string, round: number, moment: string, state: string, jpeg: Buffer): number {
+    const put = this.db.prepare('INSERT INTO quest_shot (run, round, moment, at, state, jpeg) VALUES (?, ?, ?, ?, ?, ?)');
+    return Number(put.run(run, round, moment, Date.now(), state, jpeg).lastInsertRowid);
+  }
+  shot(id: number): Uint8Array | null {
+    return (this.db.prepare('SELECT jpeg FROM quest_shot WHERE id = ?').get(id) as { jpeg: Uint8Array } | undefined)?.jpeg ?? null;
   }
   unset(key: string) {
     this.db.prepare('DELETE FROM setting WHERE key = ?').run(key);
