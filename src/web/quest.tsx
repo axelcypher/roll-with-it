@@ -25,10 +25,12 @@ import {
 import { ApiError, api, live, sayError, uid, useStored } from './common.ts';
 import { paintBoard } from './paint/board.js';
 import { FACES } from './paint/faces.js';
+import { Dicer, type Duel, Result, useFresh } from './quest-dice.tsx';
+import { outcome, title } from '../shared/quest-dice.ts';
 import './quest.css';
 
 type Tool = 'wahl' | 'figur' | 'door' | 'block' | 'monster' | 'item' | 'reveal';
-type Tab = 'held' | 'monster' | 'zug' | 'dm' | 'mehr';
+type Tab = 'wurf' | 'held' | 'monster' | 'zug' | 'dm' | 'mehr';
 type Act = (op: QuestOp) => void;
 /** Whose picture a figure gets: a hero keeps it under a new name. */
 const HEROES: Record<string, string> = { h1: 'Barbar', h2: 'Zwerg', h3: 'Elf', h4: 'Zauberer' };
@@ -874,7 +876,7 @@ function useStory(q: QuestView | null, loud: boolean) {
   }, [id]);
 }
 
-function MoveRow({ q, m, act }: { q: QuestView; m: Move; act?: Act }) {
+function MoveRow({ q, m, act, roll }: { q: QuestView; m: Move; act?: Act; roll?: () => void }) {
   const go = m.from.join() === m.to.join() ? 'bleibt auf ' + nameOf(m.to) : `${nameOf(m.from)} nach ${nameOf(m.to)}`;
   const hit = m.target && (
     <span class="hit">
@@ -906,6 +908,11 @@ function MoveRow({ q, m, act }: { q: QuestView; m: Move; act?: Act }) {
         </button>
       ) : (
         what
+      )}
+      {roll && m.target && !m.done && (
+        <button class="link wuerfeln" onClick={roll}>
+          Würfeln
+        </button>
       )}
     </li>
   );
@@ -1215,6 +1222,7 @@ function Access({ q }: { q: QuestView }) {
 function Screen({ q, up }: { q: QuestView; up: boolean }) {
   const [loud, setLoud] = useStored('vorlesen', false);
   useStory(q, loud);
+  const fresh = useFresh(q, 9000);
   return (
     <div class="hq tv">
       <Board
@@ -1226,6 +1234,7 @@ function Screen({ q, up }: { q: QuestView; up: boolean }) {
       />
       <aside>
         <h1>Runde {q.round}</h1>
+        {fresh && <Result r={fresh} key={fresh.id} />}
         {q.turn && <p class="dran">Am Zug: {turnOf(q)}</p>}
         {!up && <p class="warn">Keine Verbindung. Ich versuche es weiter.</p>}
         {q.ask && <p class="warn">{q.ask.only ? 'Das Foto wird gelesen …' : 'Die Monster überlegen …'}</p>}
@@ -1305,6 +1314,8 @@ function Game({
   const [near, setNear] = useState(false);
   const [tab, setTab] = useState<Tab>('held');
   const [left, setLeft] = useState<(Shot & { when?: string; key: string }) | null>(null); // a photo that did not arrive
+  const [duel, setDuel] = useState<Duel>({ who: mine, foe: '' });
+  const fresh = useFresh(q, 9000);
   useStory(q, loud);
   const transmit = async (body: Shot & { when?: string; key: string }) => {
     setBusy(true);
@@ -1324,8 +1335,12 @@ function Game({
   };
   const select = (id: string) => {
     if (id !== picked) setValues('');
-    setPicked(id);
     const fig = q.figs.find((f) => f.id === id);
+    if (tab === 'wurf' && fig) {
+      const who = q.figs.find((f) => f.id === duel.who && f.hp > 0);
+      return setDuel(who && who.side !== fig.side ? { who: who.id, foe: id } : { who: id, foe: '' });
+    }
+    setPicked(id);
     setTool(!fig || fig.at ? 'wahl' : 'figur');
     if (fig) setTab(fig.side);
     else if (id && q.dm) setTab('dm');
@@ -1341,6 +1356,11 @@ function Game({
     setTab(to);
     document.querySelector('.hq main')?.scrollTo(0, 0); // beside the board the list scrolls by itself
     window.scrollTo(0, Math.min(window.scrollY, document.querySelector<HTMLElement>('.hq header')?.offsetHeight ?? 0));
+  };
+  const dice = (d: Duel) => {
+    clear();
+    setDuel(d);
+    show('wurf');
   };
   const planned = q.plan?.id;
   useEffect(() => {
@@ -1457,7 +1477,16 @@ function Game({
       <div class={'oben' + (values ? ' werte' : '')}>
         <div class="bild">
           <Board
-            {...{ q, picked: picked || doubt?.id || open, tool, kind, one: kind === 'one', near, setNear, act }}
+            {...{
+              q,
+              picked: now === 'wurf' ? duel.foe || duel.who : picked || doubt?.id || open,
+              tool,
+              kind,
+              one: kind === 'one',
+              near,
+              setNear,
+              act,
+            }}
             pick={select}
             placed={() => (thing && q.unsure.includes(picked) ? clear() : setTool('wahl'))}
           />
@@ -1602,7 +1631,8 @@ function Game({
       </div>
 
       <main>
-        {q.seen && now !== 'zug' && <p class="still gelesen">{q.seen}</p>}
+        {now === 'wurf' && <Dicer {...{ q, duel, setDuel, act }} top={() => show('wurf')} face={(f) => <Face name={faceOf(f)} />} />}
+        {q.seen && now !== 'zug' && now !== 'wurf' && <p class="still gelesen">{q.seen}</p>}
 
         {now === 'held' && (
           <>
@@ -1646,7 +1676,7 @@ function Game({
             {q.plan.tell && <p class="tell">{q.plan.tell}</p>}
             <ol class="zuege">
               {q.plan.moves.map((m) => (
-                <MoveRow key={m.id} q={q} m={m} act={act} />
+                <MoveRow key={m.id} {...{ q, m, act }} roll={() => dice({ who: m.id, foe: m.target!, plan: q.plan!.id })} />
               ))}
             </ol>
             {q.trouble && <p class="warn">{q.trouble}</p>}
@@ -1799,6 +1829,15 @@ function Game({
                 Abbrechen
               </button>
             </>
+          ) : fresh && now !== 'wurf' ? (
+            <>
+              <span class="kurz">
+                {title(fresh)}: <strong>{outcome(fresh)}</strong>
+              </span>
+              <button class="link" onClick={() => show('wurf')}>
+                Ansehen
+              </button>
+            </>
           ) : !q.plan && q.trouble ? (
             q.trouble
           ) : (
@@ -1813,6 +1852,21 @@ function Game({
           )}
         </div>
         <div class="knoepfe">
+          <button
+            class="wuerfel"
+            aria-label="Würfel"
+            aria-pressed={now === 'wurf'}
+            onClick={() => {
+              if (now === 'wurf') return show(q.plan ? 'zug' : 'held');
+              const f = q.figs.find((o) => o.id === picked && o.hp > 0);
+              dice(f ? { who: f.id, foe: '' } : { who: duel.who || mine, foe: '' });
+            }}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 2.500L20.500 7V17L12 21.500L3.500 17V7ZM3.500 7L12 11.500L20.500 7M12 11.500V21.500" />
+              <path class="augen" d="M12 7H12.010M7 12.500H7.010M8.500 16.500H8.510M16.500 14.500H16.510" />
+            </svg>
+          </button>
           {now === 'zug' && q.plan ? (
             <>
               <button onClick={() => act({ type: 'dismiss' })}>Verwerfen</button>

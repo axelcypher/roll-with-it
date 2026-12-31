@@ -937,6 +937,184 @@ body {
 }
 
 /* the big screen in the room, read from the sofa */
+/* the dice */
+.hq .knoepfe > .wuerfel {
+  flex: 0 0 56px;
+}
+.hq .knoepfe > .wuerfel[aria-pressed='true'] {
+  background: var(--gold);
+  color: #2a1303;
+}
+.hq .wuerfel svg {
+  width: 32px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+}
+.hq .wuerfel .augen {
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
+.hq .ergebnis {
+  display: grid;
+  gap: 6px;
+  padding: 8px 0 10px;
+}
+.hq .ergebnis small {
+  color: var(--mut);
+  font-size: 16px;
+}
+.hq .ergebnis strong {
+  font:
+    600 30px/1.1 Grenze,
+    serif;
+}
+.hq .ergebnis.weg :is(.wuerfe, strong),
+.hq .wurfliste .weg {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+.hq .wuerfe {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.hq .wurf {
+  width: 52px;
+  height: 52px;
+  animation: fallen 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.25) backwards;
+  animation-delay: calc(var(--n) * 45ms);
+}
+.hq .wurf rect {
+  fill: #f7eedb;
+  stroke: #a98f63;
+  stroke-width: 4;
+}
+.hq .wurf.rot rect {
+  fill: #b3261e;
+  stroke: #6d110c;
+}
+.hq .wurf.matt {
+  opacity: 0.38;
+}
+.hq .abwehr {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--mut);
+}
+.hq .abwehr .wurf {
+  width: 38px;
+  height: 38px;
+  animation-delay: calc(0.4s + var(--n) * 45ms);
+}
+@keyframes fallen {
+  from {
+    opacity: 0;
+    transform: translateY(-26px) rotate(-140deg) scale(1.25);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hq .wurf {
+    animation: none;
+  }
+}
+.hq .reihe {
+  display: grid;
+  grid-template-columns: 78px repeat(6, minmax(0, 1fr));
+  gap: 6px;
+  align-items: center;
+  margin-top: 6px;
+}
+.hq .reihe button {
+  min-height: 48px;
+  border: 1px solid #a98f63;
+  border-radius: 9px;
+  background: #f7eedb;
+  color: #17110d;
+  font:
+    600 25px/1 Grenze,
+    serif;
+}
+.hq .reihe.rot button {
+  background: #b3261e;
+  border-color: #6d110c;
+  color: #fff4e6;
+}
+.hq :is(.reihe, .duell) button:active {
+  transform: translateY(1px);
+}
+.hq .kette {
+  display: flex;
+  gap: 4px;
+  margin: 0 -16px;
+  padding: 4px 16px;
+  overflow-x: auto;
+}
+.hq .kette button {
+  flex: 0 0 82px;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 3px;
+  padding: 5px 2px;
+  border-bottom: 3px solid transparent;
+  color: var(--mut);
+  font-size: 15px;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+.hq .kette button[aria-pressed='true'] {
+  border-color: var(--gold);
+  color: var(--ink);
+  font-weight: 700;
+}
+.hq .duell {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-top: 6px;
+}
+.hq .menge {
+  display: flex;
+  align-items: center;
+}
+.hq .menge button {
+  width: 44px;
+  color: var(--gold);
+  font-size: 24px;
+}
+.hq .menge b {
+  min-width: 22px;
+  text-align: center;
+  font-size: 22px;
+}
+.hq .duell .los {
+  flex: 1 0 100%;
+  min-height: 52px;
+  border: 2px solid;
+  border-color: #ffdc94 #d97b18 #a4550d;
+  border-radius: 6px;
+  background: linear-gradient(#ffcb6b, #ee9226);
+  color: #2a1303;
+  font-weight: 700;
+}
+.hq .wurfliste {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hq .wurfliste li {
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+}
+.hq .zuege li:has(.wuerfeln) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
 .hq.tv {
   max-width: none;
   min-height: 0;
@@ -1044,4 +1222,24 @@ body {
   .hq .gelesen {
     display: none;
   }
+}
+
+.hq.tv .ergebnis {
+  position: fixed;
+  z-index: 3;
+  inset: auto auto 6vh 4vw;
+  padding: 3vh 3vw;
+  border: 2px solid var(--gold);
+  border-radius: 10px;
+  background: var(--unten);
+}
+.hq.tv .ergebnis small {
+  font-size: 1.1em;
+}
+.hq.tv .ergebnis strong {
+  font-size: 2.6em;
+}
+.hq.tv .wurf {
+  width: 8vh;
+  height: 8vh;
 }

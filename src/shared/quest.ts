@@ -1,4 +1,5 @@
 /** HeroQuest beside the table: the printed board, who stands where, and which moves a monster may make. */
+import type { Roll } from './quest-dice.ts';
 
 export const W = 26;
 export const H = 19;
@@ -154,13 +155,14 @@ export interface Quest {
   open: string; // one digit for every square, row by row: 1 = uncovered
   turn: string; // id of the hero whose turn it is, "monster", or nothing if nobody keeps track
   level: Level;
+  rolls: Roll[]; // the last ones, the newest at the end
   aim: string; // what the monsters are up to; for the next answer only, the page never gets it
 }
 
 /** Body, mind, movement, attack, defence. Only a start: what is printed on the cards at the table counts. */
 export const MONSTERS: Record<string, [short: string, hp: number, mind: number, move: number, attack: number, defend: number]> = {
   Goblin: ['G', 1, 1, 10, 2, 1],
-  Ork: ['O', 2, 2, 8, 3, 2],
+  Ork: ['O', 1, 2, 8, 3, 2],
   Abscheulichkeit: ['A', 2, 3, 6, 3, 3],
   Schreckenskrieger: ['K', 3, 3, 7, 4, 4],
   Skelett: ['S', 1, 0, 6, 2, 2],
@@ -170,6 +172,13 @@ export const MONSTERS: Record<string, [short: string, hp: number, mind: number, 
   Drache: ['D', 7, 6, 10, 5, 5],
   'Anderes Monster': ['X', 1, 1, 6, 2, 2],
 };
+/** What changes for new monsters when five heroes play. Whoever has fallen still counts. */
+export const FIVE: Record<string, Partial<Record<'hp' | 'mind' | 'move' | 'attack' | 'defend', number>>> = { Ork: { hp: 2 } };
+/** The values a new monster starts with. */
+export function valuesOf(kind: string, figs: Fig[]) {
+  const [, hp, mind, move, attack, defend] = MONSTERS[kind]!;
+  return { hp, mind, move, attack, defend, ...(figs.filter((f) => f.side === 'held').length >= 5 ? FIVE[kind] : {}) };
+}
 /** Mark on the board, what it is called, whether nobody walks over it, whether it shows by itself when its square is uncovered. */
 export const ITEMS: Record<string, [mark: string, label: string, solid: boolean, shows: boolean]> = {
   falle: ['!', 'Falle', false, false],
@@ -212,6 +221,7 @@ export const freshQuest = (): Quest => ({
   open: '0'.repeat(W * H),
   turn: '',
   level: 'normal',
+  rolls: [],
   aim: '',
 });
 
@@ -231,6 +241,8 @@ export type QuestOp =
   | { type: 'undo'; id: number }
   | { type: 'gold'; id: string; by: number }
   | { type: 'check'; id: string; ok: boolean; shut?: boolean } // a thing from a photo: right, or not there; a door that is there, but shut
+  | { type: 'roll'; n: number; red?: boolean; id?: string } // id of the figure it is for
+  | { type: 'fight'; id: string; to: string; attack: number; defend: number; plan?: string } // plan: the move of a monster is done with it
   | { type: 'turn'; to: string } // id of a hero, "monster", "next" or nothing
   | { type: 'level'; to: Level }
   // only the DM
@@ -356,6 +368,7 @@ export function pub(q: Quest): Quest {
     unsure: q.unsure.filter((id) => seen(id) || items.some((i) => i.id === id) || doors.includes(id) || blocks.includes(id)),
     maybe: Object.fromEntries(Object.entries(q.maybe ?? {}).filter(([id]) => q.unsure.includes(id) && seen(id))),
     plan: q.plan && { ...q.plan, moves: q.plan.moves.filter((m) => seen(m.id)) },
+    rolls: q.rolls.filter((r) => !r.hid),
   };
 }
 

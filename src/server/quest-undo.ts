@@ -35,6 +35,7 @@ export function diff(a: Quest, b: Quest): Change[] {
     for (const v of b[k]) if (!a[k].includes(v)) all.push({ k, b: v });
   }
   if (a.open !== b.open) all.push({ k: 'open', a: a.open, b: b.open });
+  for (const r of b.rolls) if (r.foe && !a.rolls.some((o) => o.id === r.id)) all.push({ k: 'rolls', id: r.id });
   for (const k of PLAIN) if (!same(a[k], b[k])) all.push({ k, a: a[k], b: b[k] });
   return all;
 }
@@ -59,6 +60,8 @@ export function takeBack(q: Quest, changes: Change[]): Quest | null {
         to = Math.max(0, Math.min(top, (now[f] as number) + Number(a ?? 0) - Number(b ?? 0)));
       } else if (!same(now[f], b)) return null;
       put(list.map((t) => (t === now ? { ...t, [f]: to } : t)));
+    } else if (k === 'rolls') {
+      next.rolls = next.rolls.map((r) => (r.id === id ? { ...r, undone: true } : r)); // it was rolled, it only does not count
     } else if (k === 'doors' || k === 'blocks') {
       next[k] = b ? next[k].filter((v) => v !== b) : [...new Set([...next[k], a as string])];
     } else if (k === 'open') {
