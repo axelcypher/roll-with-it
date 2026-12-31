@@ -155,7 +155,10 @@ shoot, to attack across a corner and to attack twice; every other ability is onl
 
 One person can be the DM, with a code of their own that has nothing to do with the game master above. The DM covers the board,
 uncovers rooms and corridors, prepares monsters, doors, furniture, traps and notes, changes everything while you play and sees
-what happened. The server sends covered things to nobody else: not to players, not to a helper, not over MCP. An adventure
+what happened. Their page shows the board, every figure and the buttons at once: tap a heart to take a point away, drag a figure to
+move it or onto an enemy to attack, tap a square, a wall or a thing to change it, pull at a corner to resize furniture, and step
+through the turn of the monsters with one button. Undo replaces questions. What is rarely needed is under "Mehr". The drawings
+around it come from `scripts/trim.py`. The server sends covered things to nobody else: not to players, not to a helper, not over MCP. An adventure
 comes in as JSON on the page of the DM or with `heroquest_abenteuer` over MCP. No quest is part of this repository.
 
 A camera above the board can send its pictures itself: create a key under "Mehr" and send the JPEG as the body of
