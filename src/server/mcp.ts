@@ -104,6 +104,8 @@ const TOOLS = [
             id: s('Bekannte Figur'),
             art: s('Art eines neuen Monsters'),
             feld: { type: ['string', 'null'], description: 'Feld wie C4, null = nicht zu finden' },
+            sicher: { type: 'boolean', description: 'false, wenn jemand am Tisch nachsehen soll' },
+            oder: s('Nur mit sicher false: das zweite Feld, das in Frage kommt'),
           }),
         },
         absicht: s('Was die Monster vorhaben, in einem Satz; nur für deine nächste Antwort', { maxLength: 400 }),

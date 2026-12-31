@@ -12,7 +12,6 @@ import {
   type QuestOp,
   type QuestView,
   RANGER,
-  ROOMS,
   STATES,
   W,
   isOpen,
@@ -21,16 +20,95 @@ import {
   squareOf,
 } from '../shared/quest.ts';
 import { ApiError, api, live, sayError, uid, useStored } from './common.ts';
+import { paintBoard } from './paint/board.js';
+import { FACES } from './paint/faces.js';
 import './quest.css';
 
 type Tool = 'wahl' | 'figur' | 'door' | 'block' | 'monster' | 'item' | 'reveal';
 type Tab = 'held' | 'monster' | 'zug' | 'dm' | 'mehr';
 type Act = (op: QuestOp) => void;
-/** Close to the floors of the printed rooms, in the order of ROOMS: so the picture is found on the table at a glance. */
-const TINTS =
-  '#b5452c #b0545a #35718f #d0303c #7a7fc0 #a8764a #6a5fb0 #b89b55 #c0692c #b3a83c #6c6c78 #9c7a3e #6f8790 #6fa08e #9a6f72 #d09a3c #8f86a8 #c97a74 #d08a3a #b83440 #b8604e #7d8048'.split(
-    ' ',
-  );
+/** Whose picture a figure gets: a hero keeps it under a new name. */
+const HEROES: Record<string, string> = { h1: 'Barbar', h2: 'Zwerg', h3: 'Elf', h4: 'Zauberer' };
+const faceOf = (f: Fig) =>
+  f.side === 'monster'
+    ? f.kind && FACES[f.kind]
+      ? f.kind
+      : 'Anderes Monster'
+    : FACES[f.name] && !MONSTERS[f.name]
+      ? f.name
+      : (HEROES[f.id] ?? 'Held');
+/** Every picture once on the page, everything else points here. */
+const Faces = () => (
+  <svg class="vorrat" aria-hidden="true">
+    <defs>
+      <clipPath id="rund">
+        <circle cx="50" cy="50" r="43" />
+      </clipPath>
+      {(
+        [
+          ['held', '#4d6d9c', '#17233f', '#dfeaf6', '#6f8fb8', '#28405f'],
+          ['monster', '#a5452f', '#3a100e', '#ffc2a0', '#c4452c', '#5a1610'],
+        ] as const
+      ).map(([side, near, far, a, b, c]) => (
+        <g key={side}>
+          <radialGradient id={'grund-' + side} cx=".3" cy=".2" r="1">
+            <stop stop-color={near} />
+            <stop offset="1" stop-color={far} />
+          </radialGradient>
+          <linearGradient id={'rand-' + side} x2=".7" y2="1">
+            <stop stop-color={a} />
+            <stop offset=".5" stop-color={b} />
+            <stop offset="1" stop-color={c} />
+          </linearGradient>
+        </g>
+      ))}
+      {Object.entries(FACES).map(([name, inside]) => {
+        const side = MONSTERS[name] ? 'monster' : 'held';
+        return (
+          <symbol key={name} id={'kopf-' + name.replace(/\W/g, '')} viewBox="0 0 100 100">
+            <circle cx="50" cy="50" r="49" fill="#0b0808" />
+            <circle cx="50" cy="50" r="43" fill={`url(#grund-${side})`} />
+            <g clip-path="url(#rund)">
+              <g transform="translate(7 10) scale(.86)" dangerouslySetInnerHTML={{ __html: inside }} />
+            </g>
+            <circle cx="50" cy="50" r="44.5" fill="none" stroke={`url(#rand-${side})`} stroke-width="6" />
+          </symbol>
+        );
+      })}
+      <symbol id="herz" viewBox="0 0 24 22">
+        <path d="M12 21C4 15 1 11 1 6.500C1 3 3.500 1 6.500 1C9 1 11 2.500 12 5C13 2.500 15 1 17.500 1C20.500 1 23 3 23 6.500C23 11 20 15 12 21Z" />
+      </symbol>
+      <radialGradient id="schein">
+        <stop offset="0" stop-color="#000" />
+        <stop offset=".45" stop-color="#000" stop-opacity=".85" />
+        <stop offset="1" stop-color="#000" stop-opacity="0" />
+      </radialGradient>
+      <radialGradient id="glut">
+        <stop stop-color="#ffb347" stop-opacity=".2" />
+        <stop offset="1" stop-color="#ff8a2a" stop-opacity="0" />
+      </radialGradient>
+    </defs>
+  </svg>
+);
+const kopf = (name: string) => '#kopf-' + name.replace(/\W/g, '');
+const Face = ({ name }: { name: string }) => (
+  <svg class="kopf" viewBox="0 0 100 100" aria-hidden="true">
+    <use href={kopf(name)} />
+  </svg>
+);
+const Hearts = ({ f }: { f: Fig }) => (
+  <span class={'herzen' + (f.max > 10 ? ' viele' : '')} aria-hidden="true">
+    {Array.from({ length: f.max }, (_, i) => (
+      <svg key={i} class={i < f.hp ? 'voll' : ''} viewBox="0 0 24 22">
+        <use href="#herz" />
+        {i < f.hp && <path d="M4 7C4 4.500 6 3.500 7.500 4" />}
+      </svg>
+    ))}
+  </span>
+);
+/** Short enough for a row, and the number stays with its name. */
+const called = (f: Fig) => f.name.replace(/^Anderes (?=Monster)/, '').replace(/ (?=\d+$)/, '\u00a0');
+const hurt = (f: Fig) => f.max > 1 && f.hp > 0 && f.hp <= f.max / 2;
 const EDGE = 1600; // pixels of the longer side of a photo
 const SHARP = 3200; // the same for the four pieces of it, in which the figures are large enough to tell them apart
 
@@ -252,6 +330,16 @@ function Sheet({ f, act }: { f: Fig; act: Act }) {
   );
 }
 
+const Kinds = ({ f, act }: { f: Fig; act: Act }) => (
+  <label class="arten">
+    Art
+    <select value={f.kind ?? 'Anderes Monster'} onChange={(e) => act({ type: 'set', id: f.id, to: { kind: e.currentTarget.value } })}>
+      {Object.keys(MONSTERS).map((k) => (
+        <option key={k}>{k}</option>
+      ))}
+    </select>
+  </label>
+);
 function Row({
   f,
   on,
@@ -304,21 +392,26 @@ function Row({
       />
     </label>
   );
-  const about = [!f.hp ? 'besiegt' : f.at ? nameOf(f.at) : 'nicht auf dem Brett', ...(f.states ?? [])].join(', ');
+  const about = [
+    !f.hp ? (f.side === 'held' ? 'gefallen' : 'besiegt') : f.at ? nameOf(f.at) : 'nicht auf dem Brett',
+    ...(f.max > 3 && f.hp > 0 && f.hp <= f.max / 3 ? ['schwer verletzt'] : []),
+    ...(f.states ?? []),
+  ].join(', ');
   return (
     <>
-      <div class={'fig' + (f.hp ? '' : ' tot') + (on ? ' an' : '') + (f.hid ? ' hid' : '')} ref={line}>
+      <div class={'fig' + (f.hp ? '' : ' tot') + (hurt(f) ? ' weh' : '') + (on ? ' an' : '') + (f.hid ? ' hid' : '')} ref={line}>
         <button class="wer" aria-pressed={on} onClick={pick}>
-          <i class={f.side}>{f.short}</i>
+          <Face name={faceOf(f)} />
           <span>
-            {f.name}
+            <strong>{called(f)}</strong>
             <small>
               {about}
               {f.hid && <em> verdeckt</em>}
               {turn && <em> am Zug</em>}
-              {ask && <em> nachsehen</em>}
+              {ask && <em> prüfen</em>}
               {f.note && <em> {f.note}</em>}
             </small>
+            <Hearts f={f} />
           </span>
         </button>
         <button class="pm" aria-label={`${f.name}: ein Punkt weniger`} disabled={!f.hp} onClick={() => points(-1)}>
@@ -352,6 +445,7 @@ function Row({
               }}
             />
           </label>
+          {f.side === 'monster' && <Kinds f={f} act={act} />}
           {field('Körperkraft', 'max')}
           {f.side === 'monster' && field('Intelligenz', 'mind')}
           {f.side === 'monster' && field('Bewegung', 'move')}
@@ -397,6 +491,31 @@ const mid = (key: string): [number, number] => {
 /** All covered squares as one shape. */
 const dark = (open: string) => [...open].map((c, i) => (c === '1' ? '' : `M${i % W} ${Math.floor(i / W)}h1v1h-1z`)).join('');
 
+const RUBBLE =
+  'M.1 .62L.2 .4L.42 .34L.55 .52L.5 .8L.24 .88ZM.5 .3L.62 .12L.86 .16L.92 .38L.74 .5L.56 .44ZM.62 .62L.8 .56L.93 .72L.86 .9L.66 .9ZM.12 .2L.3 .1L.38 .24L.22 .32Z';
+const PLANKS = (w: number, h: number) =>
+  w >= h
+    ? Array.from({ length: h * 3 - 1 }, (_, i) => `M0.14 ${(i + 1) / 3}H${w - 0.14}`).join('')
+    : Array.from({ length: w * 3 - 1 }, (_, i) => `M${(i + 1) / 3} 0.14V${h - 0.14}`).join('');
+/** What lies on a square, drawn in a square of 1. */
+const THINGS: Record<string, string> = {
+  falle:
+    '<rect x=".1" y=".1" width=".8" height=".8" rx=".06" fill="#0a0708" stroke="#d8432e" stroke-width=".07"/><path d="M.22 .8L.32 .36L.42 .8ZM.42 .8L.52 .26L.62 .8ZM.6 .8L.7 .4L.8 .8Z" fill="#cfd3da"/>',
+  schatz:
+    '<path d="M.12 .48C.12 .16 .88 .16 .88 .48Z" fill="#8a5527" stroke="#1d1116" stroke-width=".05"/><rect x=".12" y=".46" width=".76" height=".38" fill="#6b3d1a" stroke="#1d1116" stroke-width=".05"/><path d="M.26 .27V.84M.74 .27V.84M.12 .47H.88" stroke="#f0b745" stroke-width=".07"/><rect x=".42" y=".4" width=".16" height=".2" fill="#f0b745" stroke="#1d1116" stroke-width=".04"/>',
+  treppe:
+    '<rect x=".05" y=".05" width=".9" height=".9" fill="#1b1720"/><path d="M.08 .08H.92V.26H.08Z" fill="#d8ccb0"/><path d="M.08 .3H.92V.48H.08Z" fill="#ab9f86"/><path d="M.08 .52H.92V.7H.08Z" fill="#776d5c"/><path d="M.08 .74H.92V.92H.08Z" fill="#474036"/>',
+  notiz:
+    '<path d="M.2 .12H.8V.8C.7 .92 .3 .72 .2 .86Z" fill="#f0deb4" stroke="#1d1116" stroke-width=".05"/><path d="M.32 .32H.68M.32 .46H.68M.32 .6H.56" stroke="#7a4128" stroke-width=".06"/>',
+};
+
+const Ring = ({ at: [x, y], color }: { at: [number, number]; color: string }) => (
+  <g fill="none">
+    <circle cx={x + 0.5} cy={y + 0.5} r="0.74" stroke="#15110f" stroke-width="0.32" />
+    <circle cx={x + 0.5} cy={y + 0.5} r="0.74" stroke={color} stroke-width="0.19" />
+  </g>
+);
+
 function Board({
   q,
   picked,
@@ -421,7 +540,13 @@ function Board({
   placed: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  const ground = useRef<HTMLCanvasElement>(null);
   const goal = useRef<[number, number] | null>(null);
+  // painted once, large enough for the closer view as well
+  useEffect(() => {
+    const el = ground.current;
+    if (el) paintBoard(el, Math.min(64, Math.max(34, Math.ceil((Math.max(el.clientWidth, 900) * Math.min(devicePixelRatio, 2)) / W))));
+  }, []);
   const mark = q.figs.find((f) => f.id === picked)?.at;
   useEffect(() => {
     const el = box.current;
@@ -494,36 +619,23 @@ function Board({
     placed();
   };
   const moves = q.plan?.moves.filter((m) => !m.done) ?? [];
+  // on a phone the whole board leaves a square 15 pixels, so the marks grow
+  const grown = !near && !matchMedia('(min-width: 900px)').matches ? 'scale(1.45)' : '';
+  const standing = q.figs.filter((f): f is Fig & { at: [number, number] } => !!f.at && f.hp > 0).sort((a, b) => a.at[1] - b.at[1]);
+  const lights = standing.filter((f) => f.side === 'held').map((f) => f.at);
+  const maybe = q.unsure.includes(picked) ? q.maybe?.[picked] : undefined;
   return (
     <div class={'brett' + (near ? ' nah' : '')} ref={box}>
-      <svg viewBox={`-0.1 -0.1 ${W + 0.2} ${H + 0.2}`} onClick={tap} role="img" aria-label="Das Spielbrett mit allen Figuren">
+      <canvas ref={ground} />
+      <svg viewBox={`0 0 ${W} ${H}`} onClick={tap} role="img" aria-label="Das Spielbrett mit allen Figuren">
         <defs>
           <marker id="spitze" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto">
-            <path d="M0 0 10 5 0 10z" fill="var(--ink)" />
+            <path d="M0 0 10 5 0 10z" fill="#f6e9d2" />
           </marker>
         </defs>
-        <rect width={W} height={H} fill="var(--hall)" />
-        {ROOMS.map(([a, b, c, d], i) => (
-          <g key={i}>
-            <rect x={a} y={b} width={c - a + 1} height={d - b + 1} fill="var(--floor)" />
-            <rect
-              {...{ x: a, y: b, width: c - a + 1, height: d - b + 1, fill: TINTS[i], stroke: 'var(--wall)' }}
-              fill-opacity="var(--tint)"
-              stroke-width="0.14"
-            />
-          </g>
-        ))}
-        <path
-          d={
-            Array.from({ length: W - 1 }, (_, i) => `M${i + 1} 0V${H}`).join('') +
-            Array.from({ length: H - 1 }, (_, i) => `M0 ${i + 1}H${W}`).join('')
-          }
-          stroke="var(--line)"
-          stroke-width="0.03"
-        />
         {q.blocks.map((k) => {
           const [x, y] = k.split(',').map(Number) as [number, number];
-          return <rect key={k} x={x + 0.08} y={y + 0.08} width="0.84" height="0.84" fill="var(--wall)" opacity="0.6" />;
+          return <path key={k} class="schutt" transform={`translate(${x} ${y})`} d={RUBBLE} />;
         })}
         {q.items.map((i) => {
           const [mark, label] = ITEMS[i.kind]!;
@@ -531,43 +643,59 @@ function Board({
           if (i.edge) {
             if (q.doors.includes(i.edge)) return null;
             const [x, y] = mid(i.edge);
-            const [w, h] = i.edge[0] === 'v' ? [0.24, 0.8] : [0.8, 0.24];
             return (
-              <rect
-                key={i.id}
-                {...{ x: x - w / 2, y: y - h / 2, width: w, height: h, ...look, stroke: 'var(--gold)', fill: 'var(--bg)' }}
-                stroke-width="0.09"
-                stroke-dasharray={i.kind === 'geheimtuer' ? '0.12 0.1' : undefined}
-              />
+              <g key={i.id} class={i.kind} transform={`translate(${x} ${y})${i.edge[0] === 'v' ? ' rotate(90)' : ''}`} {...look}>
+                <rect x="-0.5" y="-0.2" width="1" height="0.4" rx="0.05" />
+                <path d="M-0.25 -0.2V0.2M0 -0.2V0.2M0.25 -0.2V0.2" />
+              </g>
             );
           }
           return (
             <g key={i.id} {...look}>
-              {!mark && <rect x={i.at[0] + 0.1} y={i.at[1] + 0.1} width={i.w - 0.2} height={i.h - 0.2} rx="0.12" fill="var(--wall)" />}
-              {(mark || i.name) && (
-                <text
-                  {...{ x: i.at[0] + i.w / 2, y: i.at[1] + i.h / 2 + 0.24, fill: mark ? 'var(--gold)' : 'var(--bg)' }}
-                  text-anchor="middle"
-                  font-size={mark ? 0.84 : 0.5}
-                  font-weight="800"
-                >
-                  {mark || i.name.slice(0, i.w * 3)}
+              <g class={'ding ' + i.kind} transform={`translate(${i.at[0]} ${i.at[1]})`}>
+                {i.kind === 'moebel' ? (
+                  <>
+                    <rect x="0.1" y="0.1" width={i.w - 0.2} height={i.h - 0.2} rx="0.08" />
+                    <path d={PLANKS(i.w, i.h)} />
+                  </>
+                ) : (
+                  <g transform={`scale(${i.w} ${i.h})`} dangerouslySetInnerHTML={{ __html: THINGS[i.kind] ?? '' }} />
+                )}
+              </g>
+              {!mark && i.name && (
+                <text {...{ x: i.at[0] + i.w / 2, y: i.at[1] + i.h / 2 + 0.17 }} class="schild" text-anchor="middle" font-size="0.5">
+                  {i.name.slice(0, i.w * 4)}
                 </text>
               )}
               <title>{i.name || label}</title>
             </g>
           );
         })}
-        {q.fog && <path d={dark(q.open)} fill="var(--dunkel)" opacity={q.dm ? 0.5 : 0.86} />}
+        {lights.length > 0 && !(q.dm && q.fog) && (
+          <>
+            <mask id="nacht">
+              <rect width={W} height={H} fill="#fff" />
+              {lights.map(([x, y], i) => (
+                <circle key={i} cx={x + 0.5} cy={y + 0.5} r="5.6" fill="url(#schein)" />
+              ))}
+            </mask>
+            <rect class="nacht" width={W} height={H} mask="url(#nacht)" />
+            {lights.map(([x, y], i) => (
+              <circle key={i} class="glut" cx={x + 0.5} cy={y + 0.5} r="4.2" fill="url(#glut)" />
+            ))}
+          </>
+        )}
+        {q.fog && <path class="nebel" d={dark(q.open)} opacity={q.dm ? 0.5 : 0.8} />}
         {q.doors.map((k) => {
-          const [x, y] = k.slice(2).split(',').map(Number) as [number, number];
-          return k[0] === 'v' ? (
-            <rect key={k} x={x + 0.85} y={y + 0.15} width="0.3" height="0.7" fill="var(--gold)" />
-          ) : (
-            <rect key={k} x={x + 0.15} y={y + 0.85} width="0.7" height="0.3" fill="var(--gold)" />
+          const [x, y] = mid(k);
+          return (
+            <g key={k} class="offen" transform={`translate(${x} ${y})${k[0] === 'v' ? ' rotate(90)' : ''}`}>
+              <rect x="-0.36" y="-0.2" width="0.72" height="0.4" />
+              <path d="M-0.42 -0.26V0.26M0.42 -0.26V0.26" />
+            </g>
           );
         })}
-        {mark && <circle cx={mark[0] + 0.5} cy={mark[1] + 0.5} r="0.86" fill="none" stroke="var(--gold)" stroke-width="0.32" />}
+        {maybe && <rect class="vielleicht" x={maybe[0] + 0.1} y={maybe[1] + 0.1} width="0.8" height="0.8" rx="0.1" />}
         {moves.map((m) => {
           const target = q.figs.find((f) => f.id === m.target)?.at;
           const stand = m.first === 'ziehen' ? m.to : m.from;
@@ -576,16 +704,15 @@ function Board({
               {m.from.join() !== m.to.join() && (
                 <path
                   d={`M${m.from[0] + 0.5} ${m.from[1] + 0.5}L${m.to[0] + 0.5} ${m.to[1] + 0.5}`}
-                  stroke="var(--ink)"
+                  stroke="#f6e9d2"
                   stroke-width="0.12"
                   marker-end="url(#spitze)"
                 />
               )}
-              {target && <circle cx={target[0] + 0.5} cy={target[1] + 0.5} r="0.76" stroke="var(--mon)" stroke-width="0.2" />}
               {target && (
                 <path
                   d={`M${stand[0] + 0.5} ${stand[1] + 0.5}L${target[0] + 0.5} ${target[1] + 0.5}`}
-                  stroke="var(--mon)"
+                  stroke="#ff7a5c"
                   stroke-width="0.16"
                   stroke-dasharray="0.18 0.12"
                 />
@@ -593,30 +720,49 @@ function Board({
             </g>
           );
         })}
-        {q.figs.map(
-          (f) =>
-            f.at &&
-            f.hp > 0 && (
-              <g key={f.id} opacity={f.hid ? 0.6 : 1}>
-                <circle
-                  cx={f.at[0] + 0.5}
-                  cy={f.at[1] + 0.5}
-                  r="0.52"
-                  stroke="var(--bg)"
-                  stroke-width="0.12"
-                  fill={f.side === 'held' ? 'var(--held)' : 'var(--mon)'}
-                />
-                <text x={f.at[0] + 0.5} y={f.at[1] + 0.73} text-anchor="middle" font-size="0.66" font-weight="700" fill="var(--bg)">
-                  {f.short}
-                </text>
-                {q.unsure.includes(f.id) && (
-                  <text x={f.at[0] + 0.95} y={f.at[1] + 0.35} text-anchor="middle" font-size="0.9" font-weight="800" fill="var(--gold)">
+        {standing.map((f) => (
+          <g key={f.id} opacity={f.hid ? 0.75 : 1}>
+            <ellipse cx={f.at[0] + 0.64} cy={f.at[1] + 0.78} rx="0.58" ry="0.5" fill="#000" opacity="0.55" />
+            <use href={kopf(faceOf(f))} x={f.at[0] - 0.09} y={f.at[1] - 0.09} width="1.18" height="1.18" />
+          </g>
+        ))}
+        {/* above every figure, so that no neighbour hides them */}
+        {moves.map((m) => {
+          const at = q.figs.find((f) => f.id === m.target)?.at;
+          return at && <Ring key={m.id} at={at} color="#ff7a5c" />;
+        })}
+        {mark && <Ring at={mark} color="#ffb74a" />}
+        {standing.map((f) => {
+          const n = standing.some((o) => o !== f && o.side === 'monster' && o.kind === f.kind) ? /\d+$/.exec(f.short)?.[0] : '';
+          return (
+            <g key={f.id} class="marken">
+              {n && (
+                <g transform={`translate(${f.at[0] + 0.04} ${f.at[1] + 0.92}) ${grown}`}>
+                  <circle r="0.25" />
+                  <text y="0.15" text-anchor="middle" font-size="0.42">
+                    {n}
+                  </text>
+                </g>
+              )}
+              {hurt(f) && f.side === 'held' && (
+                <g class="blut" transform={`translate(${f.at[0] + 0.98} ${f.at[1] + 0.92}) ${grown}`}>
+                  <use href="#herz" x="-0.33" y="-0.3" width="0.66" height="0.6" />
+                  <text y="0.13" text-anchor="middle" font-size="0.4">
+                    {f.hp}
+                  </text>
+                </g>
+              )}
+              {q.unsure.includes(f.id) && (
+                <g class="siegel" transform={`translate(${f.at[0] + 1} ${f.at[1] + 0.02}) ${grown}`}>
+                  <circle r="0.29" />
+                  <text y="0.16" text-anchor="middle" font-size="0.48">
                     ?
                   </text>
-                )}
-              </g>
-            ),
-        )}
+                </g>
+              )}
+            </g>
+          );
+        })}
       </svg>
     </div>
   );
@@ -796,8 +942,8 @@ function Desk({
     <>
       {lost.length > 0 && (
         <p class="warn">
-          Im Verdeckten: {lost.map((f) => f.name).join(', ')}.{' '}
-          <button class="link" onClick={() => lost.forEach((f) => act({ type: 'reveal', at: f.at!, on: true }))}>
+          Im Verdeckten: {lost.map((f) => f.name).join(', ')}.
+          <button class="tun" onClick={() => lost.forEach((f) => act({ type: 'reveal', at: f.at!, on: true }))}>
             Dort aufdecken
           </button>
         </p>
@@ -1011,12 +1157,13 @@ function Screen({ q, up }: { q: QuestView; up: boolean }) {
         {q.figs
           .filter((f) => f.side === 'held')
           .map((f) => (
-            <div key={f.id} class={'fig' + (f.hp ? '' : ' tot') + (q.turn === f.id ? ' an' : '')}>
+            <div key={f.id} class={'fig' + (f.hp ? '' : ' tot') + (hurt(f) ? ' weh' : '') + (q.turn === f.id ? ' an' : '')}>
               <span class="wer">
-                <i class="held">{f.short}</i>
+                <Face name={faceOf(f)} />
                 <span>
-                  {f.name}
+                  <strong>{f.name}</strong>
                   {!!f.states?.length && <small>{f.states.join(', ')}</small>}
+                  <Hearts f={f} />
                 </span>
               </span>
               <b>
@@ -1117,6 +1264,7 @@ function Game({
   const show = (to: Tab) => {
     setValues('');
     setTab(to);
+    document.querySelector('.hq main')?.scrollTo(0, 0); // beside the board the list scrolls by itself
     window.scrollTo(0, Math.min(window.scrollY, document.querySelector<HTMLElement>('.hq header')?.offsetHeight ?? 0));
   };
   const planned = q.plan?.id;
@@ -1155,14 +1303,26 @@ function Game({
   const thing = q.items.find((i) => i.id === picked);
   const waiting = busy || (!!q.ask && !q.ask.only);
   const camera = fixed && Date.now() - q.cam < 3 * 60_000;
-  const shot = (label: string, moment?: 'zwischendurch') =>
+  const shot = (label: string, moment?: 'zwischendurch', main = false) =>
     camera ? (
-      <button disabled={moment ? busy : waiting} onClick={() => send({ cam: true, when: moment })}>
+      <button class={main ? 'los' : ''} disabled={moment ? busy : waiting} onClick={() => send({ cam: true, when: moment })}>
         {label}
       </button>
     ) : (
-      <Photo label={label} busy={moment ? busy : waiting} take={(p) => photo(p, moment)} />
+      <Photo label={label} main={main} busy={moment ? busy : waiting} take={(p) => photo(p, moment)} />
     );
+  const lens = (
+    <button class="lupe" aria-label={near ? 'Ganzes Brett' : 'Näher heran'} aria-pressed={near} onClick={() => setNear(!near)}>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path
+          d={
+            'M10.500 17A6.500 6.500 0 1 0 10.500 4A6.500 6.500 0 0 0 10.500 17ZM15.500 15.500L21 21M7.500 10.500H13.500' +
+            (near ? '' : 'M10.500 7.500V13.500')
+          }
+        />
+      </svg>
+    </button>
+  );
   const help: Record<Tool, string> = {
     wahl: chosen || (thing ? thing.name || ITEMS[thing.kind]![1] : 'Tipp eine Figur an.'),
     figur: chosen ? `Tipp auf das Feld von ${chosen}.` : 'Tipp eine Figur an.',
@@ -1173,6 +1333,14 @@ function Game({
     reveal: kind ? 'Tipp einzelne Felder auf oder zu.' : 'Tipp Räume und Gänge auf oder zu.',
   };
   const free = tool === 'wahl' || tool === 'figur';
+  // after a photo: one figure after the other, the picked one first
+  const doubt =
+    tool === 'wahl' && (!picked || q.unsure.includes(picked)) ? q.figs.find((f) => f.id === (picked || q.unsure[0])) : undefined;
+  const other = doubt && q.maybe?.[doubt.id];
+  const stand = (at: [number, number]) => {
+    act({ type: 'set', id: doubt!.id, to: { at } });
+    clear();
+  };
   return (
     <div class={'hq' + (light ? ' light' : '')}>
       <header>
@@ -1203,36 +1371,81 @@ function Game({
 
       <div class={'oben' + (values ? ' werte' : '')}>
         <div class="bild">
-          <Board {...{ q, picked, tool, kind, one: kind === 'one', near, setNear, act }} pick={select} placed={() => setTool('wahl')} />
-          <div class="hilfe">
-            <p>{help[tool]}</p>
-            {!free ? (
-              <>
-                {tool === 'monster' && (
-                  <button class="link" onClick={() => act({ type: 'add', side: 'monster', kind })}>
-                    Ohne Feld
+          <Board
+            {...{ q, picked: picked || doubt?.id || '', tool, kind, one: kind === 'one', near, setNear, act }}
+            pick={select}
+            placed={() => setTool('wahl')}
+          />
+          {doubt ? (
+            <div class="pruef">
+              <p>
+                {doubt.at ? (
+                  <>
+                    <strong>{called(doubt)}</strong> auf {nameOf(doubt.at)}
+                    {other && ` oder ${nameOf(other)}`}?
+                  </>
+                ) : (
+                  <>
+                    Wo steht <strong>{called(doubt)}</strong>?
+                  </>
+                )}
+                <small>
+                  {q.unsure.length > 1 ? `Noch ${q.unsure.length} zu prüfen` : 'Dann ist alles geprüft'}
+                  {chosen && (
+                    <button class="link" aria-expanded={values === picked} onClick={() => setValues(values === picked ? '' : picked)}>
+                      Werte
+                    </button>
+                  )}
+                </small>
+              </p>
+              {lens}
+              <div>
+                {doubt.side === 'monster' && <Kinds f={doubt} act={act} />}
+                {doubt.at && (
+                  <button class="ja" onClick={() => stand(doubt.at!)}>
+                    {other ? nameOf(doubt.at) : 'Stimmt'}
                   </button>
                 )}
-                <button class="link" onClick={() => setTool('wahl')}>
-                  Fertig
+                {other && <button onClick={() => stand(other)}>{nameOf(other)}</button>}
+                <button
+                  onClick={() => {
+                    select(doubt.id);
+                    setTool('figur');
+                  }}
+                >
+                  Woanders
                 </button>
-              </>
-            ) : (
-              chosen && (
+              </div>
+            </div>
+          ) : (
+            <div class="hilfe">
+              <p>{help[tool]}</p>
+              {!free ? (
                 <>
-                  <button class="link" aria-pressed={tool === 'figur'} onClick={() => setTool(tool === 'figur' ? 'wahl' : 'figur')}>
-                    {tool === 'figur' ? 'Abbrechen' : 'Versetzen'}
-                  </button>
-                  <button class="link" aria-expanded={values === picked} onClick={() => setValues(values === picked ? '' : picked)}>
-                    Werte
+                  {tool === 'monster' && (
+                    <button class="link" onClick={() => act({ type: 'add', side: 'monster', kind })}>
+                      Ohne Feld
+                    </button>
+                  )}
+                  <button class="link" onClick={() => setTool('wahl')}>
+                    Fertig
                   </button>
                 </>
-              )
-            )}
-            <button class="link" onClick={() => setNear(!near)}>
-              {near ? 'Ganzes Brett' : 'Näher'}
-            </button>
-          </div>
+              ) : (
+                chosen && (
+                  <>
+                    <button class="link" aria-pressed={tool === 'figur'} onClick={() => setTool(tool === 'figur' ? 'wahl' : 'figur')}>
+                      {tool === 'figur' ? 'Abbrechen' : 'Versetzen'}
+                    </button>
+                    <button class="link" aria-expanded={values === picked} onClick={() => setValues(values === picked ? '' : picked)}>
+                      Werte
+                    </button>
+                  </>
+                )
+              )}
+              {lens}
+            </div>
+          )}
         </div>
         <nav>
           {(
@@ -1253,7 +1466,7 @@ function Game({
       </div>
 
       <main>
-        {q.seen && <p class="warn">{q.seen}</p>}
+        {q.seen && now !== 'zug' && <p class="still gelesen">{q.seen}</p>}
 
         {now === 'held' && (
           <>
@@ -1282,9 +1495,10 @@ function Game({
             <p class="still" style="margin-top:10px">
               Wähl eine Art und tipp auf die Felder. Die Werte sind ein Vorschlag, es gelten eure Monsterkarten:
             </p>
-            <div class="wahl">
+            <div class="arten-wahl">
               {Object.keys(MONSTERS).map((k) => (
-                <button key={k} class="link" onClick={() => put('monster', k)}>
+                <button key={k} onClick={() => put('monster', k)}>
+                  <Face name={k} />
                   {k}
                 </button>
               ))}
@@ -1293,8 +1507,13 @@ function Game({
         )}
         {now === 'zug' && q.plan && (
           <>
-            {q.trouble && <p class="warn">{q.trouble}</p>}
             {q.plan.tell && <p class="tell">{q.plan.tell}</p>}
+            <ol class="zuege">
+              {q.plan.moves.map((m) => (
+                <MoveRow key={m.id} q={q} m={m} act={act} />
+              ))}
+            </ol>
+            {q.trouble && <p class="warn">{q.trouble}</p>}
             <p class="still">
               {q.plan.by === 'einfache Regeln' ? 'Nach einfachen Regeln, ohne KI' : `Von ${q.plan.by}`}. Tipp jeden Zug an, der am Tisch
               gemacht ist.
@@ -1308,11 +1527,6 @@ function Game({
                 Immer vorlesen
               </button>
             </div>
-            <ol class="zuege">
-              {q.plan.moves.map((m) => (
-                <MoveRow key={m.id} q={q} m={m} act={act} />
-              ))}
-            </ol>
           </>
         )}
         {now === 'dm' && <Desk q={q} act={act} picked={picked} pick={setPicked} put={put} />}
@@ -1466,7 +1680,7 @@ function Game({
             </>
           ) : q.want === 'hand' ? (
             <>
-              {shot('Foto vom Brett', 'zwischendurch')}
+              {shot('Foto vom Brett', 'zwischendurch', true)}
               <button onClick={() => act({ type: 'round', by: 1 })}>Nächste Runde</button>
             </>
           ) : (
@@ -1561,4 +1775,10 @@ function App() {
   );
 }
 
-render(<App />, document.getElementById('app')!);
+render(
+  <>
+    <Faces />
+    <App />
+  </>,
+  document.getElementById('app')!,
+);

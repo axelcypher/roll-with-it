@@ -1,0 +1,71 @@
+/* Torchlight for everything that belongs to HeroQuest: the table and the cards. */
+@font-face {
+  font-family: Grenze;
+  font-weight: 600;
+  font-display: swap;
+  src: url('@fontsource/grenze-gotisch/files/grenze-gotisch-latin-600-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Alegreya Sans';
+  font-weight: 500;
+  font-display: swap;
+  src: url('@fontsource/alegreya-sans/files/alegreya-sans-latin-500-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Alegreya Sans';
+  font-weight: 800;
+  font-display: swap;
+  src: url('@fontsource/alegreya-sans/files/alegreya-sans-latin-800-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Alegreya Sans';
+  font-weight: 900;
+  font-display: swap;
+  src: url('@fontsource/alegreya-sans/files/alegreya-sans-latin-900-normal.woff2') format('woff2');
+}
+:is(.hq, .kt) {
+  --bg: #15110f;
+  --unten: #15110f;
+  --ink: #f6e9d2;
+  --mut: #c2ad91;
+  --line: #ffdca01f;
+  --gold: #ffb74a;
+  --auf: #2a1303;
+  --mon: #ff7a5c;
+  --weh: #ff7a5c;
+  --holz: #2a1b10;
+  --schein: #ffb74a2e;
+  --leer: #2a1f22;
+  --leer-rand: #6b5757;
+  --nacht: 0.6;
+  color-scheme: dark;
+  color: var(--ink);
+  font:
+    500 17px/1.35 'Alegreya Sans',
+    system-ui,
+    sans-serif;
+}
+:is(.hq, .kt).light {
+  --bg: #ece1cb;
+  --unten: #ece1cb;
+  --ink: #2a1a10;
+  --mut: #6a5037;
+  --line: #5a3a1c33;
+  --gold: #8f3d08;
+  --auf: #fff3dc;
+  --mon: #a5200f;
+  --weh: #b3200f;
+  --holz: #dcc9a4;
+  --schein: #c9781f38;
+  --leer: #d8c8aa;
+  --leer-rand: #a08a68;
+  --nacht: 0.25;
+  color-scheme: light;
+}
+body:has(:is(.hq, .kt)) {
+  min-height: 100vh;
+  background: #15110f radial-gradient(90% 460px at 50% 170px, #4a2a14, #15110f00) no-repeat;
+}
+body:has(:is(.hq, .kt).light) {
+  background: #ece1cb radial-gradient(90% 460px at 50% 170px, #fbf3df, #ece1cb00) no-repeat;
+}
