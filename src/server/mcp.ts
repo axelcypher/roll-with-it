@@ -5,6 +5,7 @@ import type { Broker } from './broker.ts';
 import { DeliveryError, EVENT, type Events, ParamError } from './events.ts';
 import { ACTION_SCHEMA, GUIDE, IDEA_SCHEMA } from './guide.ts';
 import { PAIR_MS } from './auth.ts';
+import { SEARCHES, searches } from '../shared/quest-rooms.ts';
 import { SIGNS_OF_GAUGES } from '../shared/quest-script.ts';
 import { THINGS_DRAWN } from '../shared/quest-objects.ts';
 import { ITEMS, LOOKS, MONSTERS } from '../shared/quest.ts';
@@ -17,6 +18,10 @@ const WAIT_MS = 50_000;
 const MEMORY = 30_000; // characters
 const s = (description: string, more: object = {}) => ({ type: 'string', description, ...more });
 const object = (properties: object, required: string[] = []) => ({ type: 'object', additionalProperties: false, properties, required });
+const SAID = object({
+  fund: s('Zum Vorlesen, wenn etwas zum Vorschein kommt', { maxLength: 1200 }),
+  leer: s('Zum Vorlesen, wenn da nichts ist', { maxLength: 1200 }),
+});
 
 const EVENING = 'Kennung abend aus lies_tisch oder der Anfrage, damit nichts in einem anderen Spiel landet';
 const TOOLS = [
@@ -127,6 +132,7 @@ const TOOLS = [
     inputSchema: object(
       {
         name: s('Wie der DM es in der Liste findet. Verrät nichts', { maxLength: 60 }),
+        dauer: { type: 'integer', minimum: 5, maximum: 1440, description: 'Geschätzte Spielzeit in Minuten. Ohne schätzt die App' },
         monster: {
           type: 'array',
           items: object(
@@ -185,6 +191,33 @@ const TOOLS = [
             },
             ['id', 'name'],
           ),
+        },
+        raeume: {
+          type: 'array',
+          description:
+            'Texte zum Vorlesen je Raum oder Gang, nur für den DM. Beim Aufdecken und Umsehen wählt er, was zum Vorschein kommt, und liest den passenden Text',
+          items: object({
+            feld: s('Irgendein Feld darin. Ohne feld gelten die Texte überall, wo es keine eigenen gibt'),
+            name: s('Überschrift', { maxLength: 40 }),
+            aufdecken: s('Wenn der Raum aufgedeckt wird. Nicht nötig, wenn ein Ereignis mit wann aufgedeckt den Text schon hat', {
+              maxLength: 2000,
+            }),
+            notiz: s('Hinweise für den DM', { maxLength: 800 }),
+            ...Object.fromEntries(searches.map((k) => [k, { ...SAID, description: `Wenn jemand danach sucht: ${SEARCHES[k][0]}` }])),
+            besonderes: {
+              type: 'array',
+              description: 'Was man hier eigens untersuchen kann, etwa ein Brunnen',
+              items: object(
+                {
+                  name: s('Wie es heißt', { maxLength: 40 }),
+                  feld: s('Wo es steht. Gegenstände auf diesem Feld gehören dazu'),
+                  ...SAID.properties,
+                  notiz: s('Regeln für den DM', { maxLength: 800 }),
+                },
+                ['name'],
+              ),
+            },
+          }),
         },
         gegenstaende: {
           type: 'array',

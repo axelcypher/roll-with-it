@@ -9,6 +9,7 @@ import { createApp } from '../src/server/app.ts';
 import { Db } from '../src/server/db.ts';
 import { QuestBoard, readMap } from '../src/server/quest.ts';
 import { ahead, dueNow } from '../src/shared/quest-script.ts';
+import { hiddenAt, roomText } from '../src/shared/quest-rooms.ts';
 import {
   type Item,
   MONSTERS,
@@ -1252,4 +1253,91 @@ test('the DM hands out what an adventure brought, heroes pass it on, put it down
   // the next quest: a potion stays, the key of this one goes
   quest.apply({ type: 'map', id: 1 }, DM);
   assert.deepEqual([hero('h3').bag!.map((g) => g.name), hero('h3').gear, quest.state.scene], [['Heiltrank'], 'Seil', null]);
+});
+
+test('somebody looks around: what the DM picked comes to light together, one step back hides it, players learn nothing before', (t) => {
+  const { quest } = table(t);
+  const map = {
+    name: 'Probe',
+    dinge: [
+      { art: 'falle', feld: 'B2', notiz: 'GEHEIM' },
+      { art: 'geheimtuer', kante: 'v:4,2' },
+      { art: 'truhe', feld: 'C2' },
+      { art: 'notiz', feld: 'B3', notiz: 'GEHEIM' },
+    ],
+    gegenstaende: [{ name: 'Seil', feld: 'C2' }],
+    raeume: [
+      { fallen: { fund: 'GEHEIM überall', leer: 'nichts' } },
+      { feld: 'D3', name: 'Kammer', aufdecken: 'GEHEIM', fallen: { fund: 'Ein Draht.' }, besonderes: [{ name: 'Brunnen', leer: 'leer' }] },
+    ],
+  };
+  quest.apply({ type: 'mapadd', map }, DM);
+  quest.apply({ type: 'map', id: 1 }, DM);
+  const undo = () => quest.apply({ type: 'undo', id: (quest as any).page(DM).undo.id }, DM);
+  const at: [number, number] = [1, 1];
+  const text = roomText(quest.state, at);
+  // what a room leaves open comes from the texts for everywhere, and then from the page
+  assert.deepEqual([text.name, text.search.fallen], ['Kammer', { find: 'Ein Draht.', none: 'nichts' }]);
+  assert.ok(text.search.schaetze!.none);
+  assert.deepEqual(pub(quest.state).rooms, []);
+  assert.ok(!JSON.stringify(pub(quest.state)).includes('GEHEIM'));
+
+  const { items, goods } = hiddenAt(quest.state, at);
+  // the chest shows by itself together with the room, a note never does
+  assert.deepEqual([items.map((i) => i.of), goods.length], [['fallen', 'geheimtueren'], 1]);
+  const ids = items.map((i) => i.id);
+  const seen = () => pub(quest.state).items.map((i) => i.kind);
+  assert.notEqual(quest.apply({ type: 'search', at, ids, what: ['fallen'], room: true }, ANNA), true);
+  assert.deepEqual(seen(), []);
+  quest.apply({ type: 'search', at, ids: [ids[0]!], what: ['fallen'], room: true }, DM);
+  assert.deepEqual(seen(), ['falle', 'truhe']);
+  undo();
+  assert.deepEqual([seen(), quest.state.open.includes('1')], [[], false]);
+  quest.apply({ type: 'reveal', at, on: true }, DM);
+  assert.deepEqual(seen(), ['truhe']);
+  const trap = quest.state.items.find((i) => i.kind === 'notiz')!.id;
+  quest.apply({ type: 'search', at, ids: [...ids, trap], what: ['fallen', 'geheimtueren'] }, DM);
+  assert.deepEqual(seen(), ['falle', 'geheimtuer', 'truhe']);
+  assert.match(quest.state.items[0]!.note!, /GEHEIM/);
+  undo();
+  assert.deepEqual(seen(), ['truhe']);
+  // somewhere else nothing turns up
+  assert.deepEqual(hiddenAt(quest.state, [20, 14]).items, []);
+  assert.match(String(readMap({ ...map, raeume: [{ feld: 'B2', falen: {} }] })), /falen/);
+});
+
+test('the DM renames an adventure, says how long it takes, throws it away and fetches it back, the game goes on', (t) => {
+  const { quest } = table(t);
+  const map = { name: 'Eins', monster: [{ art: 'Ork', feld: 'B2' }] };
+  const list = () => (quest as any).page(DM).maps.map((m: any) => [m.name, m.minutes, m.by, m.gone]);
+  quest.apply({ type: 'mapadd', map }, DM);
+  quest.apply({ type: 'mapadd', map: { ...map, name: 'Zwei', dauer: 90 } }, DM);
+  assert.deepEqual(list(), [
+    ['Eins', 30, 'app', false],
+    ['Zwei', 90, 'text', false],
+  ]);
+  quest.apply({ type: 'map', id: 1 }, DM);
+  const before = JSON.stringify(quest.state);
+  assert.notEqual(quest.apply({ type: 'mapset', id: 1, gone: true }, ANNA), true);
+  assert.match(String(quest.apply({ type: 'mapset', id: 1, name: 'Zwei' }, DM)), /schon/);
+  quest.apply({ type: 'mapset', id: 1, name: 'Drei', minutes: 45 }, DM);
+  quest.apply({ type: 'mapset', id: 2, gone: true }, DM);
+  assert.deepEqual(list(), [
+    ['Drei', 45, 'dm', false],
+    ['Zwei', 90, 'text', true],
+  ]);
+  assert.equal(JSON.stringify(quest.state), before);
+  quest.apply({ type: 'mapset', id: 2, gone: false }, DM);
+  quest.apply({ type: 'mapset', id: 1, minutes: null }, DM);
+  // the old name is free again, and one that comes in after the other was thrown away is there
+  quest.apply({ type: 'mapset', id: 2, gone: true }, DM);
+  quest.apply({ type: 'mapadd', map: { ...map, name: 'Zwei' } }, DM);
+  quest.apply({ type: 'mapadd', map }, DM);
+  assert.deepEqual(list(), [
+    ['Drei', 30, 'app', false],
+    ['Eins', 30, 'app', false],
+    ['Zwei', 30, 'app', false],
+  ]);
+  quest.apply({ type: 'map', id: 1 }, DM);
+  assert.match((quest as any).page(DM).steps[0].text, /Drei/);
 });

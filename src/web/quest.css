@@ -1312,3 +1312,21 @@ body {
 .hq .duell p {
   flex: 1 0 100%;
 }
+
+.hq .abenteuer {
+  display: grid;
+  gap: 2px;
+  padding: 10px 0 4px;
+  border-bottom: 1px solid var(--line);
+}
+.hq .abenteuer strong {
+  font-size: 18px;
+}
+.hq .abenteuer small {
+  color: var(--mut);
+  font-size: 15px;
+}
+.hq .abenteuer form {
+  display: grid;
+  gap: 6px;
+}

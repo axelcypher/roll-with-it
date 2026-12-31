@@ -31,6 +31,13 @@ export interface StepRow {
   undone: number;
 }
 
+export interface MapRow {
+  id: number;
+  at: number;
+  name: string;
+  minutes: number | null; // set by the DM
+  gone: boolean;
+}
 export class Db {
   private db: DatabaseSync;
 
@@ -72,6 +79,7 @@ export class Db {
         changes TEXT, undone INTEGER NOT NULL DEFAULT 0
       ) STRICT;
       CREATE TABLE IF NOT EXISTS quest_map (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, name TEXT NOT NULL, json TEXT NOT NULL) STRICT;
+      CREATE TABLE IF NOT EXISTS quest_map_meta (name TEXT PRIMARY KEY, minutes INTEGER, gone INTEGER NOT NULL DEFAULT 0) STRICT;
       CREATE TABLE IF NOT EXISTS quest_learn (
         id INTEGER PRIMARY KEY, at INTEGER NOT NULL, kind TEXT NOT NULL, run TEXT NOT NULL, json TEXT NOT NULL
       ) STRICT;
@@ -189,12 +197,33 @@ export class Db {
   addMap(name: string, json: string) {
     this.db.prepare('INSERT INTO quest_map (at, name, json) VALUES (?, ?, ?)').run(Date.now(), name, json);
   }
-  /** The newest one of every name. */
-  maps(): { id: number; name: string }[] {
-    return this.db.prepare('SELECT max(id) AS id, name FROM quest_map GROUP BY name ORDER BY name').all() as ReturnType<Db['maps']>;
+  /** The newest one of every name. Whatever is thrown away stays here and only leaves the list; one that comes in later is not. */
+  maps(): MapRow[] {
+    const rows = this.db.prepare(
+      `SELECT max(m.id) AS id, m.at, m.name, t.minutes, max(m.id) <= coalesce(t.gone, 0) AS gone
+       FROM quest_map m LEFT JOIN quest_map_meta t ON t.name = m.name GROUP BY m.name ORDER BY m.name`,
+    );
+    return rows.all().map((r) => ({ ...r, gone: !!r.gone })) as unknown as MapRow[];
   }
-  map(id: number): string | null {
-    return (this.db.prepare('SELECT json FROM quest_map WHERE id = ?').get(id) as { json: string } | undefined)?.json ?? null;
+  /** By the name it has in the list, which may be another one than it came with. */
+  map(id: number): { name: string; json: string } | null {
+    return (this.db.prepare('SELECT name, json FROM quest_map WHERE id = ?').get(id) as { name: string; json: string } | undefined) ?? null;
+  }
+  setMap(name: string, to: { minutes?: number | null; gone?: number }) {
+    this.db.prepare('INSERT INTO quest_map_meta (name) VALUES (?) ON CONFLICT(name) DO NOTHING').run(name);
+    if (to.minutes !== undefined) this.db.prepare('UPDATE quest_map_meta SET minutes = ? WHERE name = ?').run(to.minutes, name);
+    if (to.gone !== undefined) this.db.prepare('UPDATE quest_map_meta SET gone = ? WHERE name = ?').run(to.gone, name);
+  }
+  /** Together with its older versions. The new name must not be in use. */
+  renameMap(name: string, to: string) {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      for (const t of ['quest_map', 'quest_map_meta']) this.db.prepare(`UPDATE ${t} SET name = ? WHERE name = ?`).run(to, name);
+      this.db.exec('COMMIT');
+    } catch (e) {
+      this.db.exec('ROLLBACK');
+      throw e;
+    }
   }
   learn(kind: 'zug' | 'foto', run: string, what: object) {
     this.db.prepare('INSERT INTO quest_learn (at, kind, run, json) VALUES (?, ?, ?, ?)').run(Date.now(), kind, run, JSON.stringify(what));
