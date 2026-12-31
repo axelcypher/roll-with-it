@@ -124,6 +124,31 @@ body:has(.hq.light) {
   color: var(--mut);
   font-size: 13.5px;
 }
+.hq .fig.an {
+  box-shadow: inset 4px 0 var(--gold);
+  background: var(--floor);
+}
+.hq .fig {
+  margin: 0 -16px;
+  padding: 0 8px 0 16px;
+  scroll-margin-bottom: 96px;
+}
+.hq .fig i {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-right: 4px;
+  border-radius: 50%;
+  background: var(--mon);
+  color: var(--bg);
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 700;
+}
+.hq .fig i.held {
+  background: var(--held);
+}
 .hq .fig b {
   text-align: center;
   font-size: 30px;
@@ -179,7 +204,12 @@ body:has(.hq.light) {
 .hq .brett {
   overflow: auto;
   margin: 8px -16px 0;
-  max-height: 78vh;
+  max-height: 46vh;
+  /* stays in sight while the monsters below it are scrolled */
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg);
   overscroll-behavior: contain;
 }
 .hq .brett svg {
