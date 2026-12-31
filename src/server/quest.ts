@@ -12,7 +12,6 @@ import {
   type Level,
   MONSTERS,
   type Move,
-  RANGER,
   type Quest,
   type QuestOp,
   type QuestView,
@@ -41,12 +40,14 @@ import {
   stops,
   FIRST_BOX,
   hired,
+  joined,
   strikes,
   uncover,
   printed,
   valuesOf,
 } from '../shared/quest.ts';
 import { SIDES_OF_BOARD, type BoardName, boardOf, isBoard } from '../shared/quest-boards.ts';
+import { HEROES, abilitiesOf } from '../shared/quest-heroes.ts';
 import { HIRED, SKILLS, skillsOf } from '../shared/quest-monsters.ts';
 import { BUILT_IN, FIVE, ORIGINAL, type Rules, STATS } from '../shared/quest-rules.ts';
 import type { Db } from './db.ts';
@@ -518,6 +519,14 @@ export class QuestBoard {
         change(`${fig.name}: ${said.join(', ')}`, next);
         return true;
       }
+      case 'ability': {
+        const can = fig ? abilitiesOf(fig).filter((x) => x.back) : [];
+        if (!fig || typeof op.used !== 'boolean' || (op.name ? !can.some((x) => x.name === op.name) : op.used)) return false;
+        const rest = op.name ? (fig.used ?? []).filter((n) => n !== op.name) : [];
+        const what = op.name ? op.name + (op.used ? ' benutzt' : ' wieder bereit') : 'alle Fähigkeiten wieder bereit';
+        change(`${fig.name}: ${what}`, { used: op.used ? [...rest, op.name] : rest });
+        return true;
+      }
       case 'drop':
         if (!fig) return false;
         this.step(a, `${fig.name} entfernt`, {
@@ -814,6 +823,7 @@ export class QuestBoard {
         at: null,
         hp: f.max,
         states: undefined,
+        used: undefined,
         bag: f.bag?.filter((g) => !g.only),
         spells: f.spells?.map((s) => ({ ...s, used: false })),
       },
@@ -1327,9 +1337,9 @@ export class QuestBoard {
   private hero(name: unknown): Fig {
     const n = text(name, 24) || 'Held';
     if (Object.hasOwn(HIRED, n)) return hired(this.free('h', this.q.figs), n);
-    if (n === RANGER.name) return { ...RANGER, id: this.free('h', this.q.figs) };
+    if (Object.hasOwn(HEROES, n)) return joined(this.free('h', this.q.figs), n);
     return {
-      ...{ id: this.free('h', this.q.figs), side: 'held', name: n, short: n.slice(0, 2), at: null },
+      ...{ id: this.free('h', this.q.figs), side: 'held', name: n, short: n.slice(0, 2), hero: '', at: null },
       ...{ hp: 6, max: 6, mind: 4, move: 0, attack: 2, defend: 2 },
     };
   }

@@ -150,6 +150,10 @@ New monsters start with the values of the rules in use: `Original` as printed, `
 own, copied and changed on the page. Changing the rules shows what differs first, can be taken back, and leaves monsters on the
 board alone. The built-in sets are in `src/shared/quest-rules.ts`.
 
+Heroes of the official expansions can join, and every hero shows what they can do, for the player and for the DM; what is used up
+is ticked off and comes back with the next quest. Values, abilities in our own words, sources and what is not certain are in
+`src/shared/quest-heroes.ts`. The page only reminds you: it rolls and counts nothing because of an ability.
+
 Monsters of other boxes and people who fight for gold are in `src/shared/quest-monsters.ts`. The page and the helpers know how to
 shoot, to attack across a corner and to attack twice; every other ability is only shown as a note.
 

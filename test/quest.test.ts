@@ -8,6 +8,7 @@ import { fit, lay, stretch, wallsAt } from '../src/shared/quest-lay.ts';
 import { createApp } from '../src/server/app.ts';
 import { Db } from '../src/server/db.ts';
 import { QuestBoard, readMap } from '../src/server/quest.ts';
+import { HEROES, heroOf } from '../src/shared/quest-heroes.ts';
 import { ahead, dueNow } from '../src/shared/quest-script.ts';
 import { hiddenAt, roomText } from '../src/shared/quest-rooms.ts';
 import {
@@ -237,6 +238,53 @@ test('orks from before the cards get their second point once, the ranger only co
   board.apply({ type: 'add', side: 'held', kind: 'Waldläufer' });
   const { id, hp, mind, attack, defend } = board.state.figs.at(-1)!;
   assert.deepEqual([id, hp, mind, attack, defend], ['h5', 5, 3, 2, 2]);
+});
+
+test('heroes: classes join with their values, a game from before knows its heroes, abilities are ticked, undone and rested', (t) => {
+  for (const [name, h] of Object.entries(HEROES)) {
+    assert.ok(name.length <= 24 && h.values.slice(1).every((v) => Number(v) > 0), name);
+    assert.equal(new Set(h.can.map((a) => a.name)).size, h.can.length, name);
+  }
+  const db = new Db(':memory:');
+  db.set('heroquest', JSON.stringify({ ...freshQuest(), round: 4 }));
+  const board = new QuestBoard(db);
+  t.after(() => {
+    board.close();
+    db.close();
+  });
+  const fig = (id: string) => board.state.figs.find((f) => f.id === id)!;
+  assert.deepEqual(board.state.figs.map(heroOf), ['Barbar', 'Zwerg', 'Elf', 'Zauberer']);
+  board.apply({ type: 'set', id: 'h2', to: { name: 'Eigener Name' } });
+  assert.equal(heroOf(fig('h2')), 'Zwerg');
+  assert.equal(board.state.round, 4);
+  board.apply({ type: 'add', side: 'held', kind: 'Ritter' });
+  board.apply({ type: 'set', id: 'h5', to: { name: 'Anderer Name' } });
+  const { hp, mind, attack, defend } = fig('h5');
+  assert.deepEqual([heroOf(fig('h5')), hp, mind, attack, defend], ['Ritter', 7, 2, 2, 3]);
+  const use = (name: string, used = true, id = 'h5') => board.apply({ type: 'ability', id, name, used });
+  assert.equal(use('Schildblock'), true);
+  assert.equal(use('Schildblock'), true); // two phones at once
+  assert.equal(use('Unerschütterlich'), true);
+  assert.deepEqual(fig('h5').used, ['Schildblock', 'Unerschütterlich']);
+  assert.equal(use('Wiegenlied'), false);
+  assert.equal(use(''), false);
+  assert.equal(use('Fallen entschärfen', true, 'h2'), false); // always works, nothing to tick
+  assert.equal(board.state.rolls.length, 0);
+  use('Schildblock', false);
+  assert.deepEqual(fig('h5').used, ['Unerschütterlich']);
+  use('', false);
+  assert.deepEqual(fig('h5').used, []);
+  board.apply({ type: 'ability', id: 'h5', name: 'Schildblock', used: true }, ANNA);
+  assert.deepEqual(fig('h5').used, ['Schildblock']);
+  board.apply({ type: 'undo', id: (board as any).page(ANNA).undo.id }, ANNA);
+  assert.deepEqual(fig('h5').used, []);
+  use('Schildblock');
+  // somebody else in the place of the barbarian is not one
+  board.apply({ type: 'drop', id: 'h1' });
+  board.apply({ type: 'add', side: 'held', kind: 'Held' });
+  assert.equal(heroOf(fig('h1')), '');
+  board.apply({ type: 'reset' });
+  assert.deepEqual([heroOf(fig('h5')), fig('h5').used], ['Ritter', undefined]);
 });
 
 test('a photo without an AI turn only moves figures: hidden ones and whoever was moved by hand meanwhile stay', async (t) => {
