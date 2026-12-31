@@ -12,6 +12,7 @@ import type { Db } from './db.ts';
 import { Ears } from './ears.ts';
 import type { post } from './events.ts';
 import { type Game, createGame } from './game.ts';
+import { KillTable, killRoutes } from './kill.ts';
 import { Oidc, type OidcConfig, OidcError, SIGN_IN_MS } from './oidc.ts';
 import type { PaidConfig } from './paid.ts';
 import { type Actor, PARTS, QuestBoard } from './quest.ts';
@@ -99,6 +100,7 @@ export function createApp(db: Db, cfg: Config) {
    * belong to it alone, or to all games of the operator when OIDC_OPERATOR names one.
    */
   const quest = new QuestBoard(db);
+  const kill = new KillTable(db);
   const main = createGame(db, cfg, ears, '', !!accounts, { mcp, helpElsewhere: helpElsewhere(''), quest });
   quest.figures = (things) => figures(cfg.figures, things);
   quest.events = main.events;
@@ -375,6 +377,7 @@ export function createApp(db: Db, cfg: Config) {
 
     // cards of one's own, for the same people as the board
     ...cardRoutes(db, needQuester),
+    ...killRoutes(kill, quester, needQuester),
 
     // game master
     'GET /api/lead/status': (c) => {
@@ -589,7 +592,7 @@ export function createApp(db: Db, cfg: Config) {
     const path =
       c.url.pathname === '/'
         ? '/index.html'
-        : /^\/(leitung|uebung|heroquest|karten)\/?$/.test(c.url.pathname)
+        : /^\/(leitung|uebung|heroquest|karten|killteam)\/?$/.test(c.url.pathname)
           ? c.url.pathname.replace(/\/?$/, '.html')
           : c.url.pathname;
     let name: string;
@@ -646,6 +649,7 @@ export function createApp(db: Db, cfg: Config) {
     close() {
       if (!games.size) return;
       quest.close();
+      kill.close();
       for (const g of games.values()) g.close();
       ears.stop();
       server.close();
