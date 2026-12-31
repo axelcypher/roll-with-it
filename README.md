@@ -194,6 +194,18 @@ an area, shock and stun are only mentioned; set those wounds by hand. Under "Meh
 shows something else. The rules are in `src/shared/kill/`, where numbers stand and everything else is in our own words; figures and board
 are drawn for this app.
 
+## Blood Bowl
+
+`/bloodbowl` keeps a match beside the real pitch: Barons (knights) against Nightmares (undead), as Sevens on 20 by 11 or as the big game
+on 26 by 15. Either side can be played by a person or by the app, and everybody shares one match. The app knows where everybody may go
+and what it takes, rolls on the server and keeps turns, re-rolls, weather, kick-off events, injuries and the score. With real dice it
+asks for every roll instead, and "App würfelt" is the way out. `/bloodbowl?tv` is the view for a big screen.
+
+A step is a list of rolls and answers on top of the last quiet state (`bowl_step` in the database), so taking back goes to the last thing
+somebody entered, and a restart goes on in the middle of a block. Everything can be put right by hand, or with a photo that a helper on a
+computer reads, the same way as for HeroQuest; that has not been tried with real photos yet. Ranges are computed from square to square, at
+the table the ruler decides. Values come from fan pages; the repository has numbers only, no rule texts, and everything is drawn for this app.
+
 ## The adventure
 
 A small adventure to practise is built in. Your own one is a JSON file: save the current one under "Tisch einrichten"

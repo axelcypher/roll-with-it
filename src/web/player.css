@@ -576,6 +576,9 @@ body {
 .spiele nav .kt::after {
   background: linear-gradient(#04090800 30%, #040908e6 90%);
 }
+.spiele nav .bb::after {
+  background: linear-gradient(#060a0600 40%, #060a06e6 92%);
+}
 .spiele nav a:is(:hover, :active) canvas {
   filter: brightness(1.2);
 }
@@ -619,6 +622,20 @@ body {
   font-display: swap;
   src: url('@fontsource/barlow-condensed/files/barlow-condensed-latin-600-normal.woff2') format('woff2');
 }
+.spiele nav .bb span {
+  color: #ffd447;
+  font:
+    400 34px/1.05 'Alfa Slab One',
+    Rockwell,
+    serif;
+  text-shadow: 0 2px 0 #14100c;
+}
+@font-face {
+  font-family: 'Alfa Slab One';
+  font-weight: 400;
+  font-display: swap;
+  src: url('@fontsource/alfa-slab-one/files/alfa-slab-one-latin-400-normal.woff2') format('woff2');
+}
 .spiele nav small {
   display: block;
   margin-top: 5px;
@@ -645,7 +662,8 @@ body {
     font-size: 48px;
   }
   .spiele nav {
-    flex-direction: row;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
     gap: 6px;
     margin-inline: -5vw;
   }
@@ -653,7 +671,7 @@ body {
     max-height: none;
   }
   .spiele nav span {
-    padding: 0 5vw 34px;
+    padding: 0 5vw 26px;
     font-size: 46px;
   }
   .spiele nav .hq span {
@@ -662,7 +680,22 @@ body {
   .spiele nav .kt span {
     font-size: 60px;
   }
+  .spiele nav .bb span {
+    font-size: 48px;
+  }
   .spiele nav small {
     font-size: 19px;
+  }
+}
+/* and with room for it, all in one row */
+@media (min-width: 1200px) {
+  .spiele nav {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .spiele nav span {
+    padding: 0 28px 34px;
+  }
+  .spiele nav a:first-child span {
+    padding-left: 5vw;
   }
 }

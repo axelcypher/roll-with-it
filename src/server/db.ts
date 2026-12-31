@@ -54,6 +54,7 @@ export class Db {
         id INTEGER PRIMARY KEY, run TEXT NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL, ref TEXT NOT NULL,
         gone INTEGER NOT NULL DEFAULT 0, json TEXT NOT NULL
       ) STRICT;
+      CREATE TABLE IF NOT EXISTS bowl_step (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, state TEXT NOT NULL) STRICT;
       CREATE TABLE IF NOT EXISTS kill_step (
         id INTEGER PRIMARY KEY, run INTEGER NOT NULL, at INTEGER NOT NULL, who TEXT NOT NULL, json TEXT NOT NULL,
         undone INTEGER NOT NULL DEFAULT 0
@@ -149,6 +150,21 @@ export class Db {
   killRuns(): { run: number; at: number; json: string }[] {
     const get = this.db.prepare('SELECT run, max(id), at, json FROM kill_step WHERE undone = 0 GROUP BY run ORDER BY run DESC');
     return (get.all() as unknown as { run: number; at: number; json: string }[]).map(({ run, at, json }) => ({ run, at, json }));
+  }
+  /** Blood Bowl: the match before each step. Only the latest are kept, that is more than a whole match. */
+  addBowl(state: string) {
+    this.db.prepare('INSERT INTO bowl_step (at, state) VALUES (?, ?)').run(Date.now(), state);
+    this.db.prepare('DELETE FROM bowl_step WHERE id <= (SELECT max(id) FROM bowl_step) - 400').run();
+  }
+  bowlSteps(): number {
+    return (this.db.prepare('SELECT count(*) AS n FROM bowl_step').get() as { n: number }).n;
+  }
+  /** The state before the last step, which is gone with it. */
+  takeBowl(): string | null {
+    const last = this.db.prepare('SELECT id, state FROM bowl_step ORDER BY id DESC LIMIT 1').get() as
+      { id: number; state: string } | undefined;
+    if (last) this.db.prepare('DELETE FROM bowl_step WHERE id = ?').run(last.id);
+    return last?.state ?? null;
   }
   addSave(why: string, state: string): number {
     return Number(this.db.prepare('INSERT INTO quest_save (at, why, state) VALUES (?, ?, ?)').run(Date.now(), why, state).lastInsertRowid);

@@ -12,6 +12,7 @@ import type { Db } from './db.ts';
 import { Ears } from './ears.ts';
 import type { post } from './events.ts';
 import { type Game, createGame } from './game.ts';
+import { BowlBoard, bowlRoutes } from './bowl.ts';
 import { KillTable, killRoutes } from './kill.ts';
 import { Oidc, type OidcConfig, OidcError, SIGN_IN_MS } from './oidc.ts';
 import type { PaidConfig } from './paid.ts';
@@ -101,10 +102,11 @@ export function createApp(db: Db, cfg: Config) {
    */
   const quest = new QuestBoard(db);
   const kill = new KillTable(db);
-  const main = createGame(db, cfg, ears, '', !!accounts, { mcp, helpElsewhere: helpElsewhere(''), quest });
+  const bowl = new BowlBoard(db);
+  const main = createGame(db, cfg, ears, '', !!accounts, { mcp, helpElsewhere: helpElsewhere(''), quest, bowl });
   quest.figures = (things) => figures(cfg.figures, things);
   quest.events = main.events;
-  quest.wake = () => helped().practice.wake();
+  quest.wake = bowl.wake = () => helped().practice.wake();
   games.set('', main);
   const rules = oidc && cfg.oidc ? sha([cfg.oidc.issuer, cfg.oidc.clientId, ...cfg.oidc.allowed].join('\n')) : '';
   main.auth.accountRules(rules);
@@ -118,6 +120,7 @@ export function createApp(db: Db, cfg: Config) {
             mcp,
             helpElsewhere: helpElsewhere(id),
             quest,
+            bowl,
           })
         : createGame(accounts!.db(id), { ...cfg, apiKey: '', setupCode: '', paid: undefined }, ears, id, true);
     game.auth.accountRules(rules);
@@ -378,6 +381,7 @@ export function createApp(db: Db, cfg: Config) {
     // cards of one's own, for the same people as the board
     ...cardRoutes(db, needQuester),
     ...killRoutes(kill, quester, needQuester),
+    ...bowlRoutes(bowl, quester, needQuester),
 
     // game master
     'GET /api/lead/status': (c) => {
@@ -592,7 +596,7 @@ export function createApp(db: Db, cfg: Config) {
     const path =
       c.url.pathname === '/'
         ? '/index.html'
-        : /^\/(leitung|uebung|heroquest|karten|killteam)\/?$/.test(c.url.pathname)
+        : /^\/(leitung|uebung|heroquest|karten|killteam|bloodbowl)\/?$/.test(c.url.pathname)
           ? c.url.pathname.replace(/\/?$/, '.html')
           : c.url.pathname;
     let name: string;
@@ -650,6 +654,7 @@ export function createApp(db: Db, cfg: Config) {
       if (!games.size) return;
       quest.close();
       kill.close();
+      bowl.close();
       for (const g of games.values()) g.close();
       ears.stop();
       server.close();

@@ -24,6 +24,7 @@ curl -fsS $base/leitung | grep 'id="app"' > /dev/null || fail 'game master page 
 curl -fsS $base/uebung | grep 'id="app"' > /dev/null || fail 'chat room is missing'
 curl -fsS $base/heroquest | grep 'id="app"' > /dev/null || fail 'HeroQuest page is missing'
 curl -fsS $base/killteam | grep 'id="app"' > /dev/null || fail 'Kill Team page is missing'
+curl -fsS $base/bloodbowl | grep 'id="app"' > /dev/null || fail 'Blood Bowl page is missing'
 curl -fsS $base/karten | grep 'id="app"' > /dev/null || fail 'card page is missing'
 curl -fsS $base/helfer.mjs | grep 'Claude' > /dev/null || fail 'laptop helper is missing'
 [ "$(curl -s -o /dev/null -w '%{http_code}' $base/api/lead/adventure)" = 401 ] || fail 'the adventure is open to everybody'

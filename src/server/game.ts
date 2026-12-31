@@ -16,6 +16,7 @@ import { Mcp } from './mcp.ts';
 import { readOp } from './ops.ts';
 import { Paid } from './paid.ts';
 import { PACES, Practice } from './practice.ts';
+import type { BowlBoard } from './bowl.ts';
 import type { QuestBoard } from './quest.ts';
 import { Table } from './table.ts';
 import { type Ctx, HEADERS, type Handler, Refused, body, cookies, json, readJson } from './web.ts';
@@ -35,6 +36,7 @@ export interface House {
   helpElsewhere(): string | null;
   /** The HeroQuest board, which has nothing to do with any game. */
   quest?: QuestBoard;
+  bowl?: BowlBoard;
 }
 
 /** `id` is empty for the first game, the one that every installation has. */
@@ -402,7 +404,7 @@ export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = 
       const { can, sees } = await fresh(c);
       if (missed(c)) return json(c.res, 200, { job: null });
       const list = (['claude', 'codex'] as const).filter((p) => Array.isArray(can) && can.includes(p));
-      const move = house?.quest?.take(row.hash, list, sees === true);
+      const move = house?.quest?.take(row.hash, list, sees === true) ?? house?.bowl?.take(row.hash, list, sees === true);
       if (move) return json(c.res, 200, { job: move });
       const gone = new AbortController();
       c.res.on('close', () => gone.abort());
@@ -411,7 +413,7 @@ export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = 
     'POST /api/helper/play/answer': async (c) => {
       need(c, 'helper');
       const b = await fresh(c);
-      json(c.res, 200, { taken: house?.quest?.answered(b.id, b) || practice.answer(b.id, b) });
+      json(c.res, 200, { taken: house?.quest?.answered(b.id, b) || house?.bowl?.answered(b.id, b) || practice.answer(b.id, b) });
     },
 
     'POST /mcp': async (c) => {
