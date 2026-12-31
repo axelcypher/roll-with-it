@@ -75,18 +75,21 @@ export interface Quest {
 /** Body, mind, movement, attack, defence. Only a start: what is printed on the cards at the table counts. */
 export const MONSTERS: Record<string, [short: string, hp: number, mind: number, move: number, attack: number, defend: number]> = {
   Goblin: ['G', 1, 1, 10, 2, 1],
-  Ork: ['O', 1, 2, 8, 3, 2],
+  Ork: ['O', 2, 2, 8, 3, 2],
   Abscheulichkeit: ['A', 2, 3, 6, 3, 3],
   Schreckenskrieger: ['K', 3, 3, 7, 4, 4],
   Skelett: ['S', 1, 0, 6, 2, 2],
   Zombie: ['Z', 1, 0, 5, 2, 3],
   Mumie: ['M', 2, 0, 4, 3, 4],
   Gargoyle: ['Y', 3, 4, 6, 4, 5],
+  Drache: ['D', 7, 6, 10, 5, 5],
   'Anderes Monster': ['X', 1, 1, 6, 2, 2],
 };
 const hero = (id: string, name: string, hp: number, mind: number, attack: number): Fig => ({
   ...{ id, side: 'held', name, short: name.slice(0, 2), at: null, hp, max: hp, mind, move: 0, attack, defend: 2 },
 });
+/** Joins only when somebody adds him. */
+export const RANGER = hero('h5', 'Waldläufer', 5, 3, 2);
 export const freshQuest = (): Quest => ({
   figs: [hero('h1', 'Barbar', 8, 2, 3), hero('h2', 'Zwerg', 7, 3, 2), hero('h3', 'Elf', 6, 4, 2), hero('h4', 'Zauberer', 4, 6, 1)],
   doors: [],

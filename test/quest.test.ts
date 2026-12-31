@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { type TestContext, test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import { Db } from '../src/server/db.ts';
+import { QuestBoard } from '../src/server/quest.ts';
 import { type Quest, freshQuest, planMoves, stops } from '../src/shared/quest.ts';
 
 type Json = Record<string, any>;
@@ -188,4 +189,24 @@ test('the photo and the board also come over MCP', async (t) => {
     'angenommen',
   );
   assert.equal(state().plan!.moves.length, 1);
+});
+
+test('orks from before the cards get their second point once, the ranger only comes when asked', async (t) => {
+  const db = new Db(':memory:');
+  const old = freshQuest();
+  const ork = { side: 'monster', short: 'O1', at: null, hp: 1, max: 1, mind: 2, move: 8, attack: 3, defend: 2 } as const;
+  old.figs.push({ ...ork, id: 'm1', name: 'Ork 1' }, { ...ork, id: 'm2', name: 'Ork 2', attack: 4 });
+  db.set('heroquest', JSON.stringify(old));
+  const board = new QuestBoard(db);
+  t.after(() => {
+    board.close();
+    db.close();
+  });
+  assert.deepEqual(
+    board.state.figs.map((f) => f.hp),
+    [8, 7, 6, 4, 2, 1],
+  );
+  board.apply({ type: 'add', side: 'held', kind: 'Waldläufer' });
+  const { id, hp, mind, attack, defend } = board.state.figs.at(-1)!;
+  assert.deepEqual([id, hp, mind, attack, defend], ['h5', 5, 3, 2, 2]);
 });

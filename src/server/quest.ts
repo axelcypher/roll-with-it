@@ -4,6 +4,7 @@ import type { ServerResponse } from 'node:http';
 import {
   type Fig,
   MONSTERS,
+  RANGER,
   type Quest,
   type QuestOp,
   type Shot,
@@ -67,6 +68,11 @@ export class QuestBoard {
   constructor(db: Db) {
     this.db = db;
     this.q = { ...freshQuest(), ...JSON.parse(db.get('heroquest') ?? '{}') };
+    if (!db.get('heroquest_cards')) {
+      this.q = { ...this.q, figs: this.fromCards(this.q.figs) };
+      db.set('heroquest', JSON.stringify(this.q));
+      db.set('heroquest_cards', '1');
+    }
     if (this.q.ask) this.q = { ...this.q, ask: null, trouble: 'Der Server wurde neu gestartet. Bitte noch einmal fragen.' };
     this.timer = setInterval(
       () => this.q.ask && Date.now() - this.q.ask.at > ANSWER_MS && this.alone('Niemand hat rechtzeitig geantwortet.'),
@@ -212,6 +218,12 @@ export class QuestBoard {
     }
     return false;
   }
+  /** Once, for a board from before 0.8.1: orks as on the cards at the table, unless somebody changed them. */
+  private fromCards(figs: Fig[]): Fig[] {
+    return figs.map((f) =>
+      /^Ork \d+$/.test(f.name) && [f.hp, f.max, f.mind, f.move, f.attack, f.defend].join() === '1,1,2,8,3,2' ? { ...f, hp: 2, max: 2 } : f,
+    );
+  }
   private free(prefix: string, figs: Fig[]) {
     let n = 1;
     while (figs.some((f) => f.id === prefix + n)) n++;
@@ -237,6 +249,7 @@ export class QuestBoard {
   }
   private hero(name: unknown): Fig {
     const n = text(name, 24) || 'Held';
+    if (n === RANGER.name) return { ...RANGER, id: this.free('h', this.q.figs) };
     return {
       id: this.free('h', this.q.figs),
       side: 'held',

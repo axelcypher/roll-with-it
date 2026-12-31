@@ -1,11 +1,11 @@
 /** HeroQuest beside the real board: body points, photos of every round, and the moves of the monsters. */
 import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { type Fig, H, MONSTERS, type Quest, type QuestOp, ROOMS, W, isWall, nameOf } from '../shared/quest.ts';
+import { type Fig, H, MONSTERS, RANGER, type Quest, type QuestOp, ROOMS, W, isWall, nameOf } from '../shared/quest.ts';
 import { ApiError, api, live, sayError, useStored } from './common.ts';
 import './quest.css';
 
-type Tool = 'figur' | 'door' | 'block';
+type Tool = 'wahl' | 'figur' | 'door' | 'block';
 const EDGE = 1600; // pixels of the longer side of a photo
 
 /** A JPEG small enough to send, as base64. */
@@ -39,7 +39,34 @@ function Photo({ label, main, busy, take }: { label: string; main?: boolean; bus
   );
 }
 
-function Row({ f, open, pick, act }: { f: Fig; open: boolean; pick: () => void; act: (op: QuestOp) => void }) {
+function Row({
+  f,
+  on,
+  open,
+  pick,
+  mark,
+  act,
+}: {
+  f: Fig;
+  on: boolean;
+  open: boolean;
+  pick: () => void;
+  mark: () => void;
+  act: (op: QuestOp) => void;
+}) {
+  const line = useRef<HTMLDivElement>(null);
+  // a figure tapped on the board shows its row, below the board that stays in place
+  useEffect(() => {
+    const el = line.current;
+    if (!on || !el) return;
+    const board = f.side === 'monster' ? (document.querySelector('.hq .brett')?.clientHeight ?? 0) : 0;
+    el.style.scrollMarginTop = `${board + 8}px`;
+    el.scrollIntoView({ block: 'nearest' });
+  }, [on]);
+  const points = (by: number) => {
+    mark();
+    act({ type: 'hp', id: f.id, by });
+  };
   const set = (to: Partial<Fig>) => act({ type: 'set', id: f.id, to });
   const field = (label: string, key: 'max' | 'mind' | 'move' | 'attack' | 'defend') => (
     <label>
@@ -56,32 +83,22 @@ function Row({ f, open, pick, act }: { f: Fig; open: boolean; pick: () => void; 
   );
   return (
     <>
-      <div class={'fig' + (f.hp ? '' : ' tot')}>
-        <button class="wer" aria-expanded={open} onClick={pick}>
-          {f.name}
+      <div class={'fig' + (f.hp ? '' : ' tot') + (on ? ' an' : '')} ref={line}>
+        <button class="wer" aria-pressed={on} aria-expanded={open} onClick={pick}>
+          <i class={f.side}>{f.short}</i> {f.name}
           <small>
             {f.at ? nameOf(f.at) : 'nicht auf dem Brett'}
             {f.side === 'held' && ` · Intelligenz ${f.mind}`}
           </small>
         </button>
-        <button
-          class="pm"
-          aria-label={`${f.name}: ein Punkt weniger`}
-          disabled={!f.hp}
-          onClick={() => act({ type: 'hp', id: f.id, by: -1 })}
-        >
+        <button class="pm" aria-label={`${f.name}: ein Punkt weniger`} disabled={!f.hp} onClick={() => points(-1)}>
           −
         </button>
         <b>
           {f.hp}
           <small>/{f.max}</small>
         </b>
-        <button
-          class="pm"
-          aria-label={`${f.name}: ein Punkt mehr`}
-          disabled={f.hp >= f.max}
-          onClick={() => act({ type: 'hp', id: f.id, by: 1 })}
-        >
+        <button class="pm" aria-label={`${f.name}: ein Punkt mehr`} disabled={f.hp >= f.max} onClick={() => points(1)}>
           +
         </button>
       </div>
@@ -110,7 +127,21 @@ function Row({ f, open, pick, act }: { f: Fig; open: boolean; pick: () => void; 
   );
 }
 
-function Board({ q, picked, tool, act, placed }: { q: Quest; picked: string; tool: Tool; act: (op: QuestOp) => void; placed: () => void }) {
+function Board({
+  q,
+  picked,
+  tool,
+  act,
+  pick,
+  placed,
+}: {
+  q: Quest;
+  picked: string;
+  tool: Tool;
+  act: (op: QuestOp) => void;
+  pick: (id: string) => void;
+  placed: () => void;
+}) {
   const [near, setNear] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const goal = useRef<[number, number] | null>(null);
@@ -119,9 +150,27 @@ function Board({ q, picked, tool, act, placed }: { q: Quest; picked: string; too
     if (!el || !near || !goal.current) return;
     el.scrollTo(goal.current[0] * el.scrollWidth - el.clientWidth / 2, goal.current[1] * el.scrollHeight - el.clientHeight / 2);
   }, [near]);
+  const mark = q.figs.find((f) => f.id === picked)?.at;
+  useEffect(() => {
+    const el = box.current;
+    if (el && near && mark && tool === 'wahl')
+      el.scrollTo(
+        ((mark[0] + 0.5) / W) * el.scrollWidth - el.clientWidth / 2,
+        ((mark[1] + 0.5) / H) * el.scrollHeight - el.clientHeight / 2,
+      );
+  }, [picked]);
   const tap = (e: MouseEvent & { currentTarget: SVGSVGElement }) => {
     const r = e.currentTarget.getBoundingClientRect();
     const [px, py] = [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
+    if (tool === 'wahl') {
+      const reach = Math.max(0.75, (22 * W) / r.width); // a finger is wider than a square
+      const hit = q.figs
+        .filter((f) => f.at && f.hp > 0)
+        .map((f) => ({ id: f.id, far: Math.hypot(f.at![0] + 0.5 - px * W, f.at![1] + 0.5 - py * H) }))
+        .filter((f) => f.far <= reach)
+        .sort((a, b) => a.far - b.far)[0];
+      if (hit) return pick(hit.id);
+    }
     // on a phone the squares are too small to hit: the first tap only comes closer
     if (!near && r.width < 700) {
       goal.current = [px, py];
@@ -144,7 +193,7 @@ function Board({ q, picked, tool, act, placed }: { q: Quest; picked: string; too
       if (hit) act({ type: 'door', key: hit[1] });
       return;
     }
-    if (!picked) return;
+    if (tool !== 'figur' || !picked) return;
     act({ type: 'set', id: picked, to: { at: [x, y] } });
     placed();
   };
@@ -196,14 +245,10 @@ function Board({ q, picked, tool, act, placed }: { q: Quest; picked: string; too
               f.at &&
               f.hp > 0 && (
                 <g key={f.id}>
-                  <circle
-                    cx={f.at[0] + 0.5}
-                    cy={f.at[1] + 0.5}
-                    r="0.44"
-                    fill={f.side === 'held' ? 'var(--held)' : 'var(--mon)'}
-                    stroke={f.id === picked ? 'var(--gold)' : 'none'}
-                    stroke-width="0.14"
-                  />
+                  <circle cx={f.at[0] + 0.5} cy={f.at[1] + 0.5} r="0.44" fill={f.side === 'held' ? 'var(--held)' : 'var(--mon)'} />
+                  {f.id === picked && (
+                    <circle cx={f.at[0] + 0.5} cy={f.at[1] + 0.5} r="0.8" fill="none" stroke="var(--gold)" stroke-width="0.3" />
+                  )}
                   <text x={f.at[0] + 0.5} y={f.at[1] + 0.67} text-anchor="middle" font-size="0.46" font-weight="700" fill="var(--bg)">
                     {f.short}
                   </text>
@@ -258,7 +303,8 @@ function Game({
 }) {
   const [light, setLight] = useStored('hell', false);
   const [picked, setPicked] = useState('');
-  const [tool, setTool] = useState<Tool>('figur');
+  const [tool, setTool] = useState<Tool>('wahl');
+  const [values, setValues] = useState('');
   const [busy, setBusy] = useState(false);
   const known = useRef(q.figs.length);
   useEffect(() => {
@@ -280,10 +326,28 @@ function Game({
     await send(jpeg ? { photo: jpeg, when } : { photo: 'kaputt' });
     setBusy(false);
   };
+  const select = (id: string) => {
+    if (id !== picked) setValues('');
+    setPicked(id);
+    setTool(q.figs.find((f) => f.id === id)?.at ? 'wahl' : 'figur');
+  };
   const rows = (side: Fig['side']) =>
     q.figs
       .filter((f) => f.side === side)
-      .map((f) => <Row key={f.id} f={f} open={picked === f.id} pick={() => setPicked(picked === f.id ? '' : f.id)} act={act} />);
+      .map((f) => (
+        <Row
+          key={f.id}
+          f={f}
+          on={picked === f.id}
+          open={values === f.id}
+          pick={() => {
+            if (picked === f.id) return setValues(values === f.id ? '' : f.id);
+            select(f.id);
+          }}
+          mark={() => select(f.id)}
+          act={act}
+        />
+      ));
   const name = (id: string | null) => q.figs.find((f) => f.id === id)?.name ?? '';
   const chosen = name(picked);
   return (
@@ -303,9 +367,16 @@ function Game({
 
       <h2>Helden</h2>
       {rows('held')}
-      <button class="link" onClick={() => add('held', 'Held')}>
-        Held dazu
-      </button>
+      <div class="wahl">
+        {!q.figs.some((f) => f.name === RANGER.name) && (
+          <button class="link" onClick={() => add('held', RANGER.name)}>
+            {RANGER.name} dazu
+          </button>
+        )}
+        <button class="link" onClick={() => add('held', 'Held')}>
+          Anderer Held dazu
+        </button>
+      </div>
 
       <h2>Wer führt die Monster?</h2>
       <div class="wahl">
@@ -370,9 +441,9 @@ function Game({
 
       <h2>Brett</h2>
       <div class="wahl">
-        {(['figur', 'door', 'block'] as const).map((t) => (
+        {(['wahl', 'figur', 'door', 'block'] as const).map((t) => (
           <button key={t} aria-pressed={tool === t} onClick={() => setTool(t)}>
-            {{ figur: 'Figur setzen', door: 'Offene Tür', block: 'Gesperrtes Feld' }[t]}
+            {{ wahl: 'Auswählen', figur: 'Versetzen', door: 'Tür', block: 'Sperren' }[t]}
           </button>
         ))}
       </div>
@@ -381,14 +452,19 @@ function Game({
           ? 'Tipp auf die Wand, in der eine offene Tür steht. Noch einmal tippen schließt sie.'
           : tool === 'block'
             ? 'Tipp auf Felder mit Möbeln oder Steinen, durch die niemand geht.'
-            : chosen
-              ? `Tipp auf das Feld von ${chosen}.`
-              : 'Wähl eine Figur in der Liste, dann tipp auf ihr Feld.'}
+            : tool === 'wahl'
+              ? chosen
+                ? `${chosen} ist markiert. Noch einmal in der Liste antippen öffnet die Werte.`
+                : 'Tipp eine Figur auf dem Brett oder in der Liste an.'
+              : chosen
+                ? `Tipp auf das Feld von ${chosen}.`
+                : 'Wähl eine Figur in der Liste, dann tipp auf ihr Feld.'}
       </p>
-      <Board q={q} picked={picked} tool={tool} act={act} placed={() => setPicked('')} />
-
-      <h2>Monster</h2>
-      {rows('monster')}
+      <section>
+        <Board q={q} picked={picked} tool={tool} act={act} pick={select} placed={() => setTool('wahl')} />
+        <h2>Monster</h2>
+        {rows('monster')}
+      </section>
       <p class="still" style="margin-top:10px">
         Dazustellen. Die Werte sind ein Vorschlag, es gelten eure Monsterkarten:
       </p>
