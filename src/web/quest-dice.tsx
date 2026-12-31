@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { type Face, type Roll, count, outcome, shieldOf, title } from '../shared/quest-dice.ts';
 import { skillsOf } from '../shared/quest-monsters.ts';
-import { type Fig, type QuestOp, type QuestView, diceOf, strikes } from '../shared/quest.ts';
+import { type Blow, type Fig, type QuestOp, type QuestView, diceOf, openBlow, strikes } from '../shared/quest.ts';
 
 const SKULL =
   '<path d="M50 18C30 18 20 31 20 47C20 57 25 63 31 67L32 79Q32 84 37 84H63Q68 84 68 79L69 67C75 63 80 57 80 47C80 31 70 18 50 18Z" fill="#17110d"/><circle cx="38" cy="49" r="8.500" fill="#f7eedb"/><circle cx="62" cy="49" r="8.500" fill="#f7eedb"/><path d="M50 57L45 66H55Z" fill="#f7eedb"/><path d="M43 74V84M50 74V84M57 74V84" stroke="#f7eedb" stroke-width="3"/>';
@@ -48,6 +48,28 @@ export const Result = ({ r }: { r: Roll }) => (
       </span>
     )}
     <strong>{outcome(r)}</strong>
+  </div>
+);
+/** What a hero has to fend off. */
+export const BlowDice = ({ b }: { b: Blow }) => (
+  <div class="ergebnis" key={b.id}>
+    <small>
+      {b.who} gegen {b.name}
+    </small>
+    <Dice faces={b.white} good="kopf" />
+    <strong>{hits(b)}</strong>
+  </div>
+);
+export const hits = (b: Blow) => (count(b.white, 'kopf') === 1 ? '1 Totenkopf' : `${count(b.white, 'kopf')} Totenköpfe`);
+/** Real dice are typed in with one tap: how many of them show the right side. */
+export const Tally = ({ face, max, set }: { face: Face; max: number; set: (n: number) => void }) => (
+  <div class="zahlen" role="group" aria-label={face === 'kopf' ? 'Totenköpfe' : 'Weiße Schilde'}>
+    <Die face={face} n={0} />
+    {Array.from({ length: max + 1 }, (_, n) => (
+      <button key={n} aria-label={`${n} ${face === 'kopf' ? 'Totenköpfe' : 'weiße Schilde'}`} onClick={() => set(n)}>
+        {n}
+      </button>
+    ))}
   </div>
 );
 /** The newest roll for a while after it fell; whatever fell before the page was opened is old. */
@@ -127,6 +149,7 @@ export function Dicer({
   const attack = Math.max(1, Math.min(12, mine + plusA));
   const defend = Math.max(0, Math.min(12, (foe?.defend ?? 0) + plusD));
   const last = q.rolls.at(-1);
+  const blow = openBlow(q);
   const sorted = (list: Fig[]) => [...list].sort((a, b) => Number(beside(b)) - Number(beside(a)) || Number(!!b.at) - Number(!!a.at));
   const chips = (list: Fig[], on: string | undefined, pick: (id: string) => void) => (
     <div class="kette">
@@ -141,8 +164,23 @@ export function Dicer({
   return (
     <>
       <div aria-live="polite">
-        {last ? <Result r={last} key={last.id} /> : <p class="still">Tipp auf eine Zahl, schon rollen so viele.</p>}
+        {blow ? (
+          <BlowDice b={blow} />
+        ) : last ? (
+          <Result r={last} key={last.id} />
+        ) : (
+          <p class="still">Tipp auf eine Zahl, schon rollen so viele.</p>
+        )}
       </div>
+      {blow && (
+        <div class="duell">
+          <button class="los" onClick={() => act({ type: 'guard', id: blow.id })}>
+            {blow.name}: Abwehr würfeln ({blow.defend})
+          </button>
+          <p class="still">Oder mit echten Würfeln, wie viele weiße Schilde?</p>
+          <Tally face="weiss" max={count(blow.white, 'kopf')} set={(shields) => act({ type: 'guard', id: blow.id, shields })} />
+        </div>
+      )}
       <div class="reihe">
         <span>Kampf</span>
         {[1, 2, 3, 4, 5, 6].map((n) => (
@@ -176,7 +214,7 @@ export function Dicer({
           {chips(sorted(others), foe?.id, (id) => setDuel({ who: who.id, foe: id }))}
         </>
       )}
-      {who && foe && (
+      {who && foe && !blow && (
         <div class="duell">
           <Step label="Angriff" n={attack} min={1} set={(n) => setMore([key, n - mine, plusD])} />
           <Step label="Abwehr" n={defend} min={0} set={(n) => setMore([key, plusA, n - foe.defend])} />
@@ -191,6 +229,16 @@ export function Dicer({
           >
             {who.name} greift {foe.name} an
           </button>
+          {who.side === 'held' && (
+            <>
+              <p class="still">Oder mit echten Würfeln, wie viele Totenköpfe?</p>
+              <Tally
+                face="kopf"
+                max={Math.max(6, attack)}
+                set={(skulls) => (act({ type: 'fight', id: who.id, to: foe.id, attack, defend, skulls }), setMore(['', 0, 0]))}
+              />
+            </>
+          )}
         </div>
       )}
       {q.rolls.length > 1 && (

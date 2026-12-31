@@ -1,6 +1,6 @@
 /** The page of the DM: everything in sight at once, one or two taps for what happens all the time, the rare things under "Mehr". */
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { outcome, title } from '../shared/quest-dice.ts';
+import { count, outcome, title } from '../shared/quest-dice.ts';
 import { type Box, LAID, MORE_LAID, type Piece, fit, grows, labelOf, lay, ownName, wallsAt } from '../shared/quest-lay.ts';
 import { HIRED, MORE, SKILLS, skillsOf } from '../shared/quest-monsters.ts';
 import {
@@ -25,10 +25,11 @@ import {
   stacked,
   strikes,
   usesOf,
+  openBlow,
 } from '../shared/quest.ts';
 import { useStored } from './common.ts';
 
-import { Result, useFresh } from './quest-dice.tsx';
+import { BlowDice, Result, Tally, hits, useFresh } from './quest-dice.tsx';
 import { type Hit, QuestMap, type Sq } from './quest-map.tsx';
 import {
   Access,
@@ -74,7 +75,21 @@ import './quest-trim.css';
 
 type Pick = { fig: string; moved?: boolean } | { item: string } | { sq: Sq; x: number; y: number } | { wall: string } | null;
 type Panel =
-  '' | 'wurf' | 'arten' | 'angriff' | 'werte' | 'mehr' | 'zuege' | 'foto' | 'ablauf' | 'ereignis' | 'truhen' | 'geben' | 'dinge' | 'raum';
+  | ''
+  | 'wurf'
+  | 'arten'
+  | 'angriff'
+  | 'werte'
+  | 'mehr'
+  | 'zuege'
+  | 'foto'
+  | 'ablauf'
+  | 'ereignis'
+  | 'truhen'
+  | 'geben'
+  | 'dinge'
+  | 'treffer'
+  | 'raum';
 
 const Icon = ({ d, name }: { d: string; name?: string }) => (
   <svg class={name} viewBox="0 0 24 24" aria-hidden="true">
@@ -215,6 +230,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
   const [asked, setPanel] = useState<Panel>('');
   const [adding, setAdding] = useState(''); // kind of monster every tap puts down
   const [search, setSearch] = useState('');
+  const [aim, setAim] = useState<{ id: string; to: string; attack: number; defend: number } | null>(null); // a hero attacks with real dice
   const [spell, setSpell] = useState('');
   const [plus, setPlus] = useState<[number, number]>([0, 0]); // dice more or less for the next attack
   const [folded, setFolded] = useState<string[]>(() => q.figs.filter((f) => !f.hp).map((f) => f.id));
@@ -229,6 +245,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
   const [lens, setLens] = useState<'' | 'zwischendurch' | 'zug'>(''); // the camera is open, and for what
   const photos = usePhotos(q, send, fixed);
   const fresh = useFresh(q, 5000);
+  const blow = openBlow(q);
   useStory(q, loud);
 
   const tell = (text: string) => setSay((s) => ({ text, n: (s?.n ?? 0) + 1 }));
@@ -242,7 +259,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
   useEffect(() => {
     const [step, roll] = [q.undo?.id ?? 0, q.rolls.at(-1)?.id];
     if (roll !== last.current.roll) setSay(null);
-    else if (step > last.current.step) tell(q.undo!.text);
+    else if (step > last.current.step && !blow) tell(q.undo!.text);
     last.current = { step, roll };
   });
   // whoever fell stays in the list until the next round, so that nothing jumps under a finger
@@ -269,7 +286,12 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
   const wall = pick && 'wall' in pick ? pick.wall : '';
   const sq = pick && 'sq' in pick ? pick.sq : null;
   const opened = q.script.find((e) => e.id === event);
-  const lost = (['werte', 'angriff'].includes(asked) && !fig && !item && !wall) || (asked === 'ereignis' && !opened);
+  const striker = q.figs.find((f) => f.id === aim?.id && f.hp > 0);
+  const struck = q.figs.find((f) => f.id === aim?.to && f.hp > 0);
+  const lost =
+    (['werte', 'angriff'].includes(asked) && !fig && !item && !wall) ||
+    (asked === 'ereignis' && !opened) ||
+    (asked === 'treffer' && !(striker && struck));
   const panel = lost ? '' : asked;
   const busy = !!(fig || item || wall || sq || panel || adding);
   // once there is room below again, the overview is back at its top
@@ -338,13 +360,15 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
     const move = left.find((m) => m.id === f.id && m.target === foe.id && [m.from.join(), m.to.join()].includes(f.at?.join() ?? ''));
     const from = move?.first === 'ziehen' ? move.to : f.at;
     const [a, d] = plus;
-    act({
-      ...{ type: 'fight', id: f.id, to: foe.id, plan: move && q.plan?.id },
+    const dice = {
       attack: Math.max(1, Math.min(12, diceOf(q, f, from, foe.at) + a)),
       defend: Math.max(0, Math.min(12, foe.defend + d)),
-    });
-    setPlus([0, 0]);
-    setPanel('');
+    };
+    shut();
+    if (blow) return tell(`Erst wehrt ${blow.name} ab`);
+    // the players roll for their heroes, here only the skulls are typed in
+    if (f.side === 'held') return (setAim({ id: f.id, to: foe.id, ...dice }), setPanel('treffer'));
+    act({ type: 'fight', id: f.id, to: foe.id, plan: move && q.plan?.id, ...dice });
   };
   const lying = (p: Piece, at: Sq) => {
     if (p.kind === 'geroell') return (act({ type: 'block', key: at.join() }), setPick(null));
@@ -441,6 +465,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
     now?.id,
     q.turn,
     q.want,
+    blow?.id,
     news,
     fig && foes(fig).map((o) => o.by && o.o.id),
   ].join('|');
@@ -589,10 +614,10 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
   };
 
   const dicePanel = () => {
-    const who = fig ?? turning;
+    const who = fig?.side === 'monster' ? fig : undefined;
     return (
       <>
-        {top('Würfeln', who ? `Für ${called(who)}. Tipp auf die Anzahl` : 'Tipp auf die Anzahl')}
+        {top('Würfeln', who ? `Für ${called(who)}. Tipp auf die Anzahl` : 'Helden würfeln selbst, dieser Wurf zählt für niemanden')}
         <div class="reihe">
           <span>Kampf</span>
           {[1, 2, 3, 4, 5, 6].map((n) => (
@@ -604,12 +629,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
         <div class="reihe rot">
           <span>Bewegung</span>
           {[1, 2, 3].map((n) => (
-            <button
-              key={n}
-              data-oft
-              aria-label={`${n} rote Würfel werfen`}
-              onClick={() => act({ type: 'roll', n, red: true, id: who?.side === 'held' ? who.id : undefined })}
-            >
+            <button key={n} data-oft aria-label={`${n} rote Würfel werfen`} onClick={() => act({ type: 'roll', n, red: true })}>
               {n}
             </button>
           ))}
@@ -1072,7 +1092,13 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
     const all = foes(f);
     return (
       <>
-        {top(called(f), 'greift an. Tipp auf das Ziel, dann wird gewürfelt.', <Head f={f} />)}
+        {top(
+          called(f),
+          f.side === 'held'
+            ? 'greift an. Tipp auf das Ziel, dann auf seine Totenköpfe.'
+            : 'greift an. Tipp auf das Ziel, dann wird gewürfelt.',
+          <Head f={f} />,
+        )}
         <Count label="Angriff, Würfel" n={Math.max(1, f.attack + plus[0])} min={1} max={12} set={(n) => setPlus([n - f.attack, plus[1]])} />
         <Count label="Abwehr, mehr oder weniger" n={plus[1]} min={-6} max={6} set={(n) => setPlus([plus[0], n])} />
         {skillsOf(f.kind) && <p class="still">{skillsOf(f.kind)}</p>}
@@ -1230,11 +1256,25 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
       </button>
     </div>
   ) : null;
+  const blowPanel = () => (
+    <>
+      <div class="wen">
+        <p class="zugsatz">
+          <strong>{blow!.name}</strong> wehrt ab: {hits(blow!)}
+          <small>Wie viele weiße Schilde? Oder auf der Spielerseite würfeln.</small>
+        </p>
+        {back}
+      </div>
+      <Tally face="weiss" max={count(blow!.white, 'kopf')} set={(shields) => act({ type: 'guard', id: blow!.id, shields })} />
+    </>
+  );
   const near = turning ? foes(turning).filter((o) => o.by) : [];
   const idle = () => (
     <>
       {hint}
-      {q.plan && now ? (
+      {blow ? (
+        blowPanel()
+      ) : q.plan && now ? (
         movePanel(now)
       ) : q.plan ? (
         <div class="tasten">
@@ -1282,6 +1322,13 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
     if (panel === 'mehr') return menu();
     if (panel === 'arten') return kindsPanel();
     if (panel === 'wurf') return dicePanel();
+    if (panel === 'treffer' && aim && striker && struck)
+      return (
+        <>
+          {top(`${called(striker)} greift ${called(struck)} an`, 'Wie viele Totenköpfe zeigen die echten Würfel?', <Head f={striker} />)}
+          <Tally face="kopf" max={Math.max(6, aim.attack)} set={(skulls) => (act({ type: 'fight', ...aim, skulls }), shut())} />
+        </>
+      );
     if (panel === 'foto')
       return (
         <>
@@ -1422,6 +1469,10 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
         <div class="melder" aria-live="polite">
           {say ? (
             <p key={say.n}>{say.text}</p>
+          ) : blow ? (
+            <div class="wurfband" key={blow.id}>
+              <BlowDice b={blow} />
+            </div>
           ) : (
             fresh && (
               <div class="wurfband" key={fresh.id}>

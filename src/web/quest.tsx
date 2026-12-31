@@ -17,11 +17,12 @@ import {
   isWall,
   nameOf,
   squareOf,
+  openBlow,
 } from '../shared/quest.ts';
 import { ApiError, api, live, sayError, useStored } from './common.ts';
 import { paintBoard } from './paint/board.js';
 import { FACES } from './paint/faces.js';
-import { Dicer, type Duel, Result, useFresh } from './quest-dice.tsx';
+import { BlowDice, Dicer, type Duel, Result, hits, useFresh } from './quest-dice.tsx';
 import { RuleSets } from './quest-rules.tsx';
 import { outcome, title } from '../shared/quest-dice.ts';
 import { Desk } from './quest-dm.tsx';
@@ -607,6 +608,7 @@ function Screen({ q, up }: { q: QuestView; up: boolean }) {
   const [loud, setLoud] = useStored('vorlesen', false);
   useStory(q, loud);
   const fresh = useFresh(q, 9000);
+  const blow = openBlow(q);
   return (
     <div class="hq tv">
       <Board
@@ -620,7 +622,14 @@ function Screen({ q, up }: { q: QuestView; up: boolean }) {
       <aside>
         <h1>Runde {q.round}</h1>
         <Gauges q={q} />
-        {fresh && <Result r={fresh} key={fresh.id} />}
+        {blow ? (
+          <>
+            <BlowDice b={blow} />
+            <p class="dran">{blow.name} wehrt ab</p>
+          </>
+        ) : (
+          fresh && <Result r={fresh} key={fresh.id} />
+        )}
         {q.turn && <p class="dran">Am Zug: {turnOf(q)}</p>}
         {!up && <p class="warn">Keine Verbindung. Ich versuche es weiter.</p>}
         {q.ask && <p class="warn">{q.ask.only ? 'Das Foto wird gelesen …' : 'Die Monster überlegen …'}</p>}
@@ -704,6 +713,7 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
   const [tab, setTab] = useState<Tab>('held');
   const [duel, setDuel] = useState<Duel>({ who: mine, foe: '' });
   const fresh = useFresh(q, 9000);
+  const blow = openBlow(q);
   useStory(q, loud);
   const done = useDone(q.undo);
   const photos = usePhotos(q, send, fixed);
@@ -1188,9 +1198,19 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
         <div role={up && (problem || photos.left) ? 'alert' : 'status'}>
           {hasNews(q, up, problem, photos) && <News {...{ q, up, problem, photos, act }} />}
         </div>
+        {blow && now !== 'wurf' && (
+          <div class="treffer" role="alert">
+            <p>
+              <strong>{blow.name}</strong> wehrt ab: {hits(blow)}
+            </p>
+            <button class="los" onClick={() => show('wurf')}>
+              Abwehren
+            </button>
+          </div>
+        )}
         {/* floats over the list for a moment and takes no room */}
         <div class="ruf" aria-live="polite">
-          {fresh && now !== 'wurf' ? (
+          {fresh && !blow && now !== 'wurf' ? (
             <p>
               <span>
                 {title(fresh)}: <strong>{outcome(fresh)}</strong>
@@ -1200,7 +1220,7 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
               </button>
             </p>
           ) : (
-            done && <p key={done}>{done}</p>
+            done && !(now === 'wurf' && (fresh || blow)) && <p key={done}>{done}</p>
           )}
         </div>
         <div class="knoepfe">

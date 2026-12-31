@@ -678,6 +678,7 @@ test('an attack counts skulls against the right shields, and one tap takes it ba
   const fig = (id: string) => quest.state.figs.find((f) => f.id === id)!;
   const fight = (id: string, to: string, attack: number, defend: number, plan?: string) =>
     quest.apply({ type: 'fight', id, to, attack, defend, plan }, ANNA);
+  const guard = () => quest.apply({ type: 'guard', id: quest.state.blow!.id }, ANNA);
   const last = () => quest.state.rolls.at(-1)!;
   quest.apply({ type: 'add', side: 'monster', kind: 'Gargoyle', at: [2, 1] });
   const m = quest.state.figs.at(-1)!.id;
@@ -689,6 +690,8 @@ test('an attack counts skulls against the right shields, and one tap takes it ba
   );
   dice(0, 0, 3, 5); // two skulls against white, black: a hero needs the white one
   fight(m, 'h1', 2, 2);
+  assert.equal(fig('h1').hp, 8); // nothing happens before the hero has rolled
+  guard();
   assert.equal(fig('h1').hp, 7);
   dice(3, 5, 5); // no skull, so nobody defends
   fight(m, 'h1', 3, 2);
@@ -702,6 +705,76 @@ test('an attack counts skulls against the right shields, and one tap takes it ba
   const undo = quest.state.rolls.length && (quest as unknown as { page: (a: object) => { undo: { id: number } } }).page(ANNA).undo;
   quest.apply({ type: 'undo', id: (undo as { id: number }).id }, ANNA);
   assert.deepEqual([fig(m).hp, last().undone, quest.state.rolls.length], [2, true, 4]);
+});
+
+test('nobody but the players rolls for a hero', (t) => {
+  const { quest } = table(t);
+  quest.setPin('x:y');
+  quest.die = () => 0;
+  const fig = (id: string) => quest.state.figs.find((f) => f.id === id)!;
+  quest.apply({ type: 'set', id: 'h1', to: { at: [1, 1] } }, DM);
+  quest.apply({ type: 'add', side: 'monster', kind: 'Gargoyle', at: [2, 1] }, DM);
+  const m = quest.state.figs.at(-1)!.id;
+  quest.apply({ type: 'show', id: m, on: true }, DM);
+  const no = (op: object) => assert.match(String(quest.apply(op, DM)), /würfeln selbst/);
+  const hit = { type: 'fight', id: m, to: 'h1', attack: 3, defend: 2 };
+  // the DM may not roll the attack of a hero, only type in what the real dice show
+  no({ type: 'roll', n: 2, id: 'h1' });
+  no({ type: 'fight', id: 'h1', to: m, attack: 3, defend: 2 });
+  assert.equal(quest.state.rolls.length, 0);
+  for (const skulls of [-1, 13, 1.5, 'x'])
+    assert.equal(quest.apply({ type: 'fight', id: 'h1', to: m, attack: 3, defend: 2, skulls }, DM), false);
+  quest.die = () => 5; // the monster still defends with the dice of the app
+  quest.apply({ type: 'fight', id: 'h1', to: m, attack: 3, defend: 2, skulls: 3 }, DM);
+  assert.deepEqual([fig(m).max - fig(m).hp, quest.state.rolls.at(-1)!.foe!.dice], [1, ['schwarz', 'schwarz']]);
+  // the defence waits, everybody sees it, and no other attack comes in between
+  quest.die = () => 0;
+  assert.equal(quest.apply(hit, DM), true);
+  const { blow } = quest.state;
+  assert.deepEqual([blow!.white.length, fig('h1').hp, pub(quest.state).blow, quest.state.rolls.length], [3, 8, blow, 1]);
+  assert.match(String(quest.apply(hit, DM)), /Erst wehrt Barbar ab/);
+  no({ type: 'guard', id: blow!.id });
+  quest.apply({ type: 'guard', id: blow!.id, shields: 1 }, DM);
+  assert.deepEqual([fig('h1').hp, quest.state.blow, quest.state.rolls.at(-1)!.foe!.dice], [6, null, ['weiss']]);
+  quest.apply({ type: 'guard', id: blow!.id, shields: 0 }, DM); // a second tap
+  assert.equal(fig('h1').hp, 6);
+  // taking it back asks for the shields again, once more takes back the attack
+  const undo = () => quest.apply({ type: 'undo', id: view(quest, DM).undo!.id }, DM);
+  undo();
+  assert.deepEqual([fig('h1').hp, quest.state.blow?.id], [8, blow!.id]);
+  undo();
+  assert.equal(quest.state.blow, null);
+  // a player who taps rolls, also the defence
+  quest.apply(hit, DM);
+  quest.die = () => 3;
+  quest.apply({ type: 'guard', id: quest.state.blow!.id }, ANNA);
+  assert.deepEqual([fig('h1').hp, quest.state.rolls.at(-1)!.foe!.dice], [7, ['weiss', 'weiss']]);
+  // a hidden monster gives nothing away, and a hero who is down blocks nobody
+  quest.die = () => 0;
+  quest.apply({ type: 'show', id: m, on: false }, DM);
+  quest.apply(hit, DM);
+  assert.equal(pub(quest.state).blow, null);
+  quest.apply({ type: 'guard', id: quest.state.blow!.id }, ANNA);
+  assert.equal(fig('h1').hp, 7);
+  quest.apply({ type: 'hp', id: 'h1', by: -8 }, DM);
+  assert.equal(quest.apply({ ...hit, to: 'h2' }, DM), true);
+});
+
+test('monsters block with one side of six, over many real rolls', (t) => {
+  const { quest } = table(t);
+  quest.apply({ type: 'add', side: 'monster', kind: 'Gargoyle', at: [2, 1] }, DM);
+  const m = quest.state.figs.at(-1)!.id;
+  (quest as any).save({ figs: quest.state.figs.map((f) => (f.id === m ? { ...f, hp: 1e6, max: 1e6 } : f)) });
+  let [dice, black] = [0, 0];
+  for (let i = 0; i < 3000; i++) {
+    quest.apply({ type: 'fight', id: 'h1', to: m, attack: 3, defend: 4, skulls: 3 }, DM);
+    const { foe } = quest.state.rolls.at(-1)!;
+    const n = foe!.dice.filter((d) => d === 'schwarz').length;
+    assert.equal(foe!.lost, Math.max(0, 3 - n));
+    [dice, black] = [dice + foe!.dice.length, black + n];
+  }
+  assert.equal(dice, 12_000);
+  assert.ok(Math.abs(black / dice - 1 / 6) < 0.025);
 });
 
 test('dice without a fight touch nothing, and what the DM rolls for hidden monsters stays with the DM', (t) => {
@@ -718,6 +791,7 @@ test('dice without a fight touch nothing, and what the DM rolls for hidden monst
   quest.apply({ type: 'show', id: m, on: false }, DM);
   assert.equal(quest.apply({ type: 'fight', id: 'h1', to: m, attack: 3, defend: 2 }, ANNA), false);
   assert.equal(quest.apply({ type: 'fight', id: m, to: 'h1', attack: 3, defend: 2 }, DM), true);
+  quest.apply({ type: 'guard', id: quest.state.blow?.id, shields: 0 }, DM);
   assert.deepEqual([quest.state.rolls.length, pub(quest.state).rolls.length], [2, 1]);
   for (let i = 0; i < 50; i++) quest.apply({ type: 'roll', n: 1 }, ANNA);
   assert.equal(quest.state.rolls.length, 40);

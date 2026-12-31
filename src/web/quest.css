@@ -1054,6 +1054,34 @@ body {
 .hq :is(.reihe, .duell) button:active {
   transform: translateY(1px);
 }
+.hq .zahlen {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 6px;
+}
+.hq .zahlen .wurf {
+  flex: 0 1 40px;
+  min-width: 26px;
+  height: 40px;
+  animation: none;
+}
+.hq .zahlen button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 52px;
+  border: 1px solid #a98f63;
+  border-radius: 9px;
+  background: #f7eedb;
+  color: #17110d;
+  font:
+    600 26px/1 Grenze,
+    serif;
+}
+.hq .zahlen button:active {
+  transform: translateY(1px);
+}
 .hq .kette {
   display: flex;
   gap: 4px;
