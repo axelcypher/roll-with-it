@@ -28,6 +28,7 @@ import {
   nextTurn,
   nameOf,
   numbered,
+  openBlow,
   planMoves,
   pub,
   roomAt,
@@ -52,13 +53,14 @@ import type { Events } from './events.ts';
 import { coming, clock, dueNow, freeNear, goesBy, holds, valueOf } from '../shared/quest-script.ts';
 import { isDoor, readScript } from './quest-script.ts';
 import { THINGS_FORM, THINGS_GUIDE, THINGS_HOW, goneKey, knownThings, placeThings } from './quest-things.ts';
-import { MAX_DICE, type Roll, SIDES, count, damage, told } from '../shared/quest-dice.ts';
+import { type Face, MAX_DICE, type Roll, SIDES, count, damage, told } from '../shared/quest-dice.ts';
 import { type Change, diff, takeBack } from './quest-undo.ts';
 import { HEADERS } from './web.ts';
 
 export const ANSWER_MS = 100_000;
 const SEEN_MS = 45_000;
 const MAX_FIGS = 60;
+const HEROES_ROLL = 'Helden würfeln selbst: mit echten Würfeln oder auf der Spielerseite.';
 const AGAIN_MS = 60_000; // two photos after the same round
 const FIX_MS = 5 * 60_000; // a figure moved by hand so soon after a photo was read wrongly
 
@@ -528,6 +530,7 @@ export class QuestBoard {
       case 'roll': {
         const n = num(op.n, 1, MAX_DICE);
         if (!n || ('id' in op && op.id !== undefined && !fig)) return false;
+        if (a.dm && fig?.side === 'held') return HEROES_ROLL;
         const dice = op.red === true ? { red: Array.from({ length: n }, () => this.die() + 1) } : { white: this.white(n) };
         this.save({ rolls: this.rolled(a, { who: fig?.name ?? '', ...dice, hid: fig?.hid }) });
         return true;
@@ -536,24 +539,34 @@ export class QuestBoard {
         const foe = q.figs.find((f) => f.id === op.to && (a.dm || !f.hid));
         const [attack, defend] = [num(op.attack, 1, MAX_DICE), num(op.defend, 0, MAX_DICE)];
         if (!fig?.hp || !foe?.hp || foe === fig || attack == null || defend == null) return false;
-        const white = this.white(attack);
-        const dice = count(white, 'kopf') ? this.white(defend) : [];
-        const lost = Math.min(foe.hp, damage(white, dice, foe.side));
-        const rolls = this.rolled(a, {
-          ...{ who: fig.name, white, hid: fig.hid || foe.hid },
-          foe: { name: foe.name, side: foe.side, dice, lost, dead: lost === foe.hp },
-        });
-        let next: Partial<Quest> = {};
-        const move = q.plan?.id === op.plan ? q.plan?.moves.find((m) => m.id === fig.id && m.target === foe.id && !m.done) : undefined;
-        if (move) {
-          const again = SKILLS[fig.kind ?? '']?.twice && !move.hit && lost < foe.hp;
-          const moves = q.plan!.moves.map((m) => (m === move ? { ...m, ...(again ? { hit: true } : { done: true }) } : m));
-          const { figs, unsure } = this.walk([move]);
-          const after = figs.map((f) => (f.id === foe.id ? { ...f, hp: f.hp - lost } : f));
-          next = this.over(a, moves, after) ? this.finish(moves, figs, unsure) : { plan: { ...q.plan!, moves }, figs, unsure };
+        const waits = openBlow(q);
+        if (waits) return `Erst wehrt ${waits.name} ab.`;
+        const plan = typeof op.plan === 'string' ? op.plan : undefined;
+        // nobody but the players rolls for a hero: real dice are typed in, or somebody taps on the page of the players
+        const skulls = fig.side === 'held' && op.skulls !== undefined ? num(op.skulls, 0, MAX_DICE) : undefined;
+        if (skulls === null) return false;
+        if (fig.side === 'held' && skulls === undefined && a.dm) return HEROES_ROLL;
+        const white = skulls === undefined ? this.white(attack) : Array<Face>(skulls).fill('kopf');
+        if (foe.side === 'held' && defend && count(white, 'kopf')) {
+          const move = this.planned(fig, foe, plan);
+          const moved = move?.first === 'ziehen' ? this.walk([move]) : {};
+          const blow = { id: randomUUID().slice(0, 8), from: fig.id, to: foe.id, who: fig.name, name: foe.name, white, defend, plan };
+          this.step(a, `${fig.name} greift ${foe.name} an: ${count(white, 'kopf')} Treffer`, { ...moved, blow });
+          return true;
         }
-        const figs = (next.figs ?? q.figs).map((f) => (f.id === foe.id ? { ...f, hp: f.hp - lost } : f));
-        this.step(a, told(rolls.at(-1)!), { ...next, figs, rolls });
+        this.strike(a, fig, foe, white, count(white, 'kopf') ? this.white(defend) : [], plan);
+        return true;
+      }
+      case 'guard': {
+        const blow = openBlow(q);
+        const by = blow && q.figs.find((f) => f.id === blow.from);
+        const hero = blow && q.figs.find((f) => f.id === blow.to);
+        if (!blow || !hero || blow.id !== op.id || (by?.hid && !a.dm)) return true; // somebody was faster
+        const shields = op.shields === undefined ? undefined : num(op.shields, 0, MAX_DICE);
+        if (shields === null) return false;
+        if (shields === undefined && a.dm) return HEROES_ROLL;
+        const dice = shields === undefined ? this.white(blow.defend) : Array<Face>(shields).fill('weiss');
+        this.strike(a, by ?? { id: blow.from, name: blow.who }, hero, blow.white, dice, blow.plan);
         return true;
       }
       case 'turn': {
@@ -1131,6 +1144,29 @@ export class QuestBoard {
   die = () => randomInt(6);
   private white(n: number) {
     return Array.from({ length: n }, () => SIDES[this.die()]!);
+  }
+  private planned(fig: { id: string }, foe: Fig, plan?: string) {
+    const p = this.q.plan;
+    return p && p.id === plan ? p.moves.find((m) => m.id === fig.id && m.target === foe.id && !m.done) : undefined;
+  }
+  /** Both sides have rolled: points go, and a planned move is done with it. */
+  private strike(a: Actor, fig: Pick<Fig, 'id' | 'name' | 'kind' | 'hid'>, foe: Fig, white: Face[], dice: Face[], plan?: string) {
+    const { q } = this;
+    const lost = Math.min(foe.hp, damage(white, dice, foe.side));
+    const rolls = this.rolled(a, {
+      ...{ who: fig.name, white, hid: fig.hid || foe.hid },
+      foe: { name: foe.name, side: foe.side, dice, lost, dead: lost === foe.hp },
+    });
+    const hurt = (figs: Fig[]) => figs.map((f) => (f.id === foe.id ? { ...f, hp: f.hp - lost } : f));
+    let next: Partial<Quest> = {};
+    const move = this.planned(fig, foe, plan);
+    if (move) {
+      const again = SKILLS[fig.kind ?? '']?.twice && !move.hit && lost < foe.hp;
+      const moves = q.plan!.moves.map((m) => (m === move ? { ...m, ...(again ? { hit: true } : { done: true }) } : m));
+      const { figs, unsure } = this.walk([move]);
+      next = this.over(a, moves, hurt(figs)) ? this.finish(moves, figs, unsure) : { plan: { ...q.plan!, moves }, figs, unsure };
+    }
+    this.step(a, told(rolls.at(-1)!), { ...next, figs: hurt(next.figs ?? q.figs), rolls, blow: null });
   }
   private rolled(a: Actor, r: Omit<Roll, 'id' | 'at' | 'by' | 'round'>): Roll[] {
     const roll = { id: randomUUID().slice(0, 8), at: Date.now(), by: a.name, round: this.q.round, ...r };
