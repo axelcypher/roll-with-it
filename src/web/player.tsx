@@ -5,10 +5,16 @@ import { bonusOf, signed } from '../shared/rules.ts';
 import type { Hero } from '../shared/types.ts';
 import type { PlayerView } from '../shared/views.ts';
 import { ApiError, api, live, sayError, uid, useStored } from './common.ts';
+import { Games } from './games.tsx';
 import { D20Icon, Logo, ThemeIcon } from './icons.tsx';
 import { PORTRAITS } from './paint/portraits.js';
 import './player.css';
 import { Die, type Rolling, Stage, isStill } from './stage.tsx';
+
+const DND = '/?spiel=dnd';
+/** A link of the game master leads to the table, everybody else chooses a game first. */
+const asked = new URLSearchParams(location.search);
+const chosen = asked.has('code') || asked.get('spiel') === 'dnd';
 
 interface Rolled {
   title: string;
@@ -221,6 +227,9 @@ function Sheet({ view, light, setLight, bye }: { view: PlayerView; light: boolea
       <button class="link" onClick={() => api('/api/play/hero', { name: null }).catch(() => setError('Keine Verbindung.'))}>
         Andere Figur wählen
       </button>
+      <a class="link" href="/?spiel">
+        Anderes Spiel
+      </a>
     </div>
   );
 }
@@ -262,7 +271,7 @@ function Join({ done }: { done: () => void }) {
     setError('');
     try {
       await api('/api/play/join', { code });
-      history.replaceState(null, '', '/');
+      history.replaceState(null, '', DND);
       done();
     } catch (e) {
       setError(sayError(e));
@@ -312,6 +321,9 @@ function Join({ done }: { done: () => void }) {
         <a class="link" href="/leitung">
           Ich leite das Spiel
         </a>
+        <a class="link" href="/?spiel">
+          Anderes Spiel
+        </a>
       </form>
     </div>
   );
@@ -328,8 +340,10 @@ function Playing({ out }: { out: () => void }) {
       {!up && <p class="weg">Keine Verbindung. Würfeln geht weiter, sag das Ergebnis laut an.</p>}
       {view.me ? (
         <Sheet key={view.me.hero.name} view={view as PlayerView & { me: { hero: Hero } }} light={light} setLight={setLight} bye={out} />
-      ) : (
+      ) : chosen ? (
         <Choose view={view} />
+      ) : (
+        <Games />
       )}
     </>
   );
@@ -344,9 +358,13 @@ function App() {
       () => setTimeout(check, 2500),
     );
   };
-  useEffect(check, []);
+  const again = asked.get('spiel') === ''; // came back to choose another one
+  useEffect(() => {
+    if (!again) check();
+  }, []);
+  if (again) return <Games />;
   if (status == null) return <p class="lade">Einen Moment …</p>;
-  return status ? <Playing out={check} /> : <Join done={check} />;
+  return status ? <Playing out={check} /> : chosen ? <Join done={check} /> : <Games />;
 }
 
 render(<App />, document.getElementById('app')!);

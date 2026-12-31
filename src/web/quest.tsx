@@ -980,7 +980,7 @@ function Access({ q }: { q: QuestView }) {
               <br />
               Authorization: Bearer {key}
               <br />
-              Inhalt: das JPEG. Mit ?wann=vorher, nachher oder zug wird es gleich ausgewertet, sonst wartet es auf den Knopf am Handy.
+              Inhalt: das JPEG. Mit ?wann=zwischendurch oder zug wird es gleich ausgewertet, sonst wartet es auf den Knopf am Handy.
             </p>
           )}
         </>
@@ -1089,7 +1089,7 @@ function Game({
     setLeft((await send(body)) ? null : body);
     setBusy(false);
   };
-  const photo = async (shot: Shot | null, moment?: 'vorher' | 'nachher') => {
+  const photo = async (shot: Shot | null, moment?: 'zwischendurch') => {
     if (shot) return transmit({ ...shot, when: moment, key: uid() });
     await send({ photo: 'kaputt' });
   };
@@ -1155,7 +1155,7 @@ function Game({
   const thing = q.items.find((i) => i.id === picked);
   const waiting = busy || (!!q.ask && !q.ask.only);
   const camera = fixed && Date.now() - q.cam < 3 * 60_000;
-  const shot = (label: string, moment?: 'vorher' | 'nachher') =>
+  const shot = (label: string, moment?: 'zwischendurch') =>
     camera ? (
       <button disabled={moment ? busy : waiting} onClick={() => send({ cam: true, when: moment })}>
         {label}
@@ -1176,6 +1176,9 @@ function Game({
   return (
     <div class={'hq' + (light ? ' light' : '')}>
       <header>
+        <a class="zurueck" href="/?spiel" aria-label="Zur Auswahl der Spiele">
+          ‹
+        </a>
         <h1>{q.dm ? 'DM-Seite' : 'HeroQuest'}</h1>
         <div class="runde">
           <button aria-label="Eine Runde zurück" disabled={q.round < 2} onClick={() => act({ type: 'round', by: -1 })}>
@@ -1463,8 +1466,8 @@ function Game({
             </>
           ) : q.want === 'hand' ? (
             <>
-              {shot('Foto vor der Runde', 'vorher')}
-              {shot('Foto nach der Runde', 'nachher')}
+              {shot('Foto vom Brett', 'zwischendurch')}
+              <button onClick={() => act({ type: 'round', by: 1 })}>Nächste Runde</button>
             </>
           ) : (
             <>
@@ -1507,6 +1510,9 @@ function Join({ done }: { done: () => void }) {
         <button class="link">Öffnen</button>
         <a class="link" href="/leitung">
           Als Spielleitung anmelden, danach diese Seite neu öffnen
+        </a>
+        <a class="link" href="/?spiel">
+          Anderes Spiel
         </a>
       </form>
     </div>

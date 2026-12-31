@@ -100,7 +100,7 @@ export type Mind = 'hand' | 'claude' | 'astra';
 export interface Shot {
   id: number;
   round: number;
-  when: 'vorher' | 'nachher';
+  when: 'vorher' | 'nachher' | 'zwischendurch'; // only `nachher` ends a round
   at: number;
 }
 /** A game somebody saved, or the page did before it was replaced. */

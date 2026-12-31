@@ -145,7 +145,7 @@ what happened. The server sends covered things to nobody else: not to players, n
 comes in as JSON on the page of the DM or with `heroquest_abenteuer` over MCP. No quest is part of this repository.
 
 A camera above the board can send its pictures itself: create a key under "Mehr" and send the JPEG as the body of
-`POST /api/heroquest/cam` with `Authorization: Bearer <key>`. With `?wann=vorher`, `nachher` or `zug` it is used at once,
+`POST /api/heroquest/cam` with `Authorization: Bearer <key>`. With `?wann=zwischendurch`, `vorher`, `nachher` (ends the round) or `zug` it is used at once,
 otherwise it waits for the button on the phone.
 
 ## The adventure

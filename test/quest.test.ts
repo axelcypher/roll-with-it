@@ -93,6 +93,7 @@ test('body points and photos of a round need no AI, and nobody from outside gets
   assert.equal((await fetch(base + '/api/heroquest/live')).status, 401);
   await op({ type: 'hp', id: 'h1', by: -3 });
   assert.equal(state().figs[0]!.hp, 5);
+  assert.equal((await ask({ photo: JPEG, when: 'zwischendurch' })).status, 200);
   assert.equal((await ask({ photo: JPEG, when: 'vorher' })).status, 200);
   assert.equal((await ask({ photo: JPEG, when: 'nachher' })).status, 200);
   assert.deepEqual(
@@ -100,6 +101,7 @@ test('body points and photos of a round need no AI, and nobody from outside gets
     [
       2,
       [
+        [1, 'zwischendurch'],
         [1, 'vorher'],
         [1, 'nachher'],
       ],
