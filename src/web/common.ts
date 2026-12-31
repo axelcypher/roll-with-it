@@ -74,7 +74,7 @@ export function live<T>(path: string, on: { data: (v: T) => void; up: (up: boole
       clearTimeout(timer);
       timer = window.setTimeout(open, 2000);
       // an event stream does not say why it failed
-      api<{ in: boolean }>(path.replace(/live$/, 'status')).then(
+      api<{ in: boolean }>(path.replace(/live(\?.*)?$/, 'status')).then(
         (s) => s.in || leave(),
         () => {},
       );

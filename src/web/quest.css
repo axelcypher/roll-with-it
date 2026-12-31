@@ -16,6 +16,7 @@ body {
   --hall: #2a3158;
   --wall: #c9c3ae;
   --tint: 0.42;
+  --dunkel: #04060f;
   color-scheme: dark;
   min-height: 100vh;
   box-sizing: border-box;
@@ -45,6 +46,7 @@ body:has(.hq) {
   --hall: #dde3f2;
   --wall: #6a7299;
   --tint: 0.4;
+  --dunkel: #3b4263;
   color-scheme: light;
 }
 body:has(.hq.light) {
@@ -67,7 +69,7 @@ body:has(.hq.light) {
     600 20px/1.2 Fraunces,
     serif;
 }
-.hq :is(button, input) {
+.hq :is(button, input, textarea) {
   font: inherit;
   color: inherit;
   background: none;
@@ -90,7 +92,21 @@ body:has(.hq.light) {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   min-height: 48px;
+}
+.hq .dran {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+}
+.hq a.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  text-decoration: none;
 }
 .hq .runde {
   display: flex;
@@ -447,7 +463,153 @@ body:has(.hq.light) {
   .hq nav button {
     font-size: 17px;
   }
+  .hq nav:has(:nth-child(5)) {
+    gap: 12px;
+  }
+  .hq nav:has(:nth-child(5)) small {
+    display: none;
+  }
 }
+.hq nav:has(:nth-child(5)) {
+  gap: 14px;
+}
+
+/* what lies in front of a player */
+.hq .bogen {
+  display: grid;
+  gap: 2px;
+  padding: 4px 0 12px;
+  border-bottom: 1px solid var(--line);
+}
+.hq .bogen form {
+  margin: 4px 0;
+}
+.hq :is(textarea, form input) {
+  color: var(--ink);
+}
+.hq textarea {
+  display: block;
+  width: 100%;
+  padding: 6px 0;
+  border-bottom: 2px solid var(--mut);
+  font-size: 16px;
+  resize: vertical;
+}
+.hq .bogen label {
+  font-size: 13.5px;
+  color: var(--mut);
+}
+.hq .zeile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 52px 74px 52px;
+  align-items: center;
+  margin-right: -8px;
+}
+.hq .zeile :is(b, input) {
+  width: 100%;
+  min-width: 0;
+  text-align: center;
+  font-size: 22px;
+  font-weight: 700;
+}
+.hq :is(.zauber, .ding) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.hq :is(.zauber, .ding) button:first-child {
+  flex: 1;
+  text-align: left;
+}
+.hq :is(.zauber, .ding) small {
+  display: block;
+  color: var(--mut);
+  font-size: 13.5px;
+}
+.hq .zauber [aria-pressed='true'] span {
+  color: var(--mut);
+  text-decoration: line-through;
+}
+.hq .ding.an {
+  box-shadow: inset 0 -2px var(--gold);
+}
+.hq .fig.hid :is(i, b) {
+  opacity: 0.6;
+}
+.hq .edit .wahl {
+  flex-basis: 100%;
+}
+.hq .tell {
+  margin: 12px 0 6px;
+  font:
+    500 19px/1.4 Fraunces,
+    serif;
+}
+.hq .zuege button {
+  display: flex;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+}
+.hq .zuege i {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border: 2px solid var(--gold);
+  border-radius: 50%;
+  color: var(--gold);
+  font-style: normal;
+  line-height: 22px;
+  text-align: center;
+}
+.hq .zuege small {
+  display: block;
+  color: var(--mut);
+  font-size: 14.5px;
+}
+.hq .zuege .done :is(span, strong) {
+  color: var(--mut);
+}
+.hq .verlauf {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.hq .verlauf li {
+  display: flex;
+  gap: 14px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.hq .verlauf :is(time, small) {
+  color: var(--mut);
+  font-size: 13.5px;
+}
+.hq .verlauf small {
+  display: block;
+}
+.hq .verlauf .weg {
+  opacity: 0.6;
+}
+.hq summary {
+  min-height: 44px;
+  line-height: 44px;
+  color: var(--gold);
+  cursor: pointer;
+}
+.hq .code {
+  overflow-wrap: anywhere;
+}
+.hq .kurz {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--mut);
+}
+
 /* wide, or a phone on its side: the board on the left, the lists on the right */
 @media (min-width: 900px), (orientation: landscape) and (max-height: 500px) and (min-width: 560px) {
   .hq {
@@ -493,4 +655,46 @@ body:has(.hq.light) {
   .hq .fig {
     margin: 0;
   }
+}
+
+/* the big screen in the room, read from the sofa */
+.hq.tv {
+  max-width: none;
+  min-height: 0;
+  height: 100vh;
+  display: grid;
+  grid-template: 1fr / minmax(0, 1fr) minmax(280px, 26vw);
+  gap: 2.5vw;
+  padding: 2vh 2vw;
+}
+.hq.tv .brett {
+  overflow: hidden;
+  max-height: none;
+}
+.hq.tv .brett svg {
+  height: 100%;
+  max-height: 96vh;
+}
+.hq.tv aside {
+  overflow: auto;
+  font-size: clamp(16px, 1.5vw, 30px);
+}
+.hq.tv h1 {
+  font-size: clamp(28px, 3vw, 60px);
+}
+.hq.tv .dran {
+  display: block;
+  margin: 0 0 1vh;
+  border: 0;
+  color: var(--gold);
+}
+.hq.tv .fig {
+  grid-template-columns: minmax(0, 1fr) auto;
+  margin: 0;
+}
+.hq.tv .fig b {
+  font-size: 1.6em;
+}
+.hq.tv .tell {
+  font-size: 1.1em;
 }

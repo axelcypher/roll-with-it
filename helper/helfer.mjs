@@ -681,7 +681,15 @@ async function play(job) {
   if (!PLAYERS[job.provider]?.includes(job.model)) throw new Error('Dieses Modell spielt nicht mit');
   if (job.provider === 'codex') return codex(job.system, job.full, job.model, job.image);
   let t = talks.get(job.talk);
-  if (t && (t.at !== job.from || t.claude.model !== job.model || t.claude.system !== job.system || t.claude.answers >= TALK_LASTS)) {
+  // somebody gave up on the last question and asks anew: its answer must not come for this one
+  if (
+    t &&
+    (t.claude.pending ||
+      t.at !== job.from ||
+      t.claude.model !== job.model ||
+      t.claude.system !== job.system ||
+      t.claude.answers >= TALK_LASTS)
+  ) {
     t.claude.stop();
     t = null;
   }

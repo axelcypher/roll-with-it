@@ -21,6 +21,16 @@ export interface SubRow {
   error: string | null;
 }
 
+export interface StepRow {
+  id: number;
+  at: number;
+  who: string;
+  by: string;
+  text: string;
+  changes: string | null;
+  undone: number;
+}
+
 export class Db {
   private db: DatabaseSync;
 
@@ -50,6 +60,14 @@ export class Db {
       ) STRICT;
       CREATE TABLE IF NOT EXISTS quest_save (
         id INTEGER PRIMARY KEY, at INTEGER NOT NULL, why TEXT NOT NULL, state TEXT NOT NULL
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS quest_step (
+        id INTEGER PRIMARY KEY, at INTEGER NOT NULL, who TEXT NOT NULL, by TEXT NOT NULL, text TEXT NOT NULL,
+        changes TEXT, undone INTEGER NOT NULL DEFAULT 0
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS quest_map (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, name TEXT NOT NULL, json TEXT NOT NULL) STRICT;
+      CREATE TABLE IF NOT EXISTS quest_learn (
+        id INTEGER PRIMARY KEY, at INTEGER NOT NULL, kind TEXT NOT NULL, run TEXT NOT NULL, json TEXT NOT NULL
       ) STRICT;
       CREATE INDEX IF NOT EXISTS history_run ON history (run, kind, ref);
     `);
@@ -109,7 +127,38 @@ export class Db {
     return Number(this.db.prepare('INSERT INTO quest_save (at, why, state) VALUES (?, ?, ?)').run(Date.now(), why, state).lastInsertRowid);
   }
   saves(): { id: number; at: number; why: string; state: string }[] {
-    return this.db.prepare('SELECT id, at, why, state FROM quest_save ORDER BY id DESC').all() as ReturnType<Db['saves']>;
+    return this.db.prepare('SELECT id, at, why, state FROM quest_save ORDER BY id DESC LIMIT 30').all() as ReturnType<Db['saves']>;
+  }
+  saved(id: number): string | null {
+    return (this.db.prepare('SELECT state FROM quest_save WHERE id = ?').get(id) as { state: string } | undefined)?.state ?? null;
+  }
+  /** What somebody did at the HeroQuest board. Without `changes` nothing from before can be taken back. */
+  addStep(who: string, by: string, text: string, changes: string | null): number {
+    const put = this.db.prepare('INSERT INTO quest_step (at, who, by, text, changes) VALUES (?, ?, ?, ?, ?)');
+    return Number(put.run(Date.now(), who, by, text, changes).lastInsertRowid);
+  }
+  steps(limit: number): StepRow[] {
+    return this.db.prepare('SELECT * FROM quest_step ORDER BY id DESC LIMIT ?').all(limit) as unknown as StepRow[];
+  }
+  undoStep(id: number) {
+    this.db.prepare('UPDATE quest_step SET undone = 1 WHERE id = ?').run(id);
+  }
+  addMap(name: string, json: string) {
+    this.db.prepare('INSERT INTO quest_map (at, name, json) VALUES (?, ?, ?)').run(Date.now(), name, json);
+  }
+  /** The newest one of every name. */
+  maps(): { id: number; name: string }[] {
+    return this.db.prepare('SELECT max(id) AS id, name FROM quest_map GROUP BY name ORDER BY name').all() as ReturnType<Db['maps']>;
+  }
+  map(id: number): string | null {
+    return (this.db.prepare('SELECT json FROM quest_map WHERE id = ?').get(id) as { json: string } | undefined)?.json ?? null;
+  }
+  learn(kind: 'zug' | 'foto', run: string, what: object) {
+    this.db.prepare('INSERT INTO quest_learn (at, kind, run, json) VALUES (?, ?, ?, ?)').run(Date.now(), kind, run, JSON.stringify(what));
+  }
+  learned(kind: 'zug' | 'foto', limit: number): { run: string; json: string }[] {
+    const get = this.db.prepare('SELECT run, json FROM quest_learn WHERE kind = ? ORDER BY id DESC LIMIT ?');
+    return get.all(kind, limit) as ReturnType<Db['learned']>;
   }
   unset(key: string) {
     this.db.prepare('DELETE FROM setting WHERE key = ?').run(key);

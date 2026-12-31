@@ -159,11 +159,18 @@ test('the helper on the computer gets the question, a photo only if it can read 
     state()
       .figs.slice(-2)
       .map((f) => f.at),
-    [null, [11, 9]],
+    [
+      [12, 9], // nobody leaves the board because a photo does not show them
+      [11, 9],
+    ],
   );
+  assert.deepEqual(state().unsure, ['m1']);
   assert.deepEqual(
     state().plan!.moves.map((m) => [m.id, m.target]),
-    [['m2', 'h1']],
+    [
+      ['m2', 'h1'],
+      ['m1', null],
+    ],
   );
 });
 
@@ -263,4 +270,234 @@ test('a saved game comes back whole, and the one it replaces is kept', async (t)
     ],
   );
   assert.equal((await op({ type: 'load', id: 99 })).status, 400);
+});
+
+/** A made-up quest: a goblin and a trap in the room at the top left, an ork in the middle. */
+const MAP = {
+  name: 'Probe',
+  monster: [
+    { art: 'Goblin', feld: 'C3', kraft: 4, notiz: 'GEHEIM Wache' },
+    { art: 'Ork', feld: 'M10' },
+  ],
+  dinge: [
+    { art: 'falle', feld: 'D3', name: 'GEHEIM Grube' },
+    { art: 'moebel', feld: 'B2', breit: 2, name: 'Tisch', notiz: 'GEHEIM Schlüssel' },
+    { art: 'tuer', kante: 'v:4,1' },
+  ],
+  tueren: ['v:9,9'],
+  gesperrt: ['K9'],
+};
+const DM = { who: 'dm', name: 'DM', dm: true, lead: false };
+const ANNA = { who: 'anna', name: 'Anna', dm: false, lead: false };
+const BEN = { who: 'ben', name: 'Ben', dm: false, lead: false };
+const table = (t: TestContext) => {
+  const db = new Db(':memory:');
+  const quest = new QuestBoard(db);
+  t.after(() => {
+    quest.close();
+    db.close();
+  });
+  return { db, quest, fig: (id: string) => quest.state.figs.find((f) => f.id === id)! };
+};
+
+test('people take back their own steps, also when others went on playing', (t) => {
+  const { quest, fig } = table(t);
+  const last = (a: typeof ANNA) => (quest as any).page(a).undo;
+  quest.apply({ type: 'hp', id: 'h1', by: -3 }, ANNA);
+  quest.apply({ type: 'hp', id: 'h1', by: -1 }, BEN);
+  assert.equal(last(ANNA).text, 'Barbar: −3 Körperkraft');
+  assert.equal(quest.apply({ type: 'undo', id: last(BEN).id }, ANNA) === true, false);
+  assert.equal(quest.apply({ type: 'undo', id: last(ANNA).id }, ANNA), true);
+  assert.deepEqual([fig('h1').hp, last(ANNA)], [7, null]);
+  quest.apply({ type: 'set', id: 'h2', to: { at: [1, 1] } }, ANNA);
+  quest.apply({ type: 'set', id: 'h2', to: { at: [2, 1] } }, BEN);
+  assert.match(String(quest.apply({ type: 'undo', id: last(ANNA).id }, ANNA)), /jemand anders/);
+  assert.deepEqual(fig('h2').at, [2, 1]);
+  quest.apply({ type: 'drop', id: 'h3' }, BEN);
+  quest.apply({ type: 'undo', id: last(BEN).id }, BEN);
+  assert.deepEqual(
+    quest.state.figs.map((f) => f.id),
+    ['h1', 'h2', 'h3', 'h4'],
+  );
+  quest.apply({ type: 'reset' }, BEN);
+  assert.equal(last(BEN), null);
+});
+
+test('moves are ticked off one by one, and whoever was moved by hand stays', (t) => {
+  const { quest, fig } = table(t);
+  quest.apply({ type: 'want', want: 'claude' });
+  quest.apply({ type: 'set', id: 'h1', to: { at: [9, 9] } });
+  quest.apply({ type: 'door', key: 'v:9,9' });
+  quest.apply({ type: 'turn', to: 'h1' });
+  for (const at of [
+    [12, 9],
+    [13, 9],
+    [14, 9],
+  ] as [number, number][])
+    quest.apply({ type: 'add', side: 'monster', kind: 'Goblin', at });
+  assert.equal(quest.ask(''), null);
+  assert.equal(quest.state.turn, 'monster');
+  const plan = quest.state.plan!;
+  const [a, b, c] = plan.moves;
+  quest.apply({ type: 'done', id: a!.id, plan: 'alt' });
+  assert.deepEqual(fig(a!.id).at, a!.from);
+  quest.apply({ type: 'done', id: a!.id, plan: plan.id });
+  assert.deepEqual(fig(a!.id).at, a!.to);
+  quest.apply({ type: 'done', id: a!.id, plan: plan.id });
+  assert.deepEqual(fig(a!.id).at, a!.from);
+  quest.apply({ type: 'done', id: a!.id, plan: plan.id });
+  quest.apply({ type: 'set', id: b!.id, to: { at: [15, 11] } });
+  quest.apply({ type: 'done', id: b!.id, plan: plan.id });
+  assert.deepEqual([fig(b!.id).at, quest.state.unsure], [[15, 11], [b!.id]]);
+  quest.apply({ type: 'done', id: c!.id, plan: plan.id });
+  assert.deepEqual([quest.state.plan, quest.state.round, quest.state.turn], [null, 2, 'h1']);
+});
+
+test('who sleeps does not move, mercy goes for the strongest', () => {
+  const q = board();
+  q.doors.push('v:9,9');
+  q.figs.at(-1)!.states = ['schläft'];
+  assert.deepEqual(planMoves(q, [{ id: 'm1', nach: 'K10', angriff: 'h1' }]).moves[0]!.to, [12, 9]);
+  const p = board();
+  p.figs[0]!.at = [11, 9];
+  p.figs[3]!.at = [13, 9];
+  assert.equal(planMoves(p, []).moves[0]!.target, 'h4');
+  assert.equal(planMoves({ ...p, level: 'gnädig' }, []).moves[0]!.target, 'h1');
+});
+
+test('players, helpers and saved games never tell what the DM keeps hidden', async (t) => {
+  const { quest, db } = table(t);
+  quest.setPin('x:y');
+  const page = (a: typeof ANNA) => (quest as any).page(a);
+  const secret = () => {
+    const all = JSON.stringify([page(ANNA), quest.view(), (quest as any).known()]);
+    const ids = [...quest.state.figs, ...quest.state.items].filter((x) => x.hid).map((x) => x.id);
+    assert.ok(ids.length);
+    for (const s of ['GEHEIM', 'Probe', '"hid"', ...ids]) assert.ok(!all.includes(s), s);
+    return page(ANNA);
+  };
+  quest.apply({ type: 'mapadd', map: MAP }, DM);
+  assert.equal(quest.apply({ type: 'map', id: 1 }, ANNA), false);
+  assert.equal(quest.apply({ type: 'map', id: 1 }, DM), true);
+  let p = secret();
+  assert.deepEqual([p.figs.length, p.items, p.doors, p.blocks, p.saves[0].monsters], [4, [], [], [], 0]);
+  const goblin = quest.state.figs.find((f) => f.kind === 'Goblin')!;
+  assert.equal(goblin.hp, 4);
+  for (const op of [
+    { type: 'hp', id: goblin.id, by: -1 },
+    { type: 'show', id: goblin.id, on: true },
+    { type: 'reveal', at: [2, 2], on: true },
+    { type: 'fog', on: false },
+    { type: 'load', id: 1 },
+    { type: 'reset' },
+    { type: 'level', to: 'gnädig' },
+    { type: 'door', key: 'v:9,9' },
+  ])
+    assert.notEqual(quest.apply(op, ANNA), true, op.type);
+  // an unknown figure and a hidden one get the same answer
+  assert.equal(quest.apply({ type: 'drop', id: goblin.id }, ANNA), quest.apply({ type: 'drop', id: 'gibtsnicht' }, ANNA));
+  quest.apply({ type: 'reveal', at: [1, 1], on: true }, DM);
+  p = secret();
+  assert.deepEqual(
+    p.figs.slice(4).map((f: Json) => f.name),
+    ['Goblin 1'],
+  );
+  assert.deepEqual(p.items.map((i: Json) => i.kind).sort(), ['moebel', 'tuer']);
+  assert.equal(quest.state.items.find((i) => i.kind === 'falle')!.hid, true);
+  // hidden from the AI too, and nothing walks where it is dark
+  quest.apply({ type: 'want', want: 'claude' }, ANNA);
+  quest.apply({ type: 'set', id: 'h1', to: { at: [3, 3] } }, ANNA);
+  assert.equal(quest.ask(''), null);
+  assert.deepEqual(
+    quest.state.plan!.moves.map((m) => m.id),
+    [goblin.id],
+  );
+  secret();
+  quest.apply({ type: 'accept' }, ANNA);
+  quest.apply({ type: 'save' }, ANNA);
+  assert.match(String(quest.apply({ type: 'load', id: page(ANNA).saves[0].id }, ANNA)), /DM/);
+  quest.apply({ type: 'reveal', at: [1, 1], on: false }, DM);
+  assert.equal(secret().figs.length, 4);
+  assert.deepEqual([page(ANNA).steps, page(ANNA).maps, page(ANNA).dm], [[], [], false]);
+  assert.ok(page(DM).steps.length > 5);
+  // what was taken back must not bring a hidden figure into sight
+  assert.ok(!JSON.stringify(page(ANNA).undo ?? '').includes('Goblin'));
+  assert.equal(db.saves().length > 0, true);
+});
+
+test('a monster on the photo that the DM had ready close by is this one', (t) => {
+  const { quest } = table(t);
+  quest.setPin('x:y');
+  quest.apply({ type: 'mapadd', map: MAP }, DM);
+  quest.apply({ type: 'map', id: 1 }, DM);
+  const goblin = quest.state.figs.find((f) => f.kind === 'Goblin')!;
+  quest.take('pc', ['claude'], true);
+  quest.read(JPEG);
+  const job = quest.take('pc', ['claude'], true)!;
+  assert.ok(!job.full.includes(goblin.id));
+  quest.answered(job.id, {
+    text: JSON.stringify({
+      figuren: [
+        { art: 'Goblin', feld: 'C4' },
+        { art: 'Hexer', feld: 'A1' },
+      ],
+    }),
+  });
+  const now = quest.state.figs.find((f) => f.id === goblin.id)!;
+  assert.deepEqual([now.at, now.hid, now.hp, now.name], [[2, 3], undefined, 4, 'Goblin 1']);
+  assert.equal(quest.state.unsure.length, 1);
+});
+
+test('the DM has a code of their own, and nobody becomes one unseen', async (t) => {
+  const { base, post, cookie, state, op } = await start(t);
+  assert.equal((await post('/api/heroquest/dm', { pin: 'geheim' })).status, 401);
+  assert.equal((await post('/api/heroquest/dm', { pin: 'abc' }, { cookie })).status, 400);
+  const dm = (await post('/api/heroquest/dm', { pin: 'geheim' }, { cookie })).cookie;
+  assert.match(dm, /^rwi_dm=/);
+  assert.equal((await post('/api/heroquest/dm', { pin: 'falsch' }, { cookie })).status, 403);
+  assert.equal((await op({ type: 'fog', on: true })).status, 400);
+  const both = { cookie: `${cookie}; ${dm}` };
+  assert.equal((await post('/api/heroquest/op', { type: 'fog', on: true }, both)).status, 200);
+  const live = async (query: string) => {
+    const res = await fetch(base + '/api/heroquest/live' + query, { headers: both });
+    const reader = res.body!.getReader();
+    const page = JSON.parse(new TextDecoder().decode((await reader.read()).value).split('data: ')[1]!);
+    await reader.cancel();
+    return page.dm;
+  };
+  assert.deepEqual([await live(''), await live('?tv')], [true, false]);
+  assert.equal((await post('/api/heroquest/dm/out', { reset: true }, { cookie })).status, 403);
+  assert.equal((await post('/api/heroquest/dm/out', { reset: true }, both)).status, 200);
+  assert.match(state().seen, /zurückgesetzt/);
+  assert.equal((await post('/api/heroquest/op', { type: 'fog', on: false }, both)).status, 400);
+});
+
+test('a photo is kept once, and kept also when the question is refused', async (t) => {
+  const { state, op, ask } = await start(t);
+  await ask({ photo: JPEG, when: 'nachher', key: 'a' });
+  await ask({ photo: JPEG, when: 'nachher', key: 'a' });
+  assert.deepEqual([state().shots.length, state().round], [1, 2]);
+  await ask({ photo: JPEG, when: 'nachher', key: 'b' });
+  assert.deepEqual([state().shots.map((s) => s.round), state().round], [[1, 1], 2]);
+  await op({ type: 'reset' });
+  assert.equal((await ask({ photo: JPEG, key: 'c' })).status, 200);
+  assert.equal(state().shots.length, 1);
+});
+
+test('a camera above the board sends its pictures with a key of its own', async (t) => {
+  const { app, base, post, cookie, state, ask } = await start(t);
+  const send = (key: string, query = '') =>
+    fetch(base + '/api/heroquest/cam' + query, {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + key },
+      body: Buffer.from(JPEG, 'base64'),
+    }).then((r) => r.status);
+  assert.equal((await post('/api/heroquest/cam/key', {}, { cookie })).status, 403);
+  const lead = 'rwi_lead=' + app.auth.issue('lead');
+  const { key } = (await post('/api/heroquest/cam/key', {}, { cookie: lead })).body;
+  assert.deepEqual([await send('falsch'), await send(key)], [401, 200]);
+  assert.equal(state().shots?.length ?? 0, 0);
+  assert.equal((await ask({ cam: true, when: 'vorher' })).status, 200);
+  assert.equal(await send(key, '?wann=nachher'), 200);
+  assert.deepEqual([state().shots.length, state().round], [2, 2]);
 });
