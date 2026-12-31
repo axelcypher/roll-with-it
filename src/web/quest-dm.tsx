@@ -63,7 +63,9 @@ import {
   useStory,
 } from './quest-parts.tsx';
 import { dueNow, whenText } from '../shared/quest-script.ts';
+import { roomText } from '../shared/quest-rooms.ts';
 import { Bag, GiveCard, Loot } from './quest-goods.tsx';
+import { RoomCard } from './quest-rooms.tsx';
 import { RuleSets } from './quest-rules.tsx';
 import { EventCard, EventList, ScriptBar, UsesList } from './quest-script.tsx';
 import { BackIcon, BookIcon, CameraIcon, Crest, DiceIcon, Divider, Ring, Sign, SwordIcon, Torch, TrimDefs } from './quest-trim.tsx';
@@ -86,7 +88,8 @@ type Panel =
   | 'truhen'
   | 'geben'
   | 'dinge'
-  | 'treffer';
+  | 'treffer'
+  | 'raum';
 
 const Icon = ({ d, name }: { d: string; name?: string }) => (
   <svg class={name} viewBox="0 0 24 24" aria-hidden="true">
@@ -236,6 +239,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
   const [refit, setRefit] = useState(0);
   const [event, setEvent] = useState(''); // the one that is open
   const [good, setGood] = useState(''); // on its way to somebody
+  const [spot, setSpot] = useState<Sq>([0, 0]); // a square of the room somebody looks around in
   const [first, setFirst] = useState(''); // the monster whose move comes next
   const [say, setSay] = useState<{ text: string; n: number } | null>(null);
   const [lens, setLens] = useState<'' | 'zwischendurch' | 'zug'>(''); // the camera is open, and for what
@@ -275,6 +279,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
 
   const read = (id: string) => (setPick(null), setAdding(''), setEvent(id), setPanel('ereignis'));
   const hand = (id: string) => (setPick(null), setAdding(''), setGood(id), setPanel('geben'));
+  const around = (at: Sq) => (setPick(null), setAdding(''), setSpot(at), setPanel('raum'));
   const shut = () => (setPick(null), setPanel(''), setAdding(''), setPlus([0, 0]));
   const fig = pick && 'fig' in pick ? q.figs.find((f) => f.id === pick.fig) : undefined;
   const item = pick && 'item' in pick ? q.items.find((i) => i.id === pick.item) : undefined;
@@ -317,7 +322,9 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
   const reveal = (at: Sq, on: boolean, one = false) => {
     act({ type: 'reveal', at, on, one });
     if (on) setRefit((n) => n + 1);
-    setPick(null);
+    // words that belong to the room are there at once
+    if (on && !one && q.rooms.some((r) => r.see && r.see === roomText(q, at).see)) around(at);
+    else setPick(null);
   };
   /** Whatever a photo left open, by its name in `unsure`. */
   const visit = (id: string) => {
@@ -822,6 +829,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
               <DiceIcon />
             </button>
           )}
+          {f.side === 'held' && f.at && !doubt && <button onClick={() => around(f.at!)}>Umsehen</button>}
           <button onClick={() => setPanel('werte')}>Werte</button>
           {alive(f) && !doubt && (
             <button class={f.side === 'held' ? 'leicht' : ''} onClick={() => points(f, -f.hp)}>
@@ -970,6 +978,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
                 <button class="los" onClick={() => reveal(behind, true)}>
                   {place(behind)} aufdecken
                 </button>
+                <button onClick={() => around(behind)}>Auswählen</button>
               </div>
             )}
             <div class="tasten">
@@ -1027,7 +1036,13 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
             <button class="los" onClick={() => reveal(at, true)}>
               {place(at)} aufdecken
             </button>
+            <button onClick={() => around(at)}>Auswählen</button>
             <button onClick={() => reveal(at, true, true)}>Nur dieses Feld</button>
+          </div>
+        )}
+        {open && (
+          <div class="tasten">
+            <button onClick={() => around(at)}>Umsehen, {place(at)} untersuchen</button>
           </div>
         )}
         <div class="regal">
@@ -1344,6 +1359,8 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
           <GiveCard q={q} g={giving} act={act} close={shut} />
         </>
       );
+    if (panel === 'raum')
+      return <RoomCard {...{ q, act, top, back, hand }} key={spot.join()} at={spot} close={shut} shown={() => setRefit((n) => n + 1)} />;
     if (panel === 'dinge' && sq)
       return (
         <>

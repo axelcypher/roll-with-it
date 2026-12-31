@@ -11,7 +11,23 @@ export interface Change {
   n?: number; // where it stood in the list
 }
 const SETS = ['doors', 'blocks'] as const;
-const PLAIN = ['round', 'turn', 'want', 'fog', 'board', 'level', 'rules', 'plan', 'log', 'script', 'gauges', 'fired', 'loot', 'blow'] as const;
+const PLAIN = [
+  'round',
+  'turn',
+  'want',
+  'fog',
+  'board',
+  'level',
+  'rules',
+  'plan',
+  'log',
+  'script',
+  'rooms',
+  'gauges',
+  'fired',
+  'loot',
+  'blow',
+] as const;
 const COUNTS = ['hp', 'mind', 'gold'];
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 type Thing = (Fig | Item) & Record<string, unknown>;

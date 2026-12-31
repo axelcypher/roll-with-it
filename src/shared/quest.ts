@@ -2,6 +2,7 @@
 import { type BoardName, boardOf } from './quest-boards.ts';
 import type { Face, Roll } from './quest-dice.ts';
 import { HIRED, MORE, type Printed, SKILLS } from './quest-monsters.ts';
+import type { RoomText, Search } from './quest-rooms.ts';
 import type { Fired, Gauge, QuestEvent } from './quest-script.ts';
 import { type State, thingOf } from './quest-objects.ts';
 import { ORIGINAL, type Rules, STATS, type Stat } from './quest-rules.ts';
@@ -106,6 +107,17 @@ export interface Step {
   text: string;
   undone: boolean;
 }
+/** An adventure in the list of the DM. */
+export interface Adventure {
+  id: number;
+  at: number;
+  name: string;
+  minutes: number; // how long it may take
+  by: 'dm' | 'text' | 'app'; // who says so: the DM, the adventure itself, or a guess of the app
+  monsters: number;
+  rooms: number; // with something in them
+  gone: boolean; // thrown away, can be fetched back
+}
 /** What the page gets: never the aim of the monsters, and what is hidden only for the DM. */
 export type QuestView = Quest & {
   saves: Save[];
@@ -114,7 +126,7 @@ export type QuestView = Quest & {
   dms: boolean; // there is a DM
   lead: boolean;
   steps: Step[]; // for the DM only
-  maps: { id: number; name: string }[]; // for the DM only
+  maps: Adventure[]; // for the DM only
   presets: Rules[]; // for whoever may choose
   cam: number; // when the fixed camera sent its last picture
 };
@@ -160,6 +172,7 @@ export interface Quest {
   rolls: Roll[]; // the last ones, the newest at the end
   blow: Blow | null; // a hero was hit and has not rolled yet
   script: QuestEvent[]; // for the DM only
+  rooms: RoomText[]; // for the DM only
   gauges: Gauge[];
   fired: Fired; // for the DM only
   loot: Good[]; // still to be found, for the DM only
@@ -250,6 +263,7 @@ export const freshQuest = (): Quest => ({
   blow: null,
   aim: '',
   script: [],
+  rooms: [],
   gauges: [],
   fired: {},
   loot: [],
@@ -293,6 +307,8 @@ export type QuestOp =
   | { type: 'fog'; on: boolean }
   | { type: 'reveal'; at: [number, number]; on: boolean; one?: boolean }
   | { type: 'show'; id: string; on: boolean }
+  // somebody looked around: what turned up comes to light together, with `room` the room or corridor as well
+  | { type: 'search'; at: [number, number]; ids: string[]; what: Search[]; room?: boolean }
   | { type: 'item'; kind: string; at?: [number, number]; edge?: string; name?: string; w?: number; h?: number }
   | { type: 'itemset'; id: string; to: Partial<Pick<Item, 'kind' | 'name' | 'note' | 'w' | 'h' | 'at'>> }
   | { type: 'itemdrop'; id: string }
@@ -301,7 +317,8 @@ export type QuestOp =
   | { type: 'script'; id: number } // only the texts and events of an adventure, for a game that is under way
   | { type: 'event'; id: string; skip?: boolean; counts?: number[] } // counts: how many of each group come instead
   | { type: 'gauge'; id: string; by?: number; all?: boolean }
-  | { type: 'mapadd'; map: unknown };
+  | { type: 'mapadd'; map: unknown }
+  | { type: 'mapset'; id: number; name?: string; minutes?: number | null; gone?: boolean }; // null: back to the guess;
 
 export const nameOf = ([x, y]: [number, number]) => String.fromCharCode(65 + x) + (y + 1);
 export function squareOf(text: unknown): [number, number] | null {
@@ -455,7 +472,7 @@ export function pub(q: Quest): Quest {
   return {
     ...q,
     ...{ figs, items, doors, blocks, gone: undefined },
-    ...{ script: [], fired: {}, loot: [], gauges: q.gauges.filter((g) => g.all) },
+    ...{ script: [], rooms: [], fired: {}, loot: [], gauges: q.gauges.filter((g) => g.all) },
     unsure: q.unsure.filter((id) => seen(id) || items.some((i) => i.id === id) || doors.includes(id) || blocks.includes(id)),
     maybe: Object.fromEntries(Object.entries(q.maybe ?? {}).filter(([id]) => q.unsure.includes(id) && seen(id))),
     plan: q.plan && { ...q.plan, moves: q.plan.moves.filter((m) => seen(m.id)) },

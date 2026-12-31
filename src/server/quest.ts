@@ -2,6 +2,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import type { ServerResponse } from 'node:http';
 import {
+  type Adventure,
   type Fig,
   type Good,
   type Scene,
@@ -51,6 +52,7 @@ import { BUILT_IN, FIVE, ORIGINAL, type Rules, STATS } from '../shared/quest-rul
 import type { Db } from './db.ts';
 import type { Events } from './events.ts';
 import { coming, clock, dueNow, freeNear, goesBy, holds, valueOf } from '../shared/quest-script.ts';
+import { SEARCHES, hiddenAt, searches } from '../shared/quest-rooms.ts';
 import { isDoor, readScript } from './quest-script.ts';
 import { THINGS_FORM, THINGS_GUIDE, THINGS_HOW, goneKey, knownThings, placeThings } from './quest-things.ts';
 import { type Face, MAX_DICE, type Roll, SIDES, count, damage, told } from '../shared/quest-dice.ts';
@@ -176,17 +178,28 @@ export function readMap(raw: unknown) {
       return `dinge ${i + 1}: art, feld oder kante stimmt nicht`;
   if (!tueren.every((k) => isDoor(board, k))) return 'tueren: Kanten wie v:9,9 zwischen zwei Räumen';
   if (!gesperrt.every((k) => squareOf(k))) return 'gesperrt: Felder wie C4';
+  if (m.dauer !== undefined && !num(m.dauer, 5, 1440)) return 'dauer: Minuten zwischen 5 und 1440';
   const more = readScript(m, board);
   if (typeof more === 'string') return more;
   return {
     ...more,
     name,
+    minutes: num(m.dauer, 5, 1440),
     board: board as BoardName,
     monster,
     dinge,
     tueren: tueren as unknown as string[],
     gesperrt: gesperrt.map((k) => squareOf(k)!.join()),
   };
+}
+
+/** How much there is to do. The guess is measured by one evening: 18 monsters in 8 rooms took four heroes about two and a half hours. */
+function sizeOf(m: Exclude<ReturnType<typeof readMap>, string>) {
+  const spots = [...m.monster, ...m.dinge].flatMap((o) => (squareOf(o.feld) ? [squareOf(o.feld)!] : []));
+  const rooms = new Set(spots.map((s) => roomAt(m.board, ...s)).filter((r) => r >= 0)).size;
+  const monsters = m.monster.length;
+  const guess = Math.max(30, Math.round((15 + 4 * monsters + 7 * rooms) / 15) * 15);
+  return { monsters, rooms, minutes: m.minutes ?? guess, by: m.minutes ? ('text' as const) : ('app' as const) };
 }
 
 /** Rules somebody wrote, or what is wrong with them. */
@@ -283,8 +296,20 @@ export class QuestBoard {
       undo: mine && { id: mine.id, text: mine.text },
       ...{ dm: a.dm, dms, lead: a.lead, cam: this.cam.at },
       steps: steps.map(({ id, at, by, text, undone }): Step => ({ id, at, by, text, undone: !!undone })),
-      maps: a.dm ? this.db.maps() : [],
+      maps: a.dm ? this.adventures() : [],
     };
+  }
+  private sizes = new Map<number, Pick<Adventure, 'minutes' | 'monsters' | 'rooms'> & { by: 'text' | 'app' }>(); // an adventure never changes
+  private adventures(): Adventure[] {
+    return this.db.maps().map(({ minutes, ...row }) => {
+      let size = this.sizes.get(row.id);
+      if (!size) {
+        const m = readMap(JSON.parse(this.db.map(row.id)!.json));
+        size = typeof m === 'string' ? { minutes: 0, monsters: 0, rooms: 0, by: 'app' } : sizeOf(m);
+        this.sizes.set(row.id, size);
+      }
+      return { ...row, ...size, ...(minutes ? { minutes, by: 'dm' as const } : {}) };
+    });
   }
   private listSaves(): Save[] {
     return this.db.saves().map(({ id, at, why, state }) => {
@@ -716,7 +741,13 @@ export class QuestBoard {
         const found = num(op.id, 1, Number.MAX_SAFE_INTEGER) && this.db.saved(op.id);
         if (!found) return false;
         const state = { ...this.whole(JSON.parse(found)), scene: null };
-        if (guarded && (q.fog || state.fog || q.script.length || state.script.length || [...state.figs, ...state.items].some((x) => x.hid)))
+        if (
+          guarded &&
+          (q.fog ||
+            state.fog ||
+            [q, state].some((x) => x.script.length || x.rooms?.length) ||
+            [...state.figs, ...state.items].some((x) => x.hid))
+        )
           return 'Das macht der DM.';
         // which rules count is up to the DM, also in an older game
         if (guarded) Object.assign(state, { rules: q.rules, level: q.level });
@@ -728,7 +759,8 @@ export class QuestBoard {
         return true;
       }
       case 'reset':
-        if (guarded && (q.fog || q.script.length || [...q.figs, ...q.items].some((x) => x.hid))) return 'Das macht der DM.';
+        if (guarded && (q.fog || q.script.length || q.rooms.length || [...q.figs, ...q.items].some((x) => x.hid)))
+          return 'Das macht der DM.';
         this.anew(a, 'Neues Abenteuer');
         return true;
     }
@@ -823,6 +855,24 @@ export class QuestBoard {
         this.step(a, `${where} ${on ? 'aufgedeckt' : 'verdeckt'}`, { figs, items, open });
         return true;
       }
+      case 'search': {
+        const at = spot(op.at);
+        if (!at || !Array.isArray(op.ids)) return false;
+        const next = op.room ? uncover(q, sight(q.board, at), true) : q;
+        // asked before the room is uncovered, so that nothing slips in that the DM did not see
+        const { items, figs } = hiddenAt(q, at);
+        const found = new Set([...items, ...figs].map((x) => x.id).filter((id) => op.ids.includes(id)));
+        const what = searches.filter((s) => Array.isArray(op.what) && op.what.includes(s)).map((s) => SEARCHES[s][0]);
+        if (!found.size && !op.room && !what.length) return false;
+        const where = `${roomAt(q.board, ...at) < 0 ? 'Gang' : 'Raum'} bei ${nameOf(at)}`;
+        const said = [op.room && 'aufgedeckt', what.length && `nach ${what.join(' und ')} gesucht`, found.size && `${found.size} entdeckt`];
+        this.step(a, `${where}: ${said.filter(Boolean).join(', ')}`, {
+          open: next.open,
+          figs: next.figs.reduce((all, f) => (found.has(f.id) && f.hid ? all.map((o) => (o === f ? shown(f, all) : o)) : all), next.figs),
+          items: next.items.map((i) => (found.has(i.id) ? { ...i, hid: undefined } : i)),
+        });
+        return true;
+      }
       case 'show': {
         const on = op.on === true;
         if (fig?.side === 'monster')
@@ -902,24 +952,38 @@ export class QuestBoard {
         if (why) return `Das Abenteuer passt nicht: ${why}.`;
         return true;
       }
+      case 'mapset': {
+        const maps = this.db.maps();
+        const row = maps.find((m) => m.id === op.id);
+        if (!row) return false;
+        const name = op.name === undefined ? row.name : text(op.name, 60);
+        if (!name) return 'Das Abenteuer braucht einen Namen.';
+        if (name !== row.name) {
+          const other = maps.find((m) => m.name === name);
+          if (other) return other.gone ? `Ein gelöschtes heißt schon „${name}“.` : `Ein anderes heißt schon „${name}“.`;
+          this.db.renameMap(row.name, name);
+        }
+        const minutes = op.minutes === null ? null : (num(op.minutes, 5, 1440) ?? undefined);
+        this.db.setMap(name, { minutes, gone: typeof op.gone === 'boolean' ? (op.gone ? row.id : 0) : undefined });
+        this.tell();
+        return true;
+      }
       case 'map': {
-        const json = num(op.id, 1, Number.MAX_SAFE_INTEGER) && this.db.map(op.id);
-        const m = json && readMap(JSON.parse(json));
-        if (!m || typeof m === 'string') return false;
+        const m = this.map(op.id);
+        if (!m) return false;
         const figs = m.monster.map((f) => ({ ...this.fromRow(f), at: squareOf(f.feld) }));
         const items = m.dinge.map((d) => this.laid(d));
         this.anew(a, `Abenteuer „${m.name}“ aufgebaut`, {
-          ...{ board: m.board, doors: m.tueren, blocks: m.gesperrt, items, fog: true, script: m.script, gauges: m.gauges },
+          ...{ board: m.board, doors: m.tueren, blocks: m.gesperrt, items, fog: true, script: m.script, rooms: m.rooms, gauges: m.gauges },
           loot: this.fresh(m.loot),
         });
         this.save({ figs: [...this.q.figs, ...figs] });
         return true;
       }
       case 'script': {
-        const json = num(op.id, 1, Number.MAX_SAFE_INTEGER) && this.db.map(op.id);
-        const m = json && readMap(JSON.parse(json));
-        if (!m || typeof m === 'string') return false;
-        if (!m.script.length && !m.gauges.length) return `„${m.name}“ hat keine Texte und Ereignisse.`;
+        const m = this.map(op.id);
+        if (!m) return false;
+        if (!m.script.length && !m.gauges.length && !m.rooms.length) return `„${m.name}“ hat keine Texte und Ereignisse.`;
         if (m.board !== q.board) return 'Das Abenteuer gehört auf die andere Seite des Bretts.';
         // what was counted and dealt with stays; under way the past is not asked for again
         const gauges = m.gauges.map((g) => ({ ...g, base: q.gauges.find((o) => o.id === g.id && o.per === g.per)?.base ?? g.base }));
@@ -937,6 +1001,7 @@ export class QuestBoard {
           items,
           gauges,
           script: m.script,
+          rooms: m.rooms,
           fired,
         });
         return true;
@@ -1120,6 +1185,11 @@ export class QuestBoard {
       unsure: q.unsure.filter((u) => u !== key && u !== old?.id),
       gone: this.goneWith(key, to === 'weg'),
     };
+  }
+  private map(id: unknown) {
+    const row = num(id, 1, Number.MAX_SAFE_INTEGER) && this.db.map(id as number);
+    const m = row && readMap(JSON.parse(row.json));
+    return m && typeof m !== 'string' ? { ...m, name: row.name } : null;
   }
   /** Null, or what is wrong with it. */
   addMap(raw: unknown): string | null {

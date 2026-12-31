@@ -170,7 +170,16 @@ doors and squares, and move a display. A thing on the board can belong to a disp
 setting off the trap counts there. Open chests and traps that went off look like it for everybody. `gegenstaende` are things to hand
 out: the DM taps one and then the hero who gets it, and everybody sees it for a moment on phone and television. An event can show such
 a moment as well (`zeigen`). Heroes can carry and use things in every game, with or without an adventure. Texts and events can be
-fetched into a game that is under way. The fields are described at `heroquest_abenteuer` in `src/server/mcp.ts`. A small example:
+fetched into a game that is under way. The fields are described at `heroquest_abenteuer` in `src/server/mcp.ts`. `raeume` holds texts for a room or a
+stretch of corridor: when it is uncovered, for searching for traps, secret doors and treasure, each with and without a find, and for
+special things such as a well. With "Umsehen" the DM picks what somebody looks for and what comes to light, and uncovers all of it with
+one tap. An adventure without such texts gets general ones.
+
+Every adventure in the list of the DM shows how long it may take: `dauer` in minutes from the adventure, else a guess from its monsters and rooms,
+and the DM's own number wins over both. Behind "Verwalten" the DM renames an adventure or takes it off the list; what is deleted can be fetched back,
+and a game under way holds a copy of its own.
+
+A small example:
 
 ```json
 {

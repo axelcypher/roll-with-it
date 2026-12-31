@@ -1,5 +1,6 @@
 /** Reads the events and displays of an adventure. A string says what is wrong with it. */
 import { type BoardName } from '../shared/quest-boards.ts';
+import { type RoomText, type Said, searches } from '../shared/quest-rooms.ts';
 import { type Gauge, type QuestEvent, SIGNS_OF_GAUGES, type Spawn, type When } from '../shared/quest-script.ts';
 import { type Good, H, ITEMS, LOOKS, MONSTERS, W, isWall, sides, squareOf } from '../shared/quest.ts';
 
@@ -29,7 +30,7 @@ const no = (why: string): never => {
 };
 const isRaw = (v: unknown): v is Raw => !!v && typeof v === 'object' && !Array.isArray(v);
 
-export function readScript(m: Raw, board: BoardName): { gauges: Gauge[]; script: QuestEvent[]; loot: Good[] } | string {
+export function readScript(m: Raw, board: BoardName): { gauges: Gauge[]; script: QuestEvent[]; rooms: RoomText[]; loot: Good[] } | string {
   try {
     return read(m, board);
   } catch (e) {
@@ -206,5 +207,33 @@ function read(m: Raw, board: BoardName) {
       }),
     };
   });
-  return { gauges, script, loot };
+  const said = (v: unknown, where: string): Said => {
+    if (v === undefined) return {};
+    if (!isRaw(v)) return no(`${where} braucht fund und leer`);
+    only(v, ['fund', 'leer'], where);
+    const [find, none] = [prose(v.fund, 1200), prose(v.leer, 1200)];
+    return { ...(find ? { find } : {}), ...(none ? { none } : {}) };
+  };
+  const rooms = rows(m, 'raeume', 60).map((v, i): RoomText => {
+    if (!isRaw(v)) return no(`raeume ${i + 1} ist kein Objekt`);
+    const name = line(v.name, 40);
+    const where = `Raum „${name || i + 1}“`;
+    only(v, ['feld', 'name', 'aufdecken', 'notiz', ...searches, 'besonderes'], where);
+    return {
+      ...(v.feld === undefined ? {} : { at: spot(v.feld, where) }),
+      ...{ name, see: prose(v.aufdecken, 2000), hint: prose(v.notiz, 800) },
+      search: Object.fromEntries(searches.flatMap((s) => (v[s] === undefined ? [] : [[s, said(v[s], `${where}, ${s}`)]]))),
+      things: rows(v, 'besonderes', 8, `${where}: `).map((o) => {
+        if (!isRaw(o)) return no(`${where}: besonderes braucht Objekte`);
+        only(o, ['name', 'feld', 'fund', 'leer', 'notiz'], `${where}, besonderes`);
+        return {
+          name: line(o.name, 40) || no(`${where}, besonderes: name fehlt`),
+          ...(o.feld === undefined ? {} : { at: spot(o.feld, where) }),
+          hint: prose(o.notiz, 800),
+          said: said({ fund: o.fund, leer: o.leer }, where),
+        };
+      }),
+    };
+  });
+  return { gauges, script, rooms, loot };
 }

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { type BoardName, SIDES_OF_BOARD } from '../shared/quest-boards.ts';
 import { LIKE, SKILLS } from '../shared/quest-monsters.ts';
 import {
+  type Adventure,
   type Fig,
   FURNITURE,
   ITEMS,
@@ -718,37 +719,116 @@ export function Saves({ q, act }: { q: QuestView; act: Act }) {
   );
 }
 
+const hours = (min: number) => [min >= 60 && `${Math.floor(min / 60)} Std.`, min % 60 > 0 && `${min % 60} Min.`].filter(Boolean).join(' ');
+/** One of them: how long it may take, to set it up, and behind "Verwalten" its name, its time and the way out of the list. */
+function AdventureRow({ m, rules, act }: { m: Adventure; rules: string; act: Act }) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState(m.name);
+  const [time, setTime] = useState(String(m.minutes));
+  useEffect(() => (setName(m.name), setTime(String(m.minutes))), [m.name, m.minutes]);
+  const minutes = Number(time);
+  const fine = name.trim() && Number.isInteger(minutes) && minutes >= 5 && minutes <= 1440;
+  const from = { dm: 'von dir geschätzt', text: 'laut Abenteuer geschätzt', app: 'grob geschätzt' }[m.by];
+  return (
+    <div class="abenteuer">
+      <strong>{m.name}</strong>
+      <small>
+        Etwa {hours(m.minutes)}, {from}. {m.monsters} Monster, {m.rooms} {m.rooms === 1 ? 'Raum' : 'Räume'}. Abgelegt {when(m.at)}
+      </small>
+      <div class="wahl">
+        <button
+          class="link"
+          onClick={() =>
+            confirm(
+              `„${m.name}“ aufbauen? Alles ist dann verdeckt, die Helden werden geheilt. Der jetzige Stand wird vorher gesichert. Es gelten die Regeln „${rules}“.`,
+            ) && act({ type: 'map', id: m.id })
+          }
+        >
+          Aufbauen
+        </button>
+        <button
+          class="link"
+          onClick={() =>
+            confirm(`Nur Texte, Ereignisse und Anzeigen aus „${m.name}“ in das laufende Spiel holen? Brett und Figuren bleiben.`) &&
+            act({ type: 'script', id: m.id })
+          }
+        >
+          Nur Texte holen
+        </button>
+        <button class="link" aria-expanded={open} onClick={() => setOpen(!open)}>
+          Verwalten
+        </button>
+      </div>
+      {open && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!fine) return;
+            act({ type: 'mapset', id: m.id, name: name.trim(), ...(minutes === m.minutes ? {} : { minutes }) });
+            setOpen(false);
+          }}
+        >
+          <label class="text">
+            <span>Name</span>
+            <input maxLength={60} value={name} onInput={(e) => setName(e.currentTarget.value)} />
+          </label>
+          <label class="text">
+            <span>Spielzeit in Minuten</span>
+            <input inputMode="numeric" maxLength={4} value={time} onInput={(e) => setTime(e.currentTarget.value)} />
+          </label>
+          <p class="still">
+            Legst du später eins mit dem neuen Namen ab, ersetzt es dieses. Unter dem alten Namen kommt es als eigenes dazu.
+          </p>
+          <div class="wahl">
+            <button class="link" type="submit" disabled={!fine}>
+              Sichern
+            </button>
+            {m.by === 'dm' && (
+              <button class="link" type="button" onClick={() => act({ type: 'mapset', id: m.id, minutes: null })}>
+                Eigene Zeit verwerfen
+              </button>
+            )}
+            <button
+              class="link"
+              type="button"
+              onClick={() =>
+                confirm(`„${m.name}“ löschen? Das laufende Spiel bleibt, wie es ist. Unter „Gelöschte Abenteuer“ holst du es zurück.`) &&
+                act({ type: 'mapset', id: m.id, gone: true })
+              }
+            >
+              Löschen
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
 /** Quests somebody wrote down, for the DM. */
 export function Adventures({ q, act }: { q: QuestView; act: Act }) {
   const [text, setText] = useState('');
+  const [list, gone] = [q.maps.filter((m) => !m.gone), q.maps.filter((m) => m.gone)];
   return (
     <>
       <h2>Abenteuer</h2>
-      {q.maps.map((m) => (
-        <div class="stand" key={m.id}>
-          <div>{m.name}</div>
-          <button
-            class="link"
-            onClick={() =>
-              confirm(
-                `„${m.name}“ aufbauen? Alles ist dann verdeckt, die Helden werden geheilt. Der jetzige Stand wird vorher gesichert. Es gelten die Regeln „${q.rules.name}“.`,
-              ) && act({ type: 'map', id: m.id })
-            }
-          >
-            Aufbauen
-          </button>
-          <button
-            class="link"
-            onClick={() =>
-              confirm(`Nur Texte, Ereignisse und Anzeigen aus „${m.name}“ in das laufende Spiel holen? Brett und Figuren bleiben.`) &&
-              act({ type: 'script', id: m.id })
-            }
-          >
-            Nur Ereignisse
-          </button>
-        </div>
+      {list.map((m) => (
+        <AdventureRow key={m.id} m={m} rules={q.rules.name} act={act} />
       ))}
-      {!q.maps.length && <p class="still">Noch keins abgelegt. Du kannst das Brett auch von Hand einrichten.</p>}
+      {!list.length && <p class="still">Noch keins abgelegt. Du kannst das Brett auch von Hand einrichten.</p>}
+      {gone.length > 0 && (
+        <details>
+          <summary>Gelöschte Abenteuer ({gone.length})</summary>
+          {gone.map((m) => (
+            <div class="stand" key={m.id}>
+              <div>{m.name}</div>
+              <button class="link" onClick={() => act({ type: 'mapset', id: m.id, gone: false })}>
+                Zurückholen
+              </button>
+            </div>
+          ))}
+        </details>
+      )}
       <details>
         <summary>Abenteuer als Text einfügen</summary>
         <textarea
