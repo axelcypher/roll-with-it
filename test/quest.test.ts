@@ -287,6 +287,43 @@ test('heroes: classes join with their values, a game from before knows its heroe
   assert.deepEqual([heroOf(fig('h5')), fig('h5').used], ['Ritter', undefined]);
 });
 
+test('a hero sits out and comes back with everything, over a new quest and in a game from before', (t) => {
+  const db = new Db(':memory:');
+  const { away: _, ...old } = freshQuest();
+  db.set('heroquest', JSON.stringify(old));
+  const board = new QuestBoard(db);
+  t.after(() => {
+    board.close();
+    db.close();
+  });
+  const away = (id: string, on: boolean, who = ANNA) => board.apply({ type: 'away', id, on }, who);
+  const names = (figs = board.state.figs) => figs.map((f) => f.name);
+  board.apply({ type: 'set', id: 'h2', to: { at: [3, 1], gear: 'Axt', spells: [{ name: 'Mut', used: true }] } });
+  board.apply({ type: 'gold', id: 'h2', by: 75 });
+  board.apply({ type: 'hp', id: 'h2', by: -2 });
+  board.apply({ type: 'turn', to: 'h2' });
+  assert.equal(away('h2', true), true);
+  assert.equal(away('h2', true), true); // two phones at once
+  assert.deepEqual([names(), names(board.state.away), board.state.turn], [['Barbar', 'Elf', 'Zauberer'], ['Zwerg'], 'h3']);
+  assert.deepEqual(names(pub(board.state).away), ['Zwerg']);
+  board.apply({ type: 'undo', id: (board as any).page(ANNA).undo.id }, ANNA);
+  assert.deepEqual([names(), board.state.away, board.state.turn], [['Barbar', 'Zwerg', 'Elf', 'Zauberer'], [], 'h2']);
+  assert.deepEqual(board.state.figs[1]!.at, [3, 1]);
+  away('h2', true);
+  board.apply({ type: 'add', side: 'held', kind: 'Ritter' });
+  assert.notEqual(board.state.figs.at(-1)!.id, 'h2');
+  away('h2', false);
+  const { hp, gold, gear, at } = board.state.figs.find((f) => f.id === 'h2')!;
+  assert.deepEqual([hp, gold, gear, at], [5, 75, 'Axt', null]);
+  away('h2', true);
+  board.apply({ type: 'reset' });
+  assert.deepEqual(names(board.state.away), ['Zwerg']);
+  assert.deepEqual([board.state.away[0]!.hp, board.state.away[0]!.gold, board.state.away[0]!.spells![0]!.used], [7, 75, false]);
+  board.apply({ type: 'add', side: 'monster', kind: 'Ork' });
+  assert.equal(away(board.state.figs.at(-1)!.id, true), false);
+  assert.equal(away('gibtsnicht', false), false);
+});
+
 test('a photo without an AI turn only moves figures: hidden ones and whoever was moved by hand meanwhile stay', async (t) => {
   const db = new Db(':memory:');
   const board = new QuestBoard(db);

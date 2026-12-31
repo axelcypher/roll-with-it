@@ -150,6 +150,7 @@ export const openBlow = (q: Pick<Quest, 'blow' | 'figs'>) =>
 export interface Quest {
   board: BoardName; // the side of the printed board that lies on the table
   figs: Fig[];
+  away: Fig[]; // heroes who sit out: they keep everything, but the game goes on without them
   doors: string[]; // open ones: "v:x,y" is the wall to the right of a square, "h:x,y" the one below
   blocks: string[]; // "x,y": rubble or furniture nobody walks over
   want: Mind;
@@ -248,6 +249,7 @@ export const joined = (id: string, name: string): Fig => {
 export const freshQuest = (): Quest => ({
   board: 'vorn',
   figs: [hero('h1', 'Barbar', 8, 2, 3), hero('h2', 'Zwerg', 7, 3, 2), hero('h3', 'Elf', 6, 4, 2), hero('h4', 'Zauberer', 4, 6, 1)],
+  away: [],
   doors: [],
   blocks: [],
   want: 'hand',
@@ -287,6 +289,7 @@ export type QuestOp =
   | { type: 'ability'; id: string; name: string; used: boolean } // without a name: all of them
   | { type: 'hp' | 'mind'; id: string; by: number }
   | { type: 'drop'; id: string }
+  | { type: 'away'; id: string; on: boolean } // a hero sits out, or is back
   | { type: 'door'; key: string; to?: 'offen' | 'zu' | 'geheim' | 'weg' } // to: only the DM; without it the door opens or closes
   | { type: 'block'; key: string }
   | { type: 'want'; want: Mind }
@@ -472,14 +475,16 @@ export function uncover(q: Quest, which: [number, number][], on: boolean): Quest
 const plain = ({ note: _, counts: __, at: ___, ...g }: Good): Good => g;
 /** The game as everybody may see it. Whatever leaves the server for somebody else than the DM goes through here. */
 export function pub(q: Quest): Quest {
-  const figs = q.figs.filter((f) => !f.hid).map(({ hid: _, note: __, from: ___, bag, ...f }) => (bag ? { ...f, bag: bag.map(plain) } : f));
+  const open = (all: Fig[]) =>
+    all.filter((f) => !f.hid).map(({ hid: _, note: __, from: ___, bag, ...f }) => (bag ? { ...f, bag: bag.map(plain) } : f));
+  const figs = open(q.figs);
   const seen = (id: string | null) => figs.some((f) => f.id === id);
   const items = q.items.filter((i) => !i.hid && i.kind !== 'notiz').map(({ hid: _, note: __, counts: ___, good: ____, ...i }) => i);
   const doors = q.doors.filter((k) => sides(k).some((s) => isOpen(q, s)));
   const blocks = q.blocks.filter((k) => isOpen(q, square(k)));
   return {
     ...q,
-    ...{ figs, items, doors, blocks, gone: undefined },
+    ...{ figs, away: open(q.away), items, doors, blocks, gone: undefined },
     ...{ script: [], rooms: [], fired: {}, loot: [], gauges: q.gauges.filter((g) => g.all) },
     unsure: q.unsure.filter((id) => seen(id) || items.some((i) => i.id === id) || doors.includes(id) || blocks.includes(id)),
     maybe: Object.fromEntries(Object.entries(q.maybe ?? {}).filter(([id]) => q.unsure.includes(id) && seen(id))),

@@ -55,6 +55,21 @@ export function Abilities({ f, act }: { f: Fig; act: Act }) {
   );
 }
 
+/** Who sits out, each with the way back. */
+export const Away = ({ away, act }: { away: Fig[]; act: Act }) =>
+  away.length ? (
+    <section class="pause" aria-label="Setzen aus">
+      <p class="still">Setzen aus, antippen holt sie zurück:</p>
+      <div class="wahl">
+        {away.map((f) => (
+          <button key={f.id} class="link" onClick={() => act({ type: 'away', id: f.id, on: false })}>
+            {f.name}
+          </button>
+        ))}
+      </div>
+    </section>
+  ) : null;
+
 /** Read first, then choose. */
 export function MoreHeroes({ figs, act }: { figs: Fig[]; act: Act }) {
   const here = figs.map(heroOf);

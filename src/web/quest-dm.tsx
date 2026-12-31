@@ -65,7 +65,7 @@ import {
 import { dueNow, whenText } from '../shared/quest-script.ts';
 import { roomText } from '../shared/quest-rooms.ts';
 import { Bag, GiveCard, Loot } from './quest-goods.tsx';
-import { Abilities, MoreHeroes } from './quest-heroes.tsx';
+import { Abilities, Away, MoreHeroes } from './quest-heroes.tsx';
 import { RoomCard } from './quest-rooms.tsx';
 import { RuleSets } from './quest-rules.tsx';
 import { EventCard, EventList, ScriptBar, UsesList } from './quest-script.tsx';
@@ -539,6 +539,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
         <Wants q={q} act={act} />
         <Levels q={q} act={act} />
         <h2>Helden und Söldner dazu</h2>
+        <Away away={q.away} act={act} />
         <div class="wahl">
           {['Anderer Held', ...Object.keys(HIRED)].map((k) => (
             <button key={k} class="link" onClick={() => act({ type: 'add', side: 'held', kind: k === 'Anderer Held' ? 'Held' : k })}>
@@ -547,7 +548,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
           ))}
         </div>
         <p class="still">Söldner kosten je 75 Gold.</p>
-        <MoreHeroes figs={q.figs} act={act} />
+        <MoreHeroes figs={[...q.figs, ...q.away]} act={act} />
         {q.items.length > 0 && <h2>Dinge auf dem Brett</h2>}
         {q.items.map((i) => (
           <button key={i.id} class="zeile2" onClick={() => (setPanel(''), setPick(i.edge ? { wall: i.edge } : { item: i.id }))}>
@@ -743,6 +744,11 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
             {f.at && (
               <button class="link" onClick={() => set(f, { at: null })}>
                 Vom Brett nehmen
+              </button>
+            )}
+            {f.side === 'held' && (
+              <button class="link" onClick={() => (act({ type: 'away', id: f.id, on: true }), shut())}>
+                Aussetzen
               </button>
             )}
             <button class="link" onClick={() => (act({ type: 'drop', id: f.id }), shut())}>

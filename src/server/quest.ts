@@ -535,6 +535,25 @@ export class QuestBoard {
           turn: q.turn === fig.id ? '' : q.turn,
         });
         return true;
+      case 'away': {
+        if (op.on !== true) {
+          const back = q.away.find((f) => f.id === op.id);
+          if (!back) return !!fig; // somebody was faster
+          this.step(a, `${back.name} ist wieder dabei`, { figs: [...q.figs, back], away: q.away.filter((f) => f !== back) });
+          return true;
+        }
+        if (!fig) return q.away.some((f) => f.id === op.id);
+        if (fig.side !== 'held') return false;
+        const next = q.turn === fig.id ? nextTurn(q) : q.turn;
+        this.step(a, `${fig.name} setzt aus`, {
+          figs: q.figs.filter((f) => f !== fig),
+          away: [...q.away, { ...fig, at: null }],
+          plan: q.plan && { ...q.plan, moves: q.plan.moves.filter((m) => m.target !== fig.id) },
+          unsure: q.unsure.filter((id) => id !== fig.id),
+          turn: next,
+        });
+        return true;
+      }
       case 'door':
       case 'block': {
         const door = op.type === 'door';
@@ -835,6 +854,7 @@ export class QuestBoard {
       level: q.level,
       rules: q.rules,
       figs: q.figs.filter((f) => f.side === 'held').map(rested),
+      away: q.away.map(rested),
       ...more,
     });
   }
@@ -1322,7 +1342,7 @@ export class QuestBoard {
     // counted ids would tell how many are hidden
     if (this.hasDm) return prefix + randomUUID().slice(0, 5);
     let n = 1;
-    while (figs.some((f) => f.id === prefix + n)) n++;
+    while ([...figs, ...this.q.away].some((f) => f.id === prefix + n)) n++;
     return prefix + n;
   }
   private monster(kind: string, figs: Fig[], hid = false, rules = this.q.rules): Fig {
