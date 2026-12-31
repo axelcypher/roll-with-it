@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { askedTopic } from '../settings.tsx';
 import { KINDS, type KindId, TOMB, type Side } from '../../shared/kill/data.ts';
 import {
   type Deed,
@@ -167,7 +168,7 @@ function Acting({ s, look, note, choose, act }: { s: Game; look: Look; note: str
 
 export function Play({ view, s, trouble, act, fresh }: { view: KillView; s: Game; trouble: string; act: Act; fresh: () => void }) {
   const [look, setLook] = useState<Look>(NOTHING);
-  const [tab, setTab] = useState<Tab>('dw');
+  const [tab, setTab] = useState<Tab>(askedTopic === null ? 'dw' : 'mehr');
   const [note, setNote] = useState('');
   const [fix, setFix] = useState(false);
   const board = useRef<Board | null>(null);

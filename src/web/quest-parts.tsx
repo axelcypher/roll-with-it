@@ -692,7 +692,7 @@ export const Shots = ({ q }: { q: QuestView }) =>
     </>
   ) : null;
 
-/** Games that were kept, and a new one with the same heroes. */
+/** Games that were kept. */
 export function Saves({ q, act }: { q: QuestView; act: Act }) {
   const [older, setOlder] = useState(false);
   return (
@@ -738,21 +738,25 @@ export function Saves({ q, act }: { q: QuestView; act: Act }) {
             </button>
           </div>
         ))}
-      <button
-        class="link"
-        onClick={() =>
-          confirm(
-            'Neues Abenteuer? Monster, Türen und Felder werden geleert. Die Helden bleiben mit Werten, Gold und Ausrüstung und werden geheilt. Der jetzige Stand wird vorher gesichert. Es gelten die Regeln „' +
-              q.rules.name +
-              '“.',
-          ) && act({ type: 'reset' })
-        }
-      >
-        Neues Abenteuer mit diesen Helden
-      </button>
     </>
   );
 }
+
+/** Starts anew; the heroes keep what they have. */
+export const NewGame = ({ q, act }: { q: QuestView; act: Act }) => (
+  <button
+    class="link"
+    onClick={() =>
+      confirm(
+        'Neues Abenteuer? Monster, Türen und Felder werden geleert. Die Helden bleiben mit Werten, Gold und Ausrüstung und werden geheilt. Der jetzige Stand wird vorher gesichert. Es gelten die Regeln „' +
+          q.rules.name +
+          '“.',
+      ) && act({ type: 'reset' })
+    }
+  >
+    Neues Abenteuer mit diesen Helden
+  </button>
+);
 
 const hours = (min: number) => [min >= 60 && `${Math.floor(min / 60)} Std.`, min % 60 > 0 && `${min % 60} Min.`].filter(Boolean).join(' ');
 /** One of them: how long it may take, to set it up, and behind "Verwalten" its name, its time and the way out of the list. */

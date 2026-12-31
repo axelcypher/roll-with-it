@@ -1963,3 +1963,11 @@ h3,
 #seite .grube.voll > div + div {
   display: none;
 }
+
+/* settings */
+#blatt .ordnung {
+  --gold: var(--akz);
+}
+#blatt .ordnung .schnell h3:first-child {
+  margin-top: 12px;
+}

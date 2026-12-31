@@ -8,11 +8,17 @@ import { PAINTS, Picture } from './games.tsx';
 import './player.css';
 import './host.css';
 import { Qr } from './qr.tsx';
+import { NOW, topicsOf } from '../shared/quest-topics.ts';
+import { Settings, type Topic } from './settings.tsx';
 
 const GAME: Board = BOARDS.find((g) => location.pathname.startsWith('/' + g)) ?? 'heroquest';
 const NAME = BOARD_NAMES[GAME];
 const API = `/api/${GAME}/leitung`;
 const LOOK: Record<Board, string> = { heroquest: 'hq', killteam: 'kt', bloodbowl: 'bb' };
+const IN_GAME: Record<string, string> = {
+  killteam: 'Brett berichtigen, Fernseher, frühere Partien, Verlauf',
+  bloodbowl: 'Neues Spiel, wer spielt und würfelt, Ansicht, Regeln',
+};
 const REASONS: Record<string, string> = {
   abgelaufen: 'Die Anmeldung hat zu lange gedauert. Bitte noch einmal versuchen.',
   nicht_erlaubt: 'Dieses Konto darf hier nicht leiten.',
@@ -205,6 +211,51 @@ function OwnCode({ now, attempt }: { now: In; attempt: Attempt }) {
   );
 }
 
+/** What this page can do, and below it everything that is set in the game itself. */
+const topics = (now: In, attempt: Attempt): Topic[] => [
+  ...(now.how === 'lead'
+    ? [
+        {
+          id: 'code',
+          name: 'Leitungscode',
+          about: now.own ? `Eigener Code für ${NAME}` : 'Allgemeiner Code oder Konto',
+          finds: [
+            ['Eigener Leitungscode', 'Passwort ändern festlegen abschaffen', '', now.own ? 'Code ändern' : 'Eigenen Code festlegen'],
+          ] as const,
+          body: () => <OwnCode now={now} attempt={attempt} />,
+        },
+      ]
+    : []),
+  ...(now.how === 'lead' && now.helper !== null
+    ? [
+        {
+          id: 'ki',
+          name: 'Hilfe von der KI',
+          about: now.helper ? 'Ein Rechner ist verbunden' : 'Kein Rechner verbunden',
+          finds: [['Rechner verbinden', 'Claude Codex ChatGPT Computer Helfer Terminal', '']] as const,
+          body: () => <Helper ready={now.helper!} />,
+        },
+      ]
+    : []),
+  ...(GAME === 'heroquest'
+    ? [
+        { id: 'spiel', name: 'Monster und Zugfolge', about: 'Wer sie führt und wie hart sie spielen', finds: NOW, href: '/heroquest?mehr' },
+        ...topicsOf('d').map(({ id, name, about, finds }) =>
+          id === 'codes'
+            ? {
+                id,
+                name: 'DM und Kamera',
+                about: 'Zugang als DM, Schlüssel für die Kamera',
+                finds: finds.slice(1),
+                href: '/heroquest?mehr=codes',
+              }
+            : { id, name, about, finds, href: '/heroquest?mehr=' + id },
+        ),
+        { id: 'karten', name: 'Karten', about: 'Eigene Karten entwerfen und drucken', href: '/karten' },
+      ]
+    : [{ id: 'spiel', name: 'Im Spiel', about: IN_GAME[GAME], href: `/${GAME}?mehr` }]),
+];
+
 function Frame({ children }: { children: ComponentChildren }) {
   return (
     <main class={'sp leiten ' + LOOK[GAME]}>
@@ -265,17 +316,9 @@ function App() {
             Zum Spiel
           </a>
           <Players now={now} attempt={attempt} />
-          {now.helper !== null && now.how === 'lead' && <Helper ready={now.helper} />}
-          {now.how === 'lead' && <OwnCode now={now} attempt={attempt} />}
-          {GAME === 'heroquest' && (
-            <section>
-              <h2>DM und Karten</h2>
-              <p>Den Code des DM und die feste Kamera findest du im Spiel unter „Mehr“.</p>
-              <a class="knopf" href="/karten">
-                Eigene Karten
-              </a>
-            </section>
-          )}
+          <section>
+            <Settings topics={topics(now, attempt)} />
+          </section>
         </>
       ) : (
         <Gate view={view} again={load} />
