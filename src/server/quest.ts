@@ -3,6 +3,8 @@ import { randomInt, randomUUID } from 'node:crypto';
 import type { ServerResponse } from 'node:http';
 import {
   type Fig,
+  type Good,
+  type Scene,
   H,
   ITEMS,
   type Item,
@@ -16,11 +18,11 @@ import {
   type Save,
   type Shot,
   type Step,
+  usesOf,
   W,
   covered,
   freshQuest,
   isOpen,
-  isWall,
   living,
   movesLeft,
   nextTurn,
@@ -47,6 +49,8 @@ import { HIRED, SKILLS, skillsOf } from '../shared/quest-monsters.ts';
 import { BUILT_IN, FIVE, ORIGINAL, type Rules, STATS } from '../shared/quest-rules.ts';
 import type { Db } from './db.ts';
 import type { Events } from './events.ts';
+import { coming, clock, dueNow, freeNear, goesBy, holds, valueOf } from '../shared/quest-script.ts';
+import { isDoor, readScript } from './quest-script.ts';
 import { THINGS_FORM, THINGS_GUIDE, THINGS_HOW, goneKey, knownThings, placeThings } from './quest-things.ts';
 import { MAX_DICE, type Roll, SIDES, count, damage, told } from '../shared/quest-dice.ts';
 import { type Change, diff, takeBack } from './quest-undo.ts';
@@ -140,10 +144,16 @@ const visible = (plan: Quest['plan'], figs: Fig[]): Quest['plan'] =>
   plan?.moves.some((m) => figs.some((f) => f.id === m.id && f.hid))
     ? { ...plan, moves: plan.moves.filter((m) => !figs.some((f) => f.id === m.id && f.hid)) }
     : plan;
-const isDoor = (board: BoardName, v: unknown): v is string =>
-  typeof v === 'string' && DOOR.test(v) && sides(v).every(([x, y]) => x < W && y < H) && isWall(board, ...sides(v));
 /** Whether a step switched to the other side of the board. */
 const turned = (changes: string) => changes.includes('"k":"board"');
+/** One less, or none left. */
+const taken = (bag: Good[], id: string, one: boolean) =>
+  bag.flatMap((g) => (g.id !== id ? [g] : one && g.n > 1 ? [{ ...g, n: g.n - 1 }] : []));
+/** The same things to use up lie together. */
+const added = (bag: Good[] = [], g: Good) => {
+  const like = g.use && bag.find((o) => o.use && o.name === g.name && o.text === g.text && o.heal === g.heal && o.only === g.only);
+  return like ? bag.map((o) => (o === like ? { ...o, n: Math.min(99, o.n + g.n) } : o)) : [...bag, g];
+};
 const plus = (n: number) => (n > 0 ? '+' : '−') + Math.abs(n);
 const VALUES = { max: 'Körperkraft', mind: 'Intelligenz', move: 'Bewegung', attack: 'Angriff', defend: 'Abwehr' } as const;
 
@@ -164,7 +174,10 @@ export function readMap(raw: unknown) {
       return `dinge ${i + 1}: art, feld oder kante stimmt nicht`;
   if (!tueren.every((k) => isDoor(board, k))) return 'tueren: Kanten wie v:9,9 zwischen zwei Räumen';
   if (!gesperrt.every((k) => squareOf(k))) return 'gesperrt: Felder wie C4';
+  const more = readScript(m, board);
+  if (typeof more === 'string') return more;
   return {
+    ...more,
     name,
     board: board as BoardName,
     monster,
@@ -554,6 +567,51 @@ export class QuestBoard {
         }
         return true;
       }
+      case 'good': {
+        const name = text(op.name, 40);
+        const hero = q.figs.find((f) => f.id === op.to && f.side === 'held');
+        if (!name || (!hero && (op.to !== '' || !a.dm))) return false;
+        if ((hero ? (hero.bag ?? []) : q.loot).length >= 40) return 'Mehr passt nicht hinein.';
+        const about = text(op.text, 200);
+        const heal = num(op.heal, 1, 20);
+        const g: Good = {
+          ...{ id: this.fresh([{ id: '', name, n: 1 }])[0]!.id, name, n: 1 },
+          ...(about ? { text: about } : {}),
+          ...(op.use === true || heal ? { use: true } : {}),
+          ...(heal ? { heal } : {}),
+        };
+        if (!hero) this.step(a, `${name} zum Finden`, { loot: [...q.loot, g] });
+        else
+          this.step(a, `${hero.name} bekommt: ${name}`, {
+            figs: q.figs.map((f) => (f === hero ? { ...f, bag: added(f.bag, g) } : f)),
+            scene: this.scene({ title: name, ...(about ? { text: about } : {}), sign: name, look: 'gegenstand', hero: hero.id }),
+          });
+        return true;
+      }
+      case 'give':
+        return typeof op.id === 'string' && typeof op.to === 'string' && this.give(a, op.id, op.to);
+      case 'spend':
+      case 'goodset': {
+        const hero = q.figs.find((f) => f.bag?.some((g) => g.id === op.id));
+        const g = hero?.bag!.find((o) => o.id === op.id);
+        if (!hero || !g) return 'Das ist nicht mehr da.';
+        const all = (f: Fig) => q.figs.map((o) => (o === hero ? f : o));
+        if (op.type === 'goodset') {
+          const use = op.use === true || undefined;
+          this.step(a, `${g.name}: ${use ? 'wird verbraucht' : 'bleibt nach dem Benutzen'}`, {
+            figs: all({ ...hero, bag: hero.bag!.map((o) => (o === g ? { ...o, use } : o)) }),
+          });
+          return true;
+        }
+        const hp = Math.min(hero.max, hero.hp + (g.heal ?? 0));
+        const healed = hp - hero.hp;
+        const line = healed ? `${healed} Körperkraft zurück` : 'benutzt';
+        this.step(a, `${hero.name}: ${g.name} benutzt${healed ? `, ${line}` : ''}`, {
+          figs: all({ ...hero, hp, bag: g.use ? taken(hero.bag!, g.id, true) : hero.bag }),
+          scene: this.scene({ title: g.name, text: line, sign: g.name, look: 'licht', hero: hero.id }),
+        });
+        return true;
+      }
       case 'level':
         if (guarded || !['gnädig', 'normal', 'gemein'].includes(op.to)) return false;
         this.step(a, `Schwierigkeit: ${op.to}`, { level: op.to as Level });
@@ -634,7 +692,7 @@ export class QuestBoard {
           this.tell();
           return 'Das hat inzwischen jemand anders geändert, es bleibt so.';
         }
-        this.save({ ...next, seen: s.who === EVERYBODY ? '' : q.seen });
+        this.save({ ...next, scene: null, seen: s.who === EVERYBODY ? '' : q.seen });
         return true;
       }
       case 'save':
@@ -644,8 +702,9 @@ export class QuestBoard {
       case 'load': {
         const found = num(op.id, 1, Number.MAX_SAFE_INTEGER) && this.db.saved(op.id);
         if (!found) return false;
-        const state = this.whole(JSON.parse(found));
-        if (guarded && (q.fog || state.fog || [...state.figs, ...state.items].some((x) => x.hid))) return 'Das macht der DM.';
+        const state = { ...this.whole(JSON.parse(found)), scene: null };
+        if (guarded && (q.fog || state.fog || q.script.length || state.script.length || [...state.figs, ...state.items].some((x) => x.hid)))
+          return 'Das macht der DM.';
         // which rules count is up to the DM, also in an older game
         if (guarded) Object.assign(state, { rules: q.rules, level: q.level });
         this.store('laden');
@@ -656,7 +715,7 @@ export class QuestBoard {
         return true;
       }
       case 'reset':
-        if (guarded && (q.fog || [...q.figs, ...q.items].some((x) => x.hid))) return 'Das macht der DM.';
+        if (guarded && (q.fog || q.script.length || [...q.figs, ...q.items].some((x) => x.hid))) return 'Das macht der DM.';
         this.anew(a, 'Neues Abenteuer');
         return true;
     }
@@ -706,7 +765,13 @@ export class QuestBoard {
     this.db.addStep(a.who, a.name || 'Jemand', what, null);
     const rested = (f: Fig): Fig => ({
       ...f,
-      ...{ at: null, hp: f.max, states: undefined, spells: f.spells?.map((s) => ({ ...s, used: false })) },
+      ...{
+        at: null,
+        hp: f.max,
+        states: undefined,
+        bag: f.bag?.filter((g) => !g.only),
+        spells: f.spells?.map((s) => ({ ...s, used: false })),
+      },
     });
     this.save({
       ...freshQuest(),
@@ -730,7 +795,7 @@ export class QuestBoard {
         else {
           let { figs } = q;
           for (const f of q.figs) if (f.hid) figs = figs.map((o) => (o.id === f.id ? shown(o, figs) : o));
-          const items = q.items.map((i) => (ITEMS[i.kind]![3] ? { ...i, hid: undefined } : i));
+          const items = q.items.map((i) => (ITEMS[i.kind]![3] || i.used ? { ...i, hid: undefined } : i));
           this.step(a, 'Alles aufgedeckt', { fog: false, figs, items });
         }
         return true;
@@ -797,12 +862,26 @@ export class QuestBoard {
         });
         return true;
       }
+      case 'use': {
+        const state = item && usesOf(item);
+        if (!item || !state) return false;
+        const on = op.on === true;
+        if (on === !!item.used) return true;
+        // whatever is open or went off, everybody at the table sees
+        const to = { ...item, used: on || undefined, hid: on ? undefined : item.hid };
+        this.step(a, `${label(item)} ${nameOf(item.at)} ${on ? '' : 'doch nicht '}${state[0]}`, {
+          items: q.items.map((i) => (i === item ? to : i)),
+          gauges: this.counted(item, on ? 1 : -1),
+        });
+        return true;
+      }
       case 'itemdrop':
         if (!item) return false;
         this.step(a, `${label(item)} entfernt`, {
           items: q.items.filter((i) => i !== item),
           unsure: q.unsure.filter((u) => u !== item.id),
           gone: this.goneWith(goneKey(item), true),
+          gauges: item.used || item.good ? q.gauges : this.counted(item, 1),
         });
         return true;
       case 'mapadd': {
@@ -814,33 +893,207 @@ export class QuestBoard {
         const json = num(op.id, 1, Number.MAX_SAFE_INTEGER) && this.db.map(op.id);
         const m = json && readMap(JSON.parse(json));
         if (!m || typeof m === 'string') return false;
-        const figs = m.monster.map((f): Fig => {
-          const base = this.monster(String(f.art), [], true);
-          const value = (key: string, was: number) => num(f[key], 0, 20) ?? was;
-          const hp = Math.max(1, value('kraft', base.hp));
-          return {
-            ...base,
-            ...{ at: squareOf(f.feld), hp, max: hp, name: text(f.name, 24) || base.name, note: text(f.notiz, 300) || undefined },
-            ...{ mind: value('intelligenz', base.mind), move: value('bewegung', base.move) },
-            ...{ attack: value('angriff', base.attack), defend: value('abwehr', base.defend) },
-          };
+        const figs = m.monster.map((f) => ({ ...this.fromRow(f), at: squareOf(f.feld) }));
+        const items = m.dinge.map((d) => this.laid(d));
+        this.anew(a, `Abenteuer „${m.name}“ aufgebaut`, {
+          ...{ board: m.board, doors: m.tueren, blocks: m.gesperrt, items, fog: true, script: m.script, gauges: m.gauges },
+          loot: this.fresh(m.loot),
         });
-        const items = m.dinge.map((d): Item => {
-          const edge = /tuer$/.test(String(d.art)) ? String(d.kante) : undefined;
-          const i = this.thing(String(d.art), edge ? sides(edge)[0] : squareOf(d.feld)!, edge, d.name);
-          return { ...i, hid: true, w: num(d.breit, 1, 6) ?? 1, h: num(d.hoch, 1, 6) ?? 1, note: text(d.notiz, 300) || undefined };
-        });
-        this.anew(a, `Abenteuer „${m.name}“ aufgebaut`, { board: m.board, doors: m.tueren, blocks: m.gesperrt, items, fog: true });
         this.save({ figs: [...this.q.figs, ...figs] });
         return true;
       }
+      case 'script': {
+        const json = num(op.id, 1, Number.MAX_SAFE_INTEGER) && this.db.map(op.id);
+        const m = json && readMap(JSON.parse(json));
+        if (!m || typeof m === 'string') return false;
+        if (!m.script.length && !m.gauges.length) return `„${m.name}“ hat keine Texte und Ereignisse.`;
+        if (m.board !== q.board) return 'Das Abenteuer gehört auf die andere Seite des Bretts.';
+        // what was counted and dealt with stays; under way the past is not asked for again
+        const gauges = m.gauges.map((g) => ({ ...g, base: q.gauges.find((o) => o.id === g.id && o.per === g.per)?.base ?? g.base }));
+        const fired = Object.fromEntries(Object.entries(q.fired).filter(([id]) => m.script.some((e) => e.id === id)));
+        // things that count lie on the board already, but do not know it yet
+        const items = q.items.map((i) => {
+          const d = m.dinge.find((o) => o.art === i.kind && squareOf(o.feld)?.join() === i.at.join() && text(o.name, 40) === i.name);
+          return d && typeof d.anzeige === 'string' ? { ...i, counts: d.anzeige } : i;
+        });
+        const next = { ...q, gauges, script: m.script, fired };
+        if (q.round > 1 && !q.script.length) for (const e of dueNow(next)) fired[e.id] = { n: 0, at: clock(next, e.when) };
+        this.step(a, `Texte und Ereignisse aus „${m.name}“ übernommen`, {
+          // what is still to be found comes only once
+          loot: q.script.length || q.gauges.length || q.loot.length ? q.loot : this.fresh(m.loot),
+          items,
+          gauges,
+          script: m.script,
+          fired,
+        });
+        return true;
+      }
+      case 'gauge': {
+        const g = q.gauges.find((o) => o.id === op.id);
+        if (!g) return false;
+        const by = num(op.by, -99, 99) ?? 0;
+        const was = valueOf(g, q.round);
+        const now = Math.max(0, was + by);
+        const all = typeof op.all === 'boolean' ? op.all : g.all;
+        if (now === was && all === g.all) return true;
+        const said = [now !== was && String(now), all !== g.all && (all ? 'für alle' : 'nur für den DM')].filter(Boolean).join(', ');
+        const to = { ...g, base: now - (q.round - 1) * g.per, all };
+        this.step(a, `${g.name}: ${said}`, { gauges: q.gauges.map((o) => (o === g ? to : o)) });
+        return true;
+      }
+      case 'event':
+        return this.fire(a, op.id, op.skip === true, Array.isArray(op.counts) ? op.counts : []);
     }
     return false;
+  }
+  /** An event happens, or the DM passes it over. All of it is one step, so one step back undoes it. */
+  private fire(a: Actor, id: string, skip: boolean, counts: unknown[]): boolean | string {
+    const { q } = this;
+    const e = q.script.find((o) => o.id === id);
+    if (!e) return false;
+    const times = q.fired[id]?.n ?? 0;
+    const fired = { ...q.fired, [id]: { n: times + (skip ? 0 : 1), at: clock(q, e.when) } };
+    if (skip) {
+      this.step(a, `${e.name}: ausgelassen`, { fired });
+      return true;
+    }
+    let next: Quest = { ...q, fired };
+    next.figs = q.figs.map((f) => {
+      const v = e.values.find((o) => f.side === 'monster' && goesBy(f, o.name));
+      if (!v || !f.hp) return f;
+      const max = Math.max(1, f.max + Math.max(0, v.hp));
+      return { ...f, ...v.to, max, hp: Math.max(0, Math.min(max, f.hp + v.hp)) };
+    });
+    for (const d of e.doors) next = { ...next, ...this.doored(next, d.key, d.to) };
+    const blocks = [...next.blocks.filter((k) => !e.free.includes(k)), ...e.blocks];
+    next = { ...next, blocks: [...new Set(blocks)].slice(-200) };
+    if (next.fog) for (const at of e.reveal) next = uncover(next, sight(next.board, at), true);
+    const items = e.items.map((d) => {
+      const i = this.laid(d);
+      return { ...i, hid: ITEMS[i.kind]![3] && squares(i).some((s) => isOpen(next, s)) ? undefined : true };
+    });
+    next = { ...next, items: [...next.items, ...items].slice(0, 200) };
+    let left = 0; // found no square
+    e.spawn.forEach((s, nth) => {
+      // a condition counts for how the board was before
+      const n = num(counts[nth], 0, 20) ?? (s.when && !holds(q, s.when) ? 0 : coming({ ...next, fired: q.fired }, e, s));
+      for (let k = 0; k < n; k++) {
+        const at = freeNear(next, s.at[k % s.at.length]!);
+        if (!at || next.figs.length >= 2 * MAX_FIGS || next.figs.filter((f) => !f.hid).length >= MAX_FIGS) {
+          left++;
+          continue;
+        }
+        const f = { ...this.fromRow(s.row), at, from: e.id };
+        next = { ...next, figs: [...next.figs, isOpen(next, at) ? shown(f, next.figs) : f] };
+      }
+    });
+    const gauges = next.gauges.map((g) => {
+      const c = e.gauges.find((o) => o.id === g.id);
+      if (!c) return g;
+      const value = Math.max(0, (c.to ?? valueOf(g, q.round)) + (c.by ?? 0));
+      return { ...g, base: value - (q.round - 1) * g.per, text: c.text ?? g.text, all: c.all ?? g.all };
+    });
+    const { figs, doors, open } = next;
+    if (e.scene) next.scene = this.scene(e.scene);
+    this.step(a, `${e.name}${left ? `, ${left} ohne Platz` : ''}`, {
+      fired,
+      figs,
+      doors,
+      open,
+      blocks: next.blocks,
+      items: next.items,
+      gauges,
+      scene: next.scene,
+    });
+    return left ? `Für ${left} Monster war kein Feld frei. Stell sie von Hand auf.` : true;
+  }
+  /** A monster as an adventure describes it, covered and without a square. */
+  private fromRow(f: Record<string, unknown>): Fig {
+    const base = this.monster(String(f.art), [], true);
+    const value = (key: string, was: number) => num(f[key], 0, 20) ?? was;
+    const hp = Math.max(1, value('kraft', base.hp));
+    return {
+      ...base,
+      id: 'm' + randomUUID().slice(0, 6), // several are made before any of them is on the board
+      ...{ hp, max: hp, name: text(f.name, 24) || base.name, note: text(f.notiz, 300) || undefined },
+      ...{ mind: value('intelligenz', base.mind), move: value('bewegung', base.move) },
+      ...{ attack: value('angriff', base.attack), defend: value('abwehr', base.defend) },
+    };
+  }
+  private laid(d: Record<string, unknown>): Item {
+    const edge = /tuer$/.test(String(d.art)) ? String(d.kante) : undefined;
+    const i = this.thing(String(d.art), edge ? sides(edge)[0] : squareOf(d.feld)!, edge, d.name);
+    return {
+      ...i,
+      hid: true,
+      w: num(d.breit, 1, 6) ?? 1,
+      h: num(d.hoch, 1, 6) ?? 1,
+      note: text(d.notiz, 300) || undefined,
+      counts: text(d.anzeige, 30) || undefined,
+    };
+  }
+  private scene(s: Omit<Scene, 'id'>): Scene {
+    return { ...s, id: (this.q.scene?.id ?? 0) > Date.now() ? this.q.scene!.id + 1 : Date.now() };
+  }
+  private fresh(loot: Good[]) {
+    return loot.map((g) => ({ ...g, id: 'g' + randomUUID().slice(0, 6) }));
+  }
+  /** One of a thing on its way: to a hero, onto the board, or gone. */
+  private give(a: Actor, id: string, to: string): boolean | string {
+    const { q } = this;
+    const from = q.figs.find((f) => f.bag?.some((g) => g.id === id));
+    const floor = a.dm ? q.items.find((i) => i.good?.id === id) : undefined;
+    const found = a.dm ? q.loot.find((g) => g.id === id) : undefined;
+    const g = from?.bag!.find((o) => o.id === id) ?? floor?.good ?? found;
+    if (!g) return 'Das ist nicht mehr da.';
+    const hero = q.figs.find((f) => f.id === to && f.side === 'held');
+    const at = to === 'feld' ? (from ? from.at : (g.at ?? null)) : null;
+    if (!hero && to !== 'weg' && !at) return to === 'feld' ? 'Dafür fehlt ein Feld auf dem Brett.' : false;
+    if (hero === from && from) return true;
+    // out of a bag one at a time, what was found together stays together
+    const one = from && g.n > 1;
+    const { at: _, counts, ...rest } = g;
+    const moved: Good = {
+      ...rest,
+      n: one ? 1 : g.n,
+      ...(counts && !hero ? { counts } : {}),
+      ...(one ? { id: this.fresh([g])[0]!.id } : {}),
+    };
+    let figs = q.figs.map((f) => (f === from ? { ...f, bag: taken(f.bag!, id, !!one) } : f));
+    if (hero) {
+      if ((hero.bag?.length ?? 0) >= 40) return `${hero.name} trägt schon genug.`;
+      figs = figs.map((f) => (f.id === hero.id ? { ...f, bag: added(f.bag, moved) } : f));
+    }
+    let items = q.items.filter((i) => i !== floor);
+    if (at) {
+      const hid = isOpen(q, at) ? undefined : true;
+      items = [...items, { ...this.thing('ding', at, undefined, g.name), hid, good: moved }];
+    }
+    const what = hero ? `${hero.name} bekommt: ${g.name}` : at ? `${g.name} liegt auf ${nameOf(at)}` : `${g.name} ist weg`;
+    this.step(a, what, {
+      ...{ figs, items, loot: q.loot.filter((o) => o !== found) },
+      gauges: hero && counts ? this.counted(g, 1) : q.gauges,
+      ...(hero
+        ? { scene: this.scene({ title: g.name, ...(g.text ? { text: g.text } : {}), sign: g.name, look: 'gegenstand', hero: hero.id }) }
+        : {}),
+    });
+    return true;
+  }
+  /** A thing that belongs to a display moves it. */
+  private counted(i: { counts?: string }, by: number) {
+    return this.q.gauges.map((g) => (g.id === i.counts ? { ...g, base: g.base + by } : g));
   }
   /** A door as the DM wants it, whatever stood in that wall before. */
   private setDoor(a: Actor, key: string, to: 'offen' | 'zu' | 'geheim' | 'weg'): boolean {
     const { q } = this;
     if (!['offen', 'zu', 'geheim', 'weg'].includes(to)) return false;
+    const next = this.doored(q, key, to);
+    const kind = next.items.find((i) => i.edge === key)?.kind ?? q.items.find((i) => i.edge === key)?.kind;
+    const said = { offen: 'offen', zu: 'zu', geheim: 'ist geheim', weg: 'entfernt' }[to];
+    this.step(a, `${kind === 'geheimtuer' ? 'Geheimtür' : 'Tür'} ${sides(key).map(nameOf).join('/')} ${said}`, next);
+    return true;
+  }
+  private doored(q: Quest, key: string, to: 'offen' | 'zu' | 'geheim' | 'weg') {
     const old = q.items.find((i) => i.edge === key);
     const dark = !sides(key).some((s) => isOpen(q, s));
     const kind = to === 'geheim' ? 'geheimtuer' : (old?.kind ?? 'tuer');
@@ -848,15 +1101,12 @@ export class QuestBoard {
     const hid = to === 'geheim' || dark || undefined;
     const door = { ...(old ?? this.thing(kind, sides(key)[0], key)), kind, hid };
     const rest = q.items.filter((i) => i !== old);
-    const where = sides(key).map(nameOf).join('/');
-    const said = { offen: 'offen', zu: 'zu', geheim: 'ist geheim', weg: 'entfernt' }[to];
-    this.step(a, `${kind === 'geheimtuer' ? 'Geheimtür' : 'Tür'} ${where} ${said}`, {
+    return {
       doors: to === 'offen' ? [...new Set([...q.doors, key])].slice(-200) : q.doors.filter((k) => k !== key),
       items: to === 'weg' ? rest : [...rest, door],
       unsure: q.unsure.filter((u) => u !== key && u !== old?.id),
       gone: this.goneWith(key, to === 'weg'),
-    });
-    return true;
+    };
   }
   /** Null, or what is wrong with it. */
   addMap(raw: unknown): string | null {

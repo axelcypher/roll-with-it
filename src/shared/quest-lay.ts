@@ -1,5 +1,6 @@
 /** Furniture without a form: the size comes from what it is, the way it lies from the walls around it. */
 import { FURNITURE, H, ITEMS, type Item, type Quest, W, isWall, roomAt, squares } from './quest.ts';
+import { THINGS_DRAWN } from './quest-objects.ts';
 
 type Square = [number, number];
 export interface Piece {
@@ -33,24 +34,30 @@ export const LAID: Piece[] = [
   { ...small('Möbel', 'moebel'), brief: 'Anderes' },
   small('Notiz', 'notiz'),
 ];
+/** Things of single adventures. */
+export const MORE_LAID: Piece[] = THINGS_DRAWN.map(({ name, kind, w, h }) => ({ name, kind, w, h }));
 /** The name a piece carries on the board: none if it says no more than its kind. */
-export const ownName = (p: Piece) => (FURNITURE.includes(p.name) ? p.name : '');
+export const ownName = (p: Piece) => (FURNITURE.includes(p.name) || MORE_LAID.includes(p) ? p.name : '');
 export const labelOf = (i: Pick<Item, 'kind' | 'name'>) => i.name || ITEMS[i.kind]![1];
 /** Whether pulling at a corner makes it larger. */
-export const grows = (i: Item) => !i.edge && ['moebel', 'unbekannt', 'treppe'].includes(i.kind);
+export const grows = (i: Item) => !i.edge && ['moebel', 'unbekannt', 'treppe', 'ding'].includes(i.kind);
 
 export type Box = Pick<Item, 'at' | 'w' | 'h'>;
 const within = ({ at: [x, y], w, h }: Box) => x >= 0 && y >= 0 && x + w <= W && y + h <= H;
 /** Below 0: it does not go there. More for every square of a side that stands at a wall. */
-function score(q: Quest, b: Box, self?: string): number {
+function score(q: Quest, b: Box, kind: string, self?: string): number {
   if (!within(b)) return -1;
   const mine = squares(b as Item);
   const room = roomAt(q.board, ...mine[0]!);
   if (mine.some((s) => roomAt(q.board, ...s) !== room)) return -1;
+  // small things may lie on furniture
+  const over = kind === 'ding';
   const taken = new Set([
-    ...q.items.filter((i) => !i.edge && i.kind !== 'notiz' && i.id !== self).flatMap((i) => squares(i).map(String)),
+    ...q.items
+      .filter((i) => !over && !i.edge && !['notiz', 'ding'].includes(i.kind) && i.id !== self)
+      .flatMap((i) => squares(i).map(String)),
     ...q.blocks,
-    ...q.figs.filter((f) => f.hp > 0 && f.at).map((f) => f.at!.join()),
+    ...(over ? [] : q.figs).filter((f) => f.hp > 0 && f.at).map((f) => f.at!.join()),
   ]);
   if (mine.some((s) => taken.has(String(s)))) return -1;
   const wall = (s: Square, n: Square) => n[0] < 0 || n[1] < 0 || n[0] >= W || n[1] >= H || isWall(q.board, s, n);
@@ -66,7 +73,7 @@ function score(q: Quest, b: Box, self?: string): number {
   return 10 + most * 2;
 }
 /** The best free place at a square or right beside it; null: there is none. */
-export function lay(q: Quest, a: Pick<Piece, 'w' | 'h'>, [x, y]: Square): Box | null {
+export function lay(q: Quest, a: Pick<Piece, 'w' | 'h'> & { kind?: string }, [x, y]: Square): Box | null {
   const ways = a.w === a.h ? [[a.w, a.h] as const] : [[a.w, a.h] as const, [a.h, a.w] as const];
   let best: Box | null = null;
   let top = 0;
@@ -76,7 +83,7 @@ export function lay(q: Quest, a: Pick<Piece, 'w' | 'h'>, [x, y]: Square): Box | 
         const b: Box = { at: [x - dx, y - dy], w, h };
         if (roomAt(q.board, ...b.at) !== roomAt(q.board, x, y)) continue;
         const on = dx >= 0 && dy >= 0 && dx < w && dy < h;
-        const n = score(q, b) - Math.hypot(dx - (w - 1) / 2, dy - (h - 1) / 2) * 0.4 - (on ? 0 : 6);
+        const n = score(q, b, a.kind ?? 'moebel') - Math.hypot(dx - (w - 1) / 2, dy - (h - 1) / 2) * 0.4 - (on ? 0 : 6);
         if (n > top) [best, top] = [b, n];
       }
   return best;
@@ -89,7 +96,7 @@ export function fit(q: Quest, i: Item, want: Box): Box | null {
     for (let dx = -2; dx <= 2; dx++) {
       const b: Box = { ...want, at: [want.at[0] + dx, want.at[1] + dy] };
       const d = Math.hypot(dx, dy);
-      if (d < near && score(q, b, i.id) >= 0) [best, near] = [b, d];
+      if (d < near && score(q, b, i.kind, i.id) >= 0) [best, near] = [b, d];
     }
   return best;
 }
@@ -103,7 +110,7 @@ export function stretch(q: Quest, i: Item, east: boolean, south: boolean, [px, p
     for (let w = 1; w <= Math.max(1, Math.min(6, Math.round(ww))); w++) {
       const b: Box = { at: [east ? x0 : x1 - w, south ? y0 : y1 - h], w, h };
       const d = Math.hypot(w - ww, h - hh);
-      if (d < near && score(q, b, i.id) >= 0) [best, near] = [b, d];
+      if (d < near && score(q, b, i.kind, i.id) >= 0) [best, near] = [b, d];
     }
   return best;
 }

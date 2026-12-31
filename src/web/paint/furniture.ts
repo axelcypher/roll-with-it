@@ -1,9 +1,9 @@
 /** Furniture and traps from above, drawn for this app and lying down; what stands upright is turned. */
-const R = (x: number, y: number, w: number, h: number, f: string, r = 0.06) =>
+export const R = (x: number, y: number, w: number, h: number, f: string, r = 0.06) =>
   `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${f}" stroke="#1a0f08" stroke-width=".06"/>`;
-const P = (d: string, s = '#452712', w = 0.06, f = 'none') =>
+export const P = (d: string, s = '#452712', w = 0.06, f = 'none') =>
   `<path d="${d}" stroke="${s}" stroke-width="${w}" fill="${f}" stroke-linecap="round" stroke-linejoin="round"/>`;
-const C = (x: number, y: number, r: number, f: string) =>
+export const C = (x: number, y: number, r: number, f: string) =>
   `<circle cx="${x}" cy="${y}" r="${r}" fill="${f}" stroke="#1a0f08" stroke-width=".05"/>`;
 const WOOD = '#8a5527';
 const DRAWN: Record<string, [w: number, h: number, picture: string]> = {

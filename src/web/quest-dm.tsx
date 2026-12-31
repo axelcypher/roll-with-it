@@ -1,7 +1,7 @@
 /** The page of the DM: everything in sight at once, one or two taps for what happens all the time, the rare things under "Mehr". */
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { outcome, title } from '../shared/quest-dice.ts';
-import { type Box, LAID, type Piece, fit, grows, labelOf, lay, ownName, wallsAt } from '../shared/quest-lay.ts';
+import { type Box, LAID, MORE_LAID, type Piece, fit, grows, labelOf, lay, ownName, wallsAt } from '../shared/quest-lay.ts';
 import { HIRED, MORE, SKILLS, skillsOf } from '../shared/quest-monsters.ts';
 import {
   FIRST_BOX,
@@ -22,10 +22,12 @@ import {
   sides,
   squareOf,
   squares,
+  stacked,
   strikes,
+  usesOf,
 } from '../shared/quest.ts';
 import { useStored } from './common.ts';
-import { TRAPS, furniture } from './paint/furniture.ts';
+
 import { Result, useFresh } from './quest-dice.tsx';
 import { type Hit, QuestMap, type Sq } from './quest-map.tsx';
 import {
@@ -45,7 +47,7 @@ import {
   type Send,
   Shots,
   Sides,
-  THINGS,
+  drawing,
   Wants,
   called,
   faceOf,
@@ -59,14 +61,17 @@ import {
   usePhotos,
   useStory,
 } from './quest-parts.tsx';
+import { dueNow, whenText } from '../shared/quest-script.ts';
+import { Bag, GiveCard, Loot } from './quest-goods.tsx';
 import { RuleSets } from './quest-rules.tsx';
+import { EventCard, EventList, ScriptBar, UsesList } from './quest-script.tsx';
 import { BackIcon, BookIcon, CameraIcon, Crest, DiceIcon, Divider, Ring, Sign, SwordIcon, Torch, TrimDefs } from './quest-trim.tsx';
 import './quest.css';
 import './quest-dm.css';
 import './quest-trim.css';
 
 type Pick = { fig: string; moved?: boolean } | { item: string } | { sq: Sq; x: number; y: number } | { wall: string } | null;
-type Panel = '' | 'wurf' | 'arten' | 'angriff' | 'werte' | 'mehr' | 'zuege' | 'foto';
+type Panel = '' | 'wurf' | 'arten' | 'angriff' | 'werte' | 'mehr' | 'zuege' | 'foto' | 'ablauf' | 'ereignis' | 'truhen' | 'geben' | 'dinge';
 
 const Icon = ({ d, name }: { d: string; name?: string }) => (
   <svg class={name} viewBox="0 0 24 24" aria-hidden="true">
@@ -194,13 +199,7 @@ const Line = ({ label, ...field }: { label: string; value: string; send: (v: str
 );
 const Picture = ({ p }: { p: Piece }) => (
   <svg class="dingbild" viewBox={`0 0 ${p.w} ${p.h}`} aria-hidden="true">
-    {p.kind === 'moebel' ? (
-      <g dangerouslySetInnerHTML={{ __html: furniture(p.name, p.w, p.h) }} />
-    ) : p.kind === 'geroell' ? (
-      <path d={RUBBLE} fill="#a79f93" />
-    ) : (
-      <g transform={`scale(${p.w} ${p.h})`} dangerouslySetInnerHTML={{ __html: TRAPS[p.name] ?? THINGS[p.kind] ?? '' }} />
-    )}
+    {p.kind === 'geroell' ? <path d={RUBBLE} fill="#a79f93" /> : <g dangerouslySetInnerHTML={{ __html: drawing(p) }} />}
   </svg>
 );
 
@@ -219,6 +218,8 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
   const [more, setMore] = useState<'' | 'tot' | 'hid'>('');
   const [whole, setWhole] = useState(false);
   const [refit, setRefit] = useState(0);
+  const [event, setEvent] = useState(''); // the one that is open
+  const [good, setGood] = useState(''); // on its way to somebody
   const [first, setFirst] = useState(''); // the monster whose move comes next
   const [say, setSay] = useState<{ text: string; n: number } | null>(null);
   const [lens, setLens] = useState<'' | 'zwischendurch' | 'zug'>(''); // the camera is open, and for what
@@ -255,12 +256,16 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
     setPick({ item: made.id });
   }, [q.items]);
 
+  const read = (id: string) => (setPick(null), setAdding(''), setEvent(id), setPanel('ereignis'));
+  const hand = (id: string) => (setPick(null), setAdding(''), setGood(id), setPanel('geben'));
   const shut = () => (setPick(null), setPanel(''), setAdding(''), setPlus([0, 0]));
   const fig = pick && 'fig' in pick ? q.figs.find((f) => f.id === pick.fig) : undefined;
   const item = pick && 'item' in pick ? q.items.find((i) => i.id === pick.item) : undefined;
   const wall = pick && 'wall' in pick ? pick.wall : '';
   const sq = pick && 'sq' in pick ? pick.sq : null;
-  const panel = ['werte', 'angriff'].includes(asked) && !fig && !item && !wall ? '' : asked;
+  const opened = q.script.find((e) => e.id === event);
+  const lost = (['werte', 'angriff'].includes(asked) && !fig && !item && !wall) || (asked === 'ereignis' && !opened);
+  const panel = lost ? '' : asked;
   const busy = !!(fig || item || wall || sq || panel || adding);
   // once there is room below again, the overview is back at its top
   useEffect(() => {
@@ -360,7 +365,9 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
       if (doorAt(known.key)?.hid || q.unsure.includes(known.key) || q.unsure.includes(doorAt(known.key)?.id ?? '')) return;
       return act({ type: 'door', key: known.key, to: open ? 'zu' : 'offen' });
     }
-    const thing = [...q.items].reverse().find((i) => !i.edge && squares(i).some((s) => s.join() === at.join()));
+    const thing = stacked(q.items)
+      .reverse()
+      .find((i) => !i.edge && squares(i).some((s) => s.join() === at.join()));
     if (thing && (!fig || solid(at))) return setPick({ item: thing.id });
     if (fig && pick && 'fig' in pick && !pick.moved && alive(fig)) {
       if (solid(at)) return tell(`${nameOf(at)} ist besetzt`);
@@ -416,9 +423,20 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
     />
   );
 
+  const due = dueNow(q);
   const news = hasNews(q, up, problem, photos);
   // when something else stands below, the second half of a double tap does not count for it
-  const shows = [panel, adding, JSON.stringify(pick), now?.id, q.turn, q.want, news, fig && foes(fig).map((o) => o.by && o.o.id)].join('|');
+  const shows = [
+    panel,
+    panel && event,
+    adding,
+    JSON.stringify(pick),
+    now?.id,
+    q.turn,
+    q.want,
+    news,
+    fig && foes(fig).map((o) => o.by && o.o.id),
+  ].join('|');
   const lock = useRef({ shows, plan: !!now, until: 0 });
   useLayoutEffect(() => {
     if (lock.current.shows === shows) return;
@@ -499,7 +517,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
         {q.items.map((i) => (
           <button key={i.id} class="zeile2" onClick={() => (setPanel(''), setPick(i.edge ? { wall: i.edge } : { item: i.id }))}>
             <span>{labelOf(i)}</span>
-            <small>{[nameOf(i.at), i.hid ? 'verdeckt' : 'sichtbar', i.note].filter(Boolean).join(', ')}</small>
+            <small>{[nameOf(i.at), i.used && usesOf(i)?.[0], i.hid ? 'verdeckt' : 'sichtbar', i.note].filter(Boolean).join(', ')}</small>
           </button>
         ))}
         <h2>Ansicht</h2>
@@ -657,7 +675,9 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
                   onInput={(e) => setSpell(e.currentTarget.value)}
                 />
               </form>
-              <Line label="Ausrüstung" long maxLength={600} value={f.gear ?? ''} send={(gear) => set(f, { gear })} />
+              <h2>Gegenstände</h2>
+              <Bag q={q} f={f} act={act} />
+              <Line label="Ausrüstung, frei geschrieben" long maxLength={600} value={f.gear ?? ''} send={(gear) => set(f, { gear })} />
             </>
           )}
           <Line label="Name" maxLength={24} value={f.name} send={(name) => set(f, { name })} />
@@ -800,6 +820,9 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
     </>
   );
   const itemPanel = (i: Item) => {
+    const use = usesOf(i);
+    const here = q.loot.filter((g) => g.at && squares(i).some((s) => s.join() === g.at!.join()));
+    const counts = q.gauges.find((g) => g.id === i.counts);
     const doubt = q.unsure.includes(i.id);
     return (
       <>
@@ -809,6 +832,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
             {doubt && <span class="wichtig">Vom Foto, nicht sicher. </span>}
             {i.hid && 'Nur du siehst es. '}
             {i.note ? `${i.note} ` : ''}
+            {counts && !i.used && `${use ? use[1] : 'Entfernen'} zählt bei „${counts.name}“. `}
             {grows(i) ? 'Ziehen versetzt, an der Ecke ziehen ändert die Größe.' : 'Zum Versetzen ziehen.'}
           </>,
         )}
@@ -845,11 +869,22 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
             </div>
           </div>
         )}
+        {here.length > 0 && <Loot all={here} pick={hand} />}
         <div class="tasten">
           {back}
+          {i.good && (
+            <button class="los" onClick={() => hand(i.good!.id)}>
+              Geben
+            </button>
+          )}
           {doubt && (
             <button class="los" onClick={() => check(i.id, true)}>
               Stimmt so
+            </button>
+          )}
+          {use && !doubt && (
+            <button class={i.used ? '' : 'los'} onClick={() => act({ type: 'use', id: i.id, on: !i.used })}>
+              {use[i.used ? 2 : 1]}
             </button>
           )}
           {i.w !== i.h && (
@@ -995,6 +1030,10 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
                 <span>Tür</span>
               </button>
             )}
+            <button onClick={() => setPanel('dinge')}>
+              <Picture p={MORE_LAID[0]!} />
+              <span>Mehr</span>
+            </button>
             {LAID.map((p) => (
               <button key={p.name} onClick={() => lying(p, at)}>
                 <Picture p={p} />
@@ -1154,6 +1193,13 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
     <div class="tasten hinweis" role={problem || photos.left ? 'alert' : 'status'}>
       <News {...{ q, up, problem, photos, act }} />
     </div>
+  ) : due.length ? (
+    <div class="tasten hinweis" role="status">
+      <p>{due.length > 1 ? `${due.length} Ereignisse fällig` : `Fällig: ${due[0]!.name}`}</p>
+      <button class="los" onClick={() => read(due[0]!.id)}>
+        Ansehen
+      </button>
+    </div>
   ) : dim.length ? (
     <div class="tasten hinweis">
       <p>{dim.map((f) => f.name).join(', ')} im Dunkeln</p>
@@ -1236,6 +1282,51 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
         </>
       );
     if (panel === 'zuege' && q.plan) return movesPanel();
+    if (panel === 'ablauf')
+      return (
+        <>
+          {top('Texte und Ereignisse', 'Tipp eins an, dann kannst du es vorlesen und auslösen')}
+          <EventList q={q} act={act} open={read} />
+        </>
+      );
+    const giving = [...q.loot, ...q.items.flatMap((i) => i.good ?? [])].find((g) => g.id === good);
+    if (panel === 'geben' && giving)
+      return (
+        <>
+          {top(giving.name, 'Wer bekommt es? Alle sehen es dann kurz auf ihrer Seite')}
+          <GiveCard q={q} g={giving} act={act} close={shut} />
+        </>
+      );
+    if (panel === 'dinge' && sq)
+      return (
+        <>
+          {top(`Mehr Dinge für ${nameOf(sq)}`, 'Viele haben zwei Zustände, etwa zu und offen')}
+          <div class="viel regal">
+            <div class="alle">
+              {MORE_LAID.map((p) => (
+                <button key={p.name} onClick={() => (setPanel(''), lying(p, sq))}>
+                  <Picture p={p} />
+                  <span>{p.name}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </>
+      );
+    if (panel === 'truhen')
+      return (
+        <>
+          {top('Truhen und Fallen', 'Offene Truhen und ausgelöste Fallen sehen alle auf dem Brett')}
+          <UsesList q={q} act={act} look={(id) => (setPanel(''), setPick({ item: id }))} />
+        </>
+      );
+    if (panel === 'ereignis' && opened)
+      return (
+        <>
+          {top(opened.name, whenText(q, opened.when, opened.every))}
+          <EventCard q={q} e={opened} act={act} back={back} close={shut} />
+        </>
+      );
     if (adding)
       return (
         <>
@@ -1271,7 +1362,9 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
   const lines = Number(!!hint) + Number(!!now || (!q.plan && !!turning));
   return (
     <div
-      class={['hq dm', light && 'light', busy && 'tut', panel === 'mehr' && 'gross'].filter(Boolean).join(' ')}
+      class={['hq dm', light && 'light', busy && 'tut', ['mehr', 'ablauf', 'ereignis', 'dinge'].includes(panel) && 'gross']
+        .filter(Boolean)
+        .join(' ')}
       style={`--zeilen:${lines}`}
     >
       <TrimDefs />
@@ -1322,6 +1415,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
         </div>
       </QuestMap>
       <main>
+        <ScriptBar q={q} act={act} open={read} list={(to) => (setPick(null), setAdding(''), setPanel(to))} hand={hand} />
         <section class="helden" aria-label="Helden">
           {heroes.map((f) => stone(f))}
         </section>

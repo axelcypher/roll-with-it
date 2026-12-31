@@ -19,7 +19,10 @@ import {
   sides,
 } from '../shared/quest.ts';
 import { api, sayError, uid } from './common.ts';
+import { THINGS_DRAWN } from '../shared/quest-objects.ts';
 import { FACES } from './paint/faces.js';
+import { TRAPS, furniture } from './paint/furniture.ts';
+import { objectPicture } from './paint/objects.ts';
 import { KindOptions } from './quest-rules.tsx';
 
 export type Act = (op: QuestOp) => void;
@@ -287,7 +290,8 @@ export function spotOf(q: Quest, id: string): { label: string; where: string; bo
 /** What a flat piece can be: furniture and traps by their name. */
 const PIECES: Record<string, Partial<Item>> = {
   ...Object.fromEntries(FURNITURE.map((name) => [name, { kind: /falle|grube|schlag/.test(name) ? 'falle' : 'moebel', name }])),
-  ...Object.fromEntries(['truhe', 'treppe', 'moebel', 'falle', 'unbekannt'].map((kind) => [ITEMS[kind]![1], { kind, name: '' }])),
+  ...Object.fromEntries(THINGS_DRAWN.map(({ name, kind }) => [name, { kind, name }])),
+  ...Object.fromEntries(['truhe', 'treppe', 'moebel', 'falle', 'ding', 'unbekannt'].map((kind) => [ITEMS[kind]![1], { kind, name: '' }])),
 };
 export const Pieces = ({ i, act }: { i: Item; act: Act }) => {
   const now = i.name || ITEMS[i.kind]![1];
@@ -320,10 +324,24 @@ export const THINGS: Record<string, string> = {
     '<rect x=".1" y=".2" width=".8" height=".62" rx=".05" fill="#7a2f3d" stroke="#1d1116" stroke-width=".06"/><path d="M.1 .44H.9M.26 .2V.82M.74 .2V.82" stroke="#f0b745" stroke-width=".07"/><rect x=".41" y=".36" width=".18" height=".22" fill="#f0b745" stroke="#1d1116" stroke-width=".04"/>',
   kamin:
     '<rect x=".04" y=".06" width=".92" height=".88" fill="#8b8172" stroke="#1d1116" stroke-width=".05"/><rect x=".16" y=".2" width=".68" height=".64" fill="#140b08"/><path d="M.24 .8C.2 .6 .34 .56 .36 .36C.46 .46 .46 .54 .5 .56C.52 .46 .58 .4 .62 .3C.7 .5 .8 .6 .76 .8Z" fill="#ee7a26"/><path d="M.36 .8C.36 .68 .46 .66 .48 .56C.58 .64 .64 .7 .64 .8Z" fill="#ffd25a"/>',
+  ding: '<circle cx=".5" cy=".5" r=".3" fill="#c98a4b" stroke="#1d1116" stroke-width=".06"/><path d="M.38 .42C.42 .34 .5 .32 .56 .33" fill="none" stroke="#f6e9d2" stroke-width=".06"/>',
   unbekannt:
     '<rect x=".1" y=".1" width=".8" height=".8" rx=".08" fill="#2a2338" stroke="#c2ad91" stroke-width=".05" stroke-dasharray=".12 .08"/>',
   notiz:
     '<path d="M.2 .12H.8V.8C.7 .92 .3 .72 .2 .86Z" fill="#f0deb4" stroke="#1d1116" stroke-width=".05"/><path d="M.32 .32H.68M.32 .46H.68M.32 .6H.56" stroke="#7a4128" stroke-width=".06"/>',
+};
+
+const OPEN =
+  '<path d="M.14 .1H.86L.9 .36H.1Z" fill="#5c222d" stroke="#1d1116" stroke-width=".06"/><path d="M.28 .1L.26 .36M.72 .1L.74 .36" stroke="#f0b745" stroke-width=".06"/><rect x=".1" y=".36" width=".8" height=".5" rx=".05" fill="#7a2f3d" stroke="#1d1116" stroke-width=".06"/><rect x=".17" y=".41" width=".66" height=".2" rx=".03" fill="#0d0709"/><path d="M.26 .64V.86M.74 .64V.86" stroke="#f0b745" stroke-width=".07"/>';
+const SPRUNG =
+  '<path d="M.18 .18L.82 .82M.82 .18L.18 .82" fill="none" stroke="#1a0f08" stroke-width=".2" stroke-linecap="round"/><path d="M.18 .18L.82 .82M.82 .18L.18 .82" fill="none" stroke="#ff7a5c" stroke-width=".1" stroke-linecap="round"/>';
+/** What lies on the board, in squares. An open chest and a trap that went off look like it. */
+export const drawing = (i: Pick<Item, 'kind' | 'name' | 'w' | 'h' | 'used'>, trap = TRAPS[i.name]): string => {
+  const own = i.kind === 'moebel' || i.kind === 'ding' ? objectPicture(i.name, i.w, i.h, i.used) : undefined;
+  if (own) return own;
+  if (i.kind === 'moebel') return furniture(i.name, i.w, i.h);
+  const inside = i.kind === 'truhe' && i.used ? OPEN : (trap ?? THINGS[i.kind] ?? '') + (i.kind === 'falle' && i.used ? SPRUNG : '');
+  return `<g transform="scale(${i.w} ${i.h})">${inside}</g>`;
 };
 
 /** Reads aloud with the voice of the device; nothing leaves it. */
@@ -718,6 +736,15 @@ export function Adventures({ q, act }: { q: QuestView; act: Act }) {
             }
           >
             Aufbauen
+          </button>
+          <button
+            class="link"
+            onClick={() =>
+              confirm(`Nur Texte, Ereignisse und Anzeigen aus „${m.name}“ in das laufende Spiel holen? Brett und Figuren bleiben.`) &&
+              act({ type: 'script', id: m.id })
+            }
+          >
+            Nur Ereignisse
           </button>
         </div>
       ))}

@@ -5,7 +5,10 @@ import type { Broker } from './broker.ts';
 import { DeliveryError, EVENT, type Events, ParamError } from './events.ts';
 import { ACTION_SCHEMA, GUIDE, IDEA_SCHEMA } from './guide.ts';
 import { PAIR_MS } from './auth.ts';
-import { ITEMS, MONSTERS } from '../shared/quest.ts';
+import { SIGNS_OF_GAUGES } from '../shared/quest-script.ts';
+import { THINGS_DRAWN } from '../shared/quest-objects.ts';
+import { ITEMS, LOOKS, MONSTERS } from '../shared/quest.ts';
+import { WHEN } from './quest-script.ts';
 import { QUEST_GUIDE, type QuestBoard } from './quest.ts';
 import type { Table } from './table.ts';
 
@@ -147,19 +150,109 @@ const TOOLS = [
           type: 'array',
           items: object(
             {
-              art: s('Was es ist', { enum: Object.keys(ITEMS) }),
+              art: s(
+                'Was es ist. ding liegt auch auf Möbeln, dort kann man gehen. Eigene Bilder haben als ding oder moebel: ' +
+                  THINGS_DRAWN.map((t) => t.name).join(', ') +
+                  ', auch als Teil des Namens',
+                { enum: Object.keys(ITEMS) },
+              ),
               feld: s('Feld wie C4, bei größeren das links oben. Nicht bei Türen'),
               kante: s('Nur bei Türen: v:x,y ist die Wand rechts neben dem Feld, h:x,y die darunter, x und y ab 0'),
               breit: { type: 'integer', minimum: 1, maximum: 6 },
               hoch: { type: 'integer', minimum: 1, maximum: 6 },
               name: s('Lesen alle, sobald es aufgedeckt ist', { maxLength: 40 }),
               notiz: s('Nur für den DM', { maxLength: 300 }),
+              anzeige: s('id einer Anzeige: Sie zählt eins weiter, wenn der DM das Ding wegnimmt, die Truhe öffnet oder die Falle auslöst'),
             },
             ['art'],
           ),
         },
         tueren: { type: 'array', items: s('Kante einer schon offenen Tür, wie v:9,9') },
         gesperrt: { type: 'array', items: s('Feld, durch das niemand geht, wie C4') },
+        anzeigen: {
+          type: 'array',
+          description: 'Eigene Anzeigen des Szenarios, etwa Glockenschläge 4 von 16. Mit von 1 ist es ein Haken, mit text ein Satz',
+          items: object(
+            {
+              id: s('Kennung, darauf beziehen sich die Ereignisse', { maxLength: 30 }),
+              name: s('Beschriftung. Lesen bei alle auch die Spieler', { maxLength: 30 }),
+              zeichen: s('Bild', { enum: SIGNS_OF_GAUGES }),
+              wert: { type: 'integer', description: 'Wert in Runde 1, sonst 0' },
+              von: { type: 'integer', description: 'Ziel, 0 = keins' },
+              je_runde: { type: 'integer', description: 'Um so viel geht es mit jeder neuen Runde von selbst weiter' },
+              text: s('Ein Satz statt einer Zahl', { maxLength: 120 }),
+              alle: { type: 'boolean', description: 'true: Spieler und Fernseher sehen sie. Sonst nur der DM, er kann es umstellen' },
+            },
+            ['id', 'name'],
+          ),
+        },
+        gegenstaende: {
+          type: 'array',
+          description: 'Was die Helden finden können. Nur der DM sieht es, bis er es einem Helden gibt, dann zeigen es alle Seiten kurz an',
+          items: object(
+            {
+              name: s('Lesen dann alle', { maxLength: 40 }),
+              text: s('Was es kann, lesen dann alle', { maxLength: 200 }),
+              notiz: s('Nur für den DM', { maxLength: 300 }),
+              feld: s('Wo es zu finden ist, etwa das Feld der Truhe'),
+              anzahl: { type: 'integer', description: 'Sonst 1' },
+              verbrauchbar: { type: 'boolean', description: 'Beim Benutzen wird es eins weniger' },
+              heilt: { type: 'integer', description: 'Körperkraft, die ein Benutzen zurückgibt' },
+              anzeige: s('id einer Anzeige, die eins weiter zählt, sobald ein Held es bekommt'),
+              nur_hier: { type: 'boolean', description: 'true: Beim nächsten Abenteuer ist es weg' },
+            },
+            ['name'],
+          ),
+        },
+        ereignisse: {
+          type: 'array',
+          description:
+            'Texte und Ereignisse, nur für den DM. Ist wann erfüllt, meldet die Seite es dem DM. Er liest vor, ändert, löst aus oder lässt aus. Nichts geschieht von selbst',
+          items: object(
+            {
+              id: s('Kennung', { maxLength: 30 }),
+              name: s('Überschrift', { maxLength: 60 }),
+              text: s('Zum Vorlesen', { maxLength: 2000 }),
+              hinweis: s('Regeln und Hinweise für den DM', { maxLength: 800 }),
+              wann: {
+                type: 'object',
+                description: `Alles Genannte muss gelten, ohne wann entscheidet der DM. ${WHEN}`,
+              },
+              jede: { type: 'integer', description: 'Danach wieder nach so vielen Punkten der Anzeige oder Runden, sonst einmal' },
+              monster: {
+                type: 'array',
+                description:
+                  'Wie monster oben, dazu felder (statt feld, reihum), anzahl, mehr (bei jedem Mal so viele mehr), hoechstens (so viele davon leben zugleich) und wenn (wie wann). Ist ein Feld besetzt, gilt das nächste freie im selben Raum oder Gang',
+                items: { type: 'object' },
+              },
+              werte: {
+                type: 'array',
+                description: 'name eines Monsters, dazu angriff, abwehr, bewegung, intelligenz oder kraft_dazu',
+                items: { type: 'object' },
+              },
+              tueren: { type: 'array', description: 'kante, mit zu true fällt sie zu, sonst geht sie auf', items: { type: 'object' } },
+              dinge: { type: 'array', description: 'Wie dinge oben', items: { type: 'object' } },
+              zeigen: object(
+                {
+                  titel: s('Große Zeile', { maxLength: 60 }),
+                  text: s('Ein Satz darunter', { maxLength: 200 }),
+                  bild: s('Name eines Gegenstands oder Möbelstücks mit eigenem Bild, oder eine Monsterart', { maxLength: 40 }),
+                  wirkung: s('Wie es aussieht', { enum: LOOKS }),
+                },
+                ['titel'],
+              ),
+              gesperrt: { type: 'array', items: s('Feld, das gesperrt wird') },
+              frei: { type: 'array', items: s('Gesperrtes Feld, das frei wird') },
+              aufdecken: { type: 'array', items: s('Feld, dessen Raum oder Gang aufgedeckt wird') },
+              anzeigen: {
+                type: 'array',
+                description: 'id, dazu um (Punkte dazu), auf (neuer Wert), text oder alle',
+                items: { type: 'object' },
+              },
+            },
+            ['id', 'name'],
+          ),
+        },
       },
       ['name'],
     ),
