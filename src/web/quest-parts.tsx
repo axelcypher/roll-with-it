@@ -25,6 +25,7 @@ import { FACES } from './paint/faces.js';
 import { TRAPS, furniture } from './paint/furniture.ts';
 import { objectPicture } from './paint/objects.ts';
 import { KindOptions } from './quest-rules.tsx';
+import { Mark } from './quest-words.tsx';
 
 export type Act = (op: QuestOp) => void;
 export const faceOfKind = (kind = '') => (FACES[kind] ? kind : (LIKE[kind] ?? 'Anderes Monster'));
@@ -788,8 +789,9 @@ function AdventureRow({ m, rules, act }: { m: Adventure; rules: string; act: Act
         <button
           class="link"
           onClick={() =>
-            confirm(`Nur Texte, Ereignisse, Anzeigen und Bilder aus „${m.name}“ in das laufende Spiel holen? Brett und Figuren bleiben.`) &&
-            act({ type: 'script', id: m.id })
+            confirm(
+              `Nur Texte, Ereignisse, Anzeigen und Bilder aus „${m.name}“ in das laufende Spiel holen? Brett, Figuren und Besitz bleiben.`,
+            ) && act({ type: 'script', id: m.id })
           }
         >
           Nur Texte holen
@@ -902,6 +904,9 @@ export function History({ q }: { q: QuestView }) {
   return (
     <>
       <h2>Verlauf</h2>
+      <p class="still">
+        <Mark to="gm">Den Verlauf siehst nur du.</Mark>
+      </p>
       <ol class="verlauf">
         {steps.map((s) => (
           <li key={s.id} class={s.undone ? 'weg' : ''}>

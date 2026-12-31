@@ -19,8 +19,8 @@ const MEMORY = 30_000; // characters
 const s = (description: string, more: object = {}) => ({ type: 'string', description, ...more });
 const object = (properties: object, required: string[] = []) => ({ type: 'object', additionalProperties: false, properties, required });
 const SAID = object({
-  fund: s('Zum Vorlesen, wenn etwas zum Vorschein kommt', { maxLength: 1200 }),
-  leer: s('Zum Vorlesen, wenn da nichts ist', { maxLength: 1200 }),
+  fund: s('Nur was wörtlich vorgelesen wird, wenn etwas zum Vorschein kommt', { maxLength: 1200 }),
+  leer: s('Nur was wörtlich vorgelesen wird, wenn da nichts ist', { maxLength: 1200 }),
 });
 
 const EVENING = 'Kennung abend aus lies_tisch oder der Anfrage, damit nichts in einem anderen Spiel landet';
@@ -199,10 +199,13 @@ const TOOLS = [
           items: object({
             feld: s('Irgendein Feld darin. Ohne feld gelten die Texte überall, wo es keine eigenen gibt'),
             name: s('Überschrift', { maxLength: 40 }),
-            aufdecken: s('Wenn der Raum aufgedeckt wird. Nicht nötig, wenn ein Ereignis mit wann aufgedeckt den Text schon hat', {
-              maxLength: 2000,
-            }),
-            notiz: s('Hinweise für den DM', { maxLength: 800 }),
+            aufdecken: s(
+              'Nur was wörtlich vorgelesen wird, wenn der Raum aufgedeckt wird. Nicht nötig, wenn ein Ereignis mit wann aufgedeckt den Text schon hat',
+              {
+                maxLength: 2000,
+              },
+            ),
+            notiz: s('Nur für den DM, nicht zum Vorlesen, auch Hinweise zu den Suchen', { maxLength: 800 }),
             ...Object.fromEntries(searches.map((k) => [k, { ...SAID, description: `Wenn jemand danach sucht: ${SEARCHES[k][0]}` }])),
             besonderes: {
               type: 'array',
@@ -212,7 +215,7 @@ const TOOLS = [
                   name: s('Wie es heißt', { maxLength: 40 }),
                   feld: s('Wo es steht. Gegenstände auf diesem Feld gehören dazu'),
                   ...SAID.properties,
-                  notiz: s('Regeln für den DM', { maxLength: 800 }),
+                  notiz: s('Nur für den DM, nicht zum Vorlesen: Regeln dazu', { maxLength: 800 }),
                 },
                 ['name'],
               ),
@@ -258,8 +261,8 @@ const TOOLS = [
             {
               id: s('Kennung', { maxLength: 30 }),
               name: s('Überschrift', { maxLength: 60 }),
-              text: s('Zum Vorlesen', { maxLength: 2000 }),
-              hinweis: s('Regeln und Hinweise für den DM', { maxLength: 800 }),
+              text: s('Nur was wörtlich vorgelesen wird. Regeln, Geheimnisse und Regie gehören in hinweis', { maxLength: 2000 }),
+              hinweis: s('Nur für den DM, nicht zum Vorlesen: Regeln, Geheimnisse, Regie', { maxLength: 800 }),
               wann: {
                 type: 'object',
                 description: `Alles Genannte muss gelten, ohne wann entscheidet der DM. ${WHEN}`,

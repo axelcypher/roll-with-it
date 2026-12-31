@@ -106,6 +106,10 @@
   font-size: 18px;
   font-weight: 700;
 }
+.dm .takt > span > small {
+  display: block;
+  white-space: nowrap;
+}
 .dm .takt small {
   color: var(--mut);
   font-size: 15px;
@@ -161,24 +165,6 @@
 }
 .dm .ereignis {
   gap: 8px;
-}
-.dm .ereignis .tell {
-  margin: 0;
-  white-space: pre-line;
-  font-size: 23px;
-  user-select: text;
-  -webkit-user-select: text;
-}
-.dm .ereignis .hinw {
-  margin: 0;
-  white-space: pre-line;
-  color: var(--mut);
-  font-size: 17px;
-  line-height: 1.35;
-}
-.dm .ereignis .folge {
-  margin: 0;
-  font-size: 17px;
 }
 .dm .kommt {
   display: flex;

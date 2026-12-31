@@ -856,9 +856,6 @@ body:has(.dm) {
 .dm .zauber button > span {
   font-weight: 700;
 }
-.dm .tell {
-  font-size: 20px;
-}
 .dm .arten5 span {
   hyphens: auto;
   overflow-wrap: anywhere;

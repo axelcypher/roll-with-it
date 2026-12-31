@@ -203,6 +203,17 @@ export function readMap(raw: unknown) {
   };
 }
 
+/** The words a thing has in the adventure now, known by its name. Nothing else of it changes. */
+function reworded(g: Good, from: Good[]): Good {
+  const all = from.filter((o) => o.name === g.name && (o.text || o.note));
+  const now = all.find((o) => o.at && o.at.join() === g.at?.join()) ?? all[0];
+  // several of that name with different words: only the place tells them apart
+  if (!now || (now.at?.join() !== g.at?.join() && all.some((o) => o.text !== now.text || o.note !== now.note))) return g;
+  if (now.text === g.text && now.note === g.note) return g;
+  const { text: _, note: __, ...rest } = g;
+  return { ...rest, ...(now.text ? { text: now.text } : {}), ...(now.note ? { note: now.note } : {}) };
+}
+
 /** How much there is to do. The guess is measured by one evening: 18 monsters in 8 rooms took four heroes about two and a half hours. */
 function sizeOf(m: Exclude<ReturnType<typeof readMap>, string>) {
   const spots = [...m.monster, ...m.dinge].flatMap((o) => (squareOf(o.feld) ? [squareOf(o.feld)!] : []));
@@ -1053,7 +1064,7 @@ export class QuestBoard {
       case 'script': {
         const m = this.map(op.id);
         if (!m) return false;
-        if (!m.script.length && !m.gauges.length && !m.rooms.length && !m.pics.length)
+        if (!m.script.length && !m.gauges.length && !m.rooms.length && !m.pics.length && !m.loot.length)
           return `„${m.name}“ hat keine Texte, Ereignisse und Bilder.`;
         if (m.board !== q.board) return 'Das Abenteuer gehört auf die andere Seite des Bretts.';
         // what was counted and dealt with stays; under way the past is not asked for again
@@ -1062,13 +1073,18 @@ export class QuestBoard {
         // things that count lie on the board already, but do not know it yet
         const items = q.items.map((i) => {
           const d = m.dinge.find((o) => o.art === i.kind && squareOf(o.feld)?.join() === i.at.join() && text(o.name, 40) === i.name);
-          return d && typeof d.anzeige === 'string' ? { ...i, counts: d.anzeige } : i;
+          const good = i.good && reworded(i.good, m.loot);
+          return { ...i, ...(good ? { good } : {}), ...(d && typeof d.anzeige === 'string' ? { counts: d.anzeige } : {}) };
         });
+        // whoever carries something keeps it, only its words are new
+        const words = (all: Fig[]) => all.map((f) => (f.bag ? { ...f, bag: f.bag.map((g) => reworded(g, m.loot)) } : f));
         const next = { ...q, gauges, script: m.script, fired };
         if (q.round > 1 && !q.script.length) for (const e of dueNow(next)) fired[e.id] = { n: 0, at: clock(next, e.when) };
         this.step(a, `Texte und Ereignisse aus „${m.name}“ übernommen`, {
           // what is still to be found comes only once
-          loot: q.script.length || q.gauges.length || q.loot.length ? q.loot : this.fresh(m.loot),
+          loot: q.script.length || q.gauges.length || q.loot.length ? q.loot.map((g) => reworded(g, m.loot)) : this.fresh(m.loot),
+          figs: words(q.figs),
+          away: words(q.away),
           items,
           gauges,
           script: m.script,

@@ -81,6 +81,7 @@ import { EventCard, EventList, ScriptBar, UsesList } from './quest-script.tsx';
 import { BackIcon, BookIcon, CameraIcon, Crest, DiceIcon, Divider, Setting, Sign, SwordIcon, Torch, TrimDefs } from './quest-trim.tsx';
 import './quest.css';
 import './quest-dm.css';
+import { type For, Mark, Words } from './quest-words.tsx';
 import './quest-trim.css';
 
 type Pick = { fig: string; moved?: boolean } | { item: string; at?: Sq } | { sq: Sq; x: number; y: number } | { wall: string } | null;
@@ -228,9 +229,9 @@ const Count = ({
     </div>
   );
 };
-const Line = ({ label, ...field }: { label: string; value: string; send: (v: string) => void; [key: string]: unknown }) => (
+const Line = ({ label, to, ...field }: { label: string; to?: For; value: string; send: (v: string) => void; [key: string]: unknown }) => (
   <label class="text">
-    <span>{label}</span>
+    <span>{to ? <Mark to={to}>{label}</Mark> : label}</span>
     <Field {...field} />
   </label>
 );
@@ -589,7 +590,10 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
           {q.items.map((i) => (
             <button key={i.id} class="zeile2" onClick={() => (setPanel(''), setPick(i.edge ? { wall: i.edge } : { item: i.id }))}>
               <span>{labelOf(i)}</span>
-              <small>{[nameOf(i.at), i.used && usesOf(i)?.[0], i.hid ? 'verdeckt' : 'sichtbar', i.note].filter(Boolean).join(', ')}</small>
+              <small>
+                {[nameOf(i.at), i.used && usesOf(i)?.[0], i.hid ? 'verdeckt' : 'sichtbar'].filter(Boolean).join(', ')}{' '}
+                {i.note && <Mark to="gm">{i.note}</Mark>}
+              </small>
             </button>
           ))}
         </>
@@ -869,7 +873,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
                 Nach Werten: Gold, sobald ein Wert vom Standard abweicht, Boss ab 3 Punkten mehr bei Körperkraft, Angriff und Abwehr
                 zusammen. {q.plain ? 'Das siehst nur du.' : 'Den Ring sehen alle, ausblenden geht unter „Mehr“.'}
               </p>
-              <Line label="Notiz, nur für dich" maxLength={300} value={f.note ?? ''} send={(note) => set(f, { note })} />
+              <Line to="gm" label="Notiz, nur für dich" maxLength={300} value={f.note ?? ''} send={(note) => set(f, { note })} />
               <Kinds f={f} act={act} />
             </>
           )}
@@ -934,9 +938,10 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
             <>
               Angriff&nbsp;{f.attack}, Abwehr&nbsp;{f.defend}
               <br />
-              {[rankOf(q, f) && RANKS[rankOf(q, f)], f.at ? nameOf(f.at) : 'nicht auf dem Brett', f.hid && 'verdeckt', f.note]
+              {[rankOf(q, f) && RANKS[rankOf(q, f)], f.at ? nameOf(f.at) : 'nicht auf dem Brett', f.hid && 'verdeckt']
                 .filter(Boolean)
-                .join(', ')}
+                .join(', ')}{' '}
+              {f.note && <Mark to="gm">{f.note}</Mark>}
             </>
           ),
           <Head f={f} rank={rankOf(q, f)} />,
@@ -1019,8 +1024,8 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
 
   const noteFields = (i: Item) => (
     <>
-      {i.kind !== 'notiz' && <Line label="Name, lesen alle" maxLength={40} value={i.name} send={(name) => alter(i, { name })} />}
-      <Line label="Notiz, nur für dich" maxLength={300} value={i.note ?? ''} send={(note) => alter(i, { note })} />
+      {i.kind !== 'notiz' && <Line to="alle" label="Name, lesen alle" maxLength={40} value={i.name} send={(name) => alter(i, { name })} />}
+      <Line to="gm" label="Notiz, nur für dich" maxLength={300} value={i.note ?? ''} send={(note) => alter(i, { note })} />
     </>
   );
   /** What lies on a square, also under a figure, so that everything stays within reach. */
@@ -1032,7 +1037,11 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
         <span class="still">{but ? 'Hier liegt auch:' : 'Hier liegt:'}</span>
         {all.map((o) => (
           <button key={o.id} class="link" onClick={() => (setPanel(''), setPick({ item: o.id, at: at! }))}>
-            {o.kind === 'notiz' && o.note ? `Notiz: ${o.note.slice(0, 20)}${o.note.length > 20 ? ' …' : ''}` : labelOf(o)}
+            {o.kind === 'notiz' && o.note ? (
+              <Mark to="gm">{`Notiz: ${o.note.slice(0, 20)}${o.note.length > 20 ? ' …' : ''}`}</Mark>
+            ) : (
+              labelOf(o)
+            )}
           </button>
         ))}
       </div>
@@ -1064,7 +1073,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
           <>
             {doubt && <span class="wichtig">Vom Foto, nicht sicher. </span>}
             {i.hid && 'Nur du siehst es. '}
-            {i.note ? `${i.note} ` : ''}
+            {i.note && <Mark to="gm">{i.note} </Mark>}
             {counts && !i.used && `${use ? use[1] : 'Entfernen'} zählt bei „${counts.name}“. `}
             {grows(i) ? 'Ziehen versetzt, an der Ecke ziehen ändert die Größe.' : 'Zum Versetzen ziehen.'}
           </>,
@@ -1171,7 +1180,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
           <>
             {doubt && <span class="wichtig">Vom Foto, nicht sicher. </span>}
             {i?.hid && 'Nur du siehst es. '}
-            {i?.note ? `${i.note} ` : ''}
+            {i?.note && <Mark to="gm">{i.note} </Mark>}
             {known ? sides(key).map(nameOf).join(' und ') : `Zwischen ${sides(key).map(nameOf).join(' und ')}. Was ist hier?`}
           </>,
         )}
@@ -1322,7 +1331,11 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
     <>
       {top('Alle Züge', 'Tipp an, wer als Nächstes dran ist')}
       <div class="viel">
-        {q.plan!.tell && <p class="tell">{q.plan!.tell}</p>}
+        {q.plan!.tell && (
+          <Words to="alle" says="Das sehen alle. Du kannst es auch vorlesen">
+            {q.plan!.tell}
+          </Words>
+        )}
         {left.map((m) => (
           <div key={m.id} class="zauber">
             <button onClick={() => (setFirst(m.id), setPanel(''))}>

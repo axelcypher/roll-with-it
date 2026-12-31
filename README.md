@@ -200,6 +200,10 @@ adventure bring them (`bilder`, each with `name`, `notiz` for the DM and `daten`
 over the board, another takes it off. Before that neither its name nor its address leaves the server for anybody else, and the address
 works only as long as the picture is shown. Pictures put in by hand stay for the next adventure until the DM takes them out.
 
+On the page of the DM every text says whom it is for, by colour, sign and word: to be read aloud (`text`, `aufdecken`, `fund`, `leer`;
+players only hear it), for the DM only (`hinweis`, `notiz`), or seen by everybody (`zeigen`, a public display, the `text` of a thing somebody
+carries). So a text to read aloud holds only what is said word for word, and rules, secrets and directions go into `hinweis` or `notiz`.
+
 Every adventure in the list of the DM shows how long it may take: `dauer` in minutes from the adventure, else a guess from its monsters and rooms,
 and the DM's own number wins over both. Behind "Verwalten" the DM renames an adventure or takes it off the list; what is deleted can be fetched back,
 and a game under way holds a copy of its own.
