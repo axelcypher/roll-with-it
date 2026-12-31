@@ -127,8 +127,9 @@ and nobody says anything while the page is closed. The paid API is never asked d
 ## HeroQuest
 
 `/heroquest` is a page of its own for the board game, made for the phone and independent of the table above. Everybody who
-is signed in as game master or player shares one board: body points, figures on the printed board (front side), open doors
-and blocked squares. Either you move the monsters yourselves and take a photo before and after each round, or Claude or
+is signed in as game master or player shares one board: body points, figures on the printed board, open doors
+and blocked squares. Both sides of the board are there, the front and the caves on its back: choose one for the game or for an
+adventure (`brett`). When a photo shows the other side, nothing changes and the page offers to switch and read it again. Either you move the monsters yourselves and take a photo before and after each round, or Claude or
 Codex does it through the helper on your computer. The app works out which squares a monster may reach and replaces
 moves that break the rules; without a helper simple rules move the monsters. With a photo the helper first reads where the
 figures stand; it also does that when you move the monsters yourselves. A second look then finds doors, furniture, chests,
@@ -148,6 +149,9 @@ the body points and writes it down; one tap takes it back. Real dice and values 
 New monsters start with the values of the rules in use: `Original` as printed, `Fünf Helden` for five players, or a set of your
 own, copied and changed on the page. Changing the rules shows what differs first, can be taken back, and leaves monsters on the
 board alone. The built-in sets are in `src/shared/quest-rules.ts`.
+
+Monsters of other boxes and people who fight for gold are in `src/shared/quest-monsters.ts`. The page and the helpers know how to
+shoot, to attack across a corner and to attack twice; every other ability is only shown as a note.
 
 One person can be the DM, with a code of their own that has nothing to do with the game master above. The DM covers the board,
 uncovers rooms and corridors, prepares monsters, doors, furniture, traps and notes, changes everything while you play and sees

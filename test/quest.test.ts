@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import { Db } from '../src/server/db.ts';
-import { QuestBoard } from '../src/server/quest.ts';
-import { MONSTERS, type Quest, type QuestView, freshQuest, planMoves, pub, roomAt, stops } from '../src/shared/quest.ts';
+import { QuestBoard, readMap } from '../src/server/quest.ts';
+import { MONSTERS, type Quest, type QuestView, diceOf, freshQuest, planMoves, pub, roomAt, stops, strikes } from '../src/shared/quest.ts';
 
 type Json = Record<string, any>;
 const JPEG = '/9j/4AAQSkZJRgABAQ==';
@@ -559,7 +559,7 @@ test('what a photo leaves open is settled figure by figure', (t) => {
 });
 
 test('the square where two printed rooms meet belongs to the red one', () => {
-  assert.equal(roomAt(17, 13), roomAt(16, 14));
+  assert.equal(roomAt('vorn', 17, 13), roomAt('vorn', 16, 14));
 });
 
 /** Reads a photo with nothing but these things on it. */
@@ -750,4 +750,68 @@ test('rolling the attack of a planned move also makes the move', (t) => {
   const { figs, round } = quest.state;
   assert.deepEqual([figs.at(-1)!.at, figs[0]!.hp, quest.state.plan, round], [plan.moves[0]!.to, 6, null, 2]);
   assert.match(quest.view().kaempfe[0]!, /^Runde 1: Goblin 1 greift Barbar an: 2 Treffer, 0 abgewehrt/);
+});
+
+test('archers shoot at whoever they see, others also hit across a corner, and walls stop both', () => {
+  const q = freshQuest();
+  const put = (kind: string, at: [number, number]) => {
+    const [short, hp, mind, move, attack, defend] = MONSTERS[kind]!;
+    const f = { id: 'm' + q.figs.length, side: 'monster' as const, kind, name: kind, short, at, hp, max: hp, mind, move, attack, defend };
+    q.figs.push(f);
+    return f;
+  };
+  q.figs[0]!.at = [1, 1];
+  const bow = put('Ork-Bogenschütze', [4, 3]);
+  const knife = put('Assassine', [2, 2]);
+  const goblin = put('Goblin', [1, 3]);
+  assert.deepEqual([strikes(q, bow, [4, 2], [1, 1]), strikes(q, bow, [4, 1], [1, 1])], [true, true]);
+  assert.equal(strikes(q, bow, [4, 4], [1, 1]), false); // another room
+  assert.equal(strikes(q, bow, [3, 3], [1, 1]), false); // the other one stands in the way
+  assert.deepEqual([diceOf(q, bow, [4, 1], [1, 1]), diceOf(q, bow, [2, 1], [1, 1])], [3, 1]);
+  assert.deepEqual([strikes(q, knife, [2, 2], [1, 1]), strikes(q, goblin, [2, 2], [1, 1])], [true, false]);
+  assert.equal(strikes(q, knife, [0, 0], [1, 1]), false); // through the corner of a room
+  const { moves } = planMoves(q, []);
+  const shot = moves.find((m) => m.id === bow.id)!;
+  assert.equal(shot.target, 'h1');
+  assert.equal(diceOf(q, bow, shot.to, [1, 1]), 3);
+});
+
+test('monsters of other boxes have their values, and a photo offers them only when they play', (t) => {
+  const { quest } = table(t);
+  const guide = () => (quest as any).photoGuide() as string;
+  assert.ok(!guide().includes('Riesenwolf') && guide().includes('Abscheulichkeit'));
+  quest.apply({ type: 'add', side: 'monster', kind: 'Riesenwolf', at: [2, 2] });
+  assert.ok(guide().includes('Riesenwolf'));
+  const wolf = quest.state.figs.at(-1)!;
+  assert.deepEqual([wolf.name, wolf.hp, wolf.mind, wolf.move, wolf.attack, wolf.defend], ['Riesenwolf 1', 5, 1, 9, 6, 3]);
+  quest.apply({ type: 'add', side: 'held', kind: 'Hellebardier' });
+  const helper = quest.state.figs.at(-1)!;
+  assert.deepEqual([helper.side, helper.kind, helper.max, helper.attack, helper.defend], ['held', 'Hellebardier', 2, 3, 3]);
+  const shorts = Object.values(MONSTERS).map(([short]) => short);
+  assert.equal(new Set(shorts).size, shorts.length);
+});
+
+test('the other side of the board: its own rooms, one step back brings everything back, and a photo of it changes nothing', (t) => {
+  const { quest, fig } = table(t);
+  quest.apply({ type: 'set', id: 'h1', to: { at: [2, 1] } });
+  quest.apply({ type: 'door', key: 'v:4,2' });
+  assert.equal(quest.apply({ type: 'board', to: 'hoehle' }, ANNA), true);
+  assert.deepEqual([quest.state.board, quest.state.doors, fig('h1').at], ['hoehle', [], null]);
+  assert.equal(roomAt('hoehle', 25, 13), roomAt('hoehle', 19, 5));
+  assert.equal(quest.apply({ type: 'door', key: 'v:18,6' }), true); // into the largest cave
+  assert.equal(quest.apply({ type: 'door', key: 'v:8,2' }), true);
+  assert.equal(quest.apply({ type: 'door', key: 'v:4,3' }), false);
+  quest.apply({ type: 'undo', id: (quest as any).page(ANNA).undo?.id }, ANNA);
+  assert.deepEqual([quest.state.board, fig('h1').at], ['vorn', [2, 1]]);
+  quest.take('pc', ['claude'], true);
+  quest.read('photo');
+  const id = quest.state.ask!.id;
+  quest.answer('Claude', id, { seite: 'Höhle', figuren: [{ id: 'h1', feld: 'F9', sicher: true }] });
+  assert.deepEqual([fig('h1').at, quest.state.flip, quest.state.ask], [[2, 1], 'hoehle', null]);
+  assert.match(quest.state.trouble, /Höhle/);
+  quest.apply({ type: 'board', to: 'hoehle' }, ANNA); // the same photo is read again, now with the right rooms
+  assert.deepEqual([quest.state.flip, quest.state.trouble, quest.state.ask?.only], [undefined, '', true]);
+  assert.equal(quest.take('pc', ['claude'], true)?.image, 'photo');
+  assert.equal(readMap({ name: 'K', brett: 'hoehle', tueren: ['v:18,6'] }) instanceof Object, true);
+  assert.equal(typeof readMap({ name: 'K', tueren: ['v:18,6'] }), 'string');
 });

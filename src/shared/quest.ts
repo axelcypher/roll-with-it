@@ -1,60 +1,11 @@
 /** HeroQuest beside the table: the printed board, who stands where, and which moves a monster may make. */
+import { type BoardName, boardOf } from './quest-boards.ts';
 import type { Roll } from './quest-dice.ts';
+import { HIRED, MORE, type Printed, SKILLS } from './quest-monsters.ts';
 import { ORIGINAL, type Rules, STATS, type Stat } from './quest-rules.ts';
 
 export const W = 26;
 export const H = 19;
-/** The rooms as they are printed on the front of the board: first and last column and row. Everything else is corridor. */
-export const ROOMS: [number, number, number, number][] = [
-  [1, 1, 4, 3],
-  [5, 1, 8, 3],
-  [9, 1, 11, 5],
-  [14, 1, 16, 5],
-  [17, 1, 20, 4],
-  [21, 1, 24, 4],
-  [1, 4, 4, 8],
-  [5, 4, 8, 8],
-  [17, 5, 20, 8],
-  [21, 5, 24, 8],
-  [10, 7, 15, 11],
-  [1, 10, 4, 13],
-  [5, 10, 6, 12],
-  [7, 10, 8, 12],
-  [17, 10, 20, 13],
-  [21, 10, 24, 13],
-  [1, 14, 4, 17],
-  [5, 13, 8, 17],
-  [9, 13, 11, 17],
-  [14, 13, 17, 17],
-  [18, 14, 20, 17],
-  [21, 14, 24, 17],
-];
-/** What the floor of each room looks like, in the order of ROOMS: how a photo from any side is read. */
-export const FLOORS = [
-  'ziegelrot',
-  'rot-grau gewürfelt',
-  'petrolblau',
-  'leuchtend rot mit Rissen',
-  'blaulila',
-  'braun-orange gemischt',
-  'violett',
-  'beigegelb mit Rissen',
-  'orangebraune Ziegel',
-  'gelbgrün',
-  'dunkelgrau, der größte Raum in der Mitte',
-  'gelb-braun gestreift',
-  'graublau, klein',
-  'blassgrün, klein',
-  'grau-rötlich gewürfelt',
-  'gelborange',
-  'hellgrau-violett',
-  'hellrot-weiß gewürfelt',
-  'goldorange Steine',
-  'rot',
-  'orange-violett',
-  'olivgrün',
-];
-
 export interface Fig {
   id: string;
   side: 'held' | 'monster';
@@ -67,7 +18,7 @@ export interface Fig {
   move: number; // squares; of monsters only
   attack: number;
   defend: number;
-  kind?: string; // of a monster, as in MONSTERS
+  kind?: string; // of a monster, as in MONSTERS; of somebody hired, as in HIRED
   hid?: boolean; // only the DM knows it
   note?: string; // of the DM, for the DM
   states?: string[];
@@ -136,6 +87,7 @@ export type QuestView = Quest & {
   cam: number; // when the fixed camera sent its last picture
 };
 export interface Quest {
+  board: BoardName; // the side of the printed board that lies on the table
   figs: Fig[];
   doors: string[]; // open ones: "v:x,y" is the wall to the right of a square, "h:x,y" the one below
   blocks: string[]; // "x,y": rubble or furniture nobody walks over
@@ -143,6 +95,7 @@ export interface Quest {
   /** `only`: a photo is read, nobody waits for moves. */
   ask: { id: string; at: number; photo: boolean; by: string; only?: boolean; things?: boolean } | null;
   seen: string; // what came out of the last photo
+  flip?: BoardName; // a photo showed this side, not the one in use
   unsure: string[]; // what to look at again: ids of figures and things, keys of doors and blocks
   gone?: string[]; // things taken away by hand, so that the next photo does not bring them back; the page never gets it
   maybe?: Record<string, [number, number]>; // where else such a figure may stand
@@ -163,7 +116,7 @@ export interface Quest {
 }
 
 /** Body, mind, movement, attack, defence. Only a start: what is printed on the cards at the table counts. */
-export const MONSTERS: Record<string, [short: string, hp: number, mind: number, move: number, attack: number, defend: number]> = {
+export const FIRST_BOX: Record<string, Printed> = {
   Goblin: ['G', 1, 1, 10, 2, 1],
   Ork: ['O', 1, 2, 8, 3, 2],
   Abscheulichkeit: ['A', 2, 3, 6, 3, 3],
@@ -175,6 +128,7 @@ export const MONSTERS: Record<string, [short: string, hp: number, mind: number, 
   Drache: ['D', 7, 6, 10, 5, 5],
   'Anderes Monster': ['X', 1, 1, 6, 2, 2],
 };
+export const MONSTERS: Record<string, Printed> = { ...FIRST_BOX, ...MORE };
 /** The value as printed. */
 export const printed = (kind: string, s: Stat) => MONSTERS[kind]![STATS.indexOf(s) + 1] as number;
 /** The values a new monster starts with. */
@@ -201,9 +155,15 @@ const idle = (f: Fig) => !!f.states?.some((s) => s === 'schläft' || s === 'setz
 const hero = (id: string, name: string, hp: number, mind: number, attack: number): Fig => ({
   ...{ id, side: 'held', name, short: name.slice(0, 2), at: null, hp, max: hp, mind, move: 0, attack, defend: 2 },
 });
+/** Somebody who fights for gold. */
+export const hired = (id: string, kind: string): Fig => {
+  const [short, hp, mind, move, attack, defend] = HIRED[kind]!;
+  return { ...{ id, side: 'held', name: kind, kind, short, at: null }, ...{ hp, max: hp, mind, move, attack, defend } };
+};
 /** Joins only when somebody adds him. */
 export const RANGER = hero('h5', 'Waldläufer', 5, 3, 2);
 export const freshQuest = (): Quest => ({
+  board: 'vorn',
   figs: [hero('h1', 'Barbar', 8, 2, 3), hero('h2', 'Zwerg', 7, 3, 2), hero('h3', 'Elf', 6, 4, 2), hero('h4', 'Zauberer', 4, 6, 1)],
   doors: [],
   blocks: [],
@@ -247,6 +207,7 @@ export type QuestOp =
   | { type: 'fight'; id: string; to: string; attack: number; defend: number; plan?: string } // plan: the move of a monster is done with it
   | { type: 'turn'; to: string } // id of a hero, "monster", "next" or nothing
   | { type: 'level'; to: Level }
+  | { type: 'board'; to: BoardName }
   | { type: 'rules'; to: string } // name of a set
   | { type: 'rulesave'; rules: Rules }
   // only the DM
@@ -268,11 +229,12 @@ export function squareOf(text: unknown): [number, number] | null {
   return y >= 0 && y < H ? [x, y] : null;
 }
 /** Where two rooms overlap the later one lies on top, as it is printed. */
-export const roomAt = (x: number, y: number) => ROOMS.findLastIndex(([a, b, c, d]) => x >= a && x <= c && y >= b && y <= d);
+export const roomAt = (board: BoardName, x: number, y: number) =>
+  boardOf(board).rooms.findLastIndex(([a, b, c, d]) => x >= a && x <= c && y >= b && y <= d);
 /** The key of the edge between two squares side by side. */
 export const edge = ([ax, ay]: [number, number], [bx, by]: [number, number]) =>
   ax === bx ? `h:${ax},${Math.min(ay, by)}` : `v:${Math.min(ax, bx)},${ay}`;
-export const isWall = (a: [number, number], b: [number, number]) => roomAt(...a) !== roomAt(...b);
+export const isWall = (board: BoardName, a: [number, number], b: [number, number]) => roomAt(board, ...a) !== roomAt(board, ...b);
 const same = (a: [number, number] | null, b: [number, number] | null) => !!a && !!b && a[0] === b[0] && a[1] === b[1];
 const around = ([x, y]: [number, number]): [number, number][] =>
   (
@@ -283,9 +245,43 @@ const around = ([x, y]: [number, number]): [number, number][] =>
       [x - 1, y],
     ] as [number, number][]
   ).filter(([a, b]) => a >= 0 && a < W && b >= 0 && b < H);
-const passable = (q: Quest, a: [number, number], b: [number, number]) => !isWall(a, b) || q.doors.includes(edge(a, b));
+const passable = (q: Quest, a: [number, number], b: [number, number]) => !isWall(q.board, a, b) || q.doors.includes(edge(a, b));
 /** Side by side, and no wall or closed door between them. */
 export const touches = (q: Quest, a: [number, number], b: [number, number]) => around(a).some((c) => same(c, b)) && passable(q, a, b);
+/** Two squares that meet at a corner, and at least one way around it is open. */
+const slanting = (q: Quest, a: [number, number], b: [number, number]) =>
+  Math.abs(a[0] - b[0]) === 1 &&
+  Math.abs(a[1] - b[1]) === 1 &&
+  (
+    [
+      [a[0], b[1]],
+      [b[0], a[1]],
+    ] as [number, number][]
+  ).some((c) => passable(q, a, c) && passable(q, c, b));
+/** A straight line from the middle of one square to the other, past walls, closed doors, rubble and whoever stands there. `who` shoots. */
+export function sees(q: Quest, a: [number, number], b: [number, number], who = ''): boolean {
+  const filled = new Set([...q.blocks, ...q.figs.filter((f) => f.at && f.hp > 0 && f.id !== who).map((f) => f.at!.join())]);
+  const steps = 23 * Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]));
+  let at = a; // an odd number of steps never lands on a corner
+  for (let i = 1; i <= steps; i++) {
+    const part = (k: 0 | 1) => Math.round(a[k] + ((b[k] - a[k]) * i) / steps);
+    const next: [number, number] = [part(0), part(1)];
+    if (same(at, next)) continue;
+    const corner = at[0] !== next[0] && at[1] !== next[1];
+    if (corner ? !slanting(q, at, next) : !passable(q, at, next)) return false;
+    if (!same(next, b) && (filled.has(next.join()) || !isOpen(q, next))) return false;
+    at = next;
+  }
+  return true;
+}
+/** Whether a figure hits somebody on `to` when it stands on `from`. */
+export function strikes(q: Quest, f: Fig, from: [number, number], to: [number, number]): boolean {
+  const s = SKILLS[f.kind ?? ''];
+  return touches(q, from, to) || (!!s?.slant && slanting(q, from, to)) || (!!s?.bow && sees(q, from, to, f.id));
+}
+/** Dice for an attack from here. */
+export const diceOf = (q: Quest, f: Fig, from: [number, number] | null, to: [number, number] | null) =>
+  SKILLS[f.kind ?? '']?.bow && from && to && touches(q, from, to) ? Math.min(1, f.attack) : f.attack;
 export const living = (q: Quest, side: Fig['side']) =>
   q.figs.filter((f): f is Fig & { at: [number, number] } => f.side === side && !!f.at && f.hp > 0);
 
@@ -304,14 +300,14 @@ export const squares = (i: Item): [number, number][] =>
   i.edge ? sides(i.edge) : Array.from({ length: i.w * i.h }, (_, n) => [i.at[0] + (n % i.w), i.at[1] + Math.floor(n / i.w)]);
 
 /** What somebody sees who looks from this square: the whole room, or the corridor in straight lines. */
-export function sight([x, y]: [number, number]): [number, number][] {
-  const room = roomAt(x, y);
+export function sight(board: BoardName, [x, y]: [number, number]): [number, number][] {
+  const room = roomAt(board, x, y);
   if (room >= 0) {
-    const [a, b, c, d] = ROOMS[room]!;
+    const [a, b, c, d] = boardOf(board).rooms[room]!;
     return Array.from({ length: (c - a + 1) * (d - b + 1) }, (_, n): [number, number] => [
       a + (n % (c - a + 1)),
       b + Math.floor(n / (c - a + 1)),
-    ]).filter((s) => roomAt(...s) === room);
+    ]).filter((s) => roomAt(board, ...s) === room);
   }
   const all: [number, number][] = [[x, y]];
   for (const [dx, dy] of [
@@ -320,7 +316,7 @@ export function sight([x, y]: [number, number]): [number, number][] {
     [0, 1],
     [0, -1],
   ] as const)
-    for (let [i, j] = [x + dx, y + dy]; i >= 0 && i < W && j >= 0 && j < H && roomAt(i, j) < 0; i += dx, j += dy) all.push([i, j]);
+    for (let [i, j] = [x + dx, y + dy]; i >= 0 && i < W && j >= 0 && j < H && roomAt(board, i, j) < 0; i += dx, j += dy) all.push([i, j]);
   return all;
 }
 /** The number behind the name, counted among the monsters that everybody sees: a gap would tell of a hidden one. */
@@ -415,7 +411,9 @@ export function simpleMove(q: Quest, f: Fig): Move {
   const near = [...stops(q, f)].sort((a, b) => a[1] - b[1]);
   const hit = heroes
     .flatMap((h) => {
-      const s = near.find(([key]) => touches(q, square(key), h.at));
+      const from = near.filter(([key]) => strikes(q, f, square(key), h.at));
+      // whoever shoots stays away if they can
+      const s = from.find(([key]) => !SKILLS[f.kind ?? '']?.bow || !touches(q, square(key), h.at)) ?? from[0];
       return s ? [{ h, to: square(s[0]), d: s[1] }] : [];
     })
     .sort((a, b) => (a.h.hp - b.h.hp) * (q.level === 'gnädig' ? -1 : 1) || a.d - b.d)[0];
@@ -447,7 +445,8 @@ export function planMoves(q: Quest, raw: unknown): { moves: Move[]; fixed: numbe
     const to = w && (squareOf(w.nach) ?? f.at);
     const first = w?.erst === 'angreifen' ? 'angreifen' : 'ziehen';
     const target = w?.angriff && !idle(f) ? living(now, 'held').find((h) => h.id === w.angriff) : undefined;
-    const good = to && stops(now, f).has(to.join()) && (!w.angriff || (target && touches(now, first === 'ziehen' ? to : f.at, target.at)));
+    const good =
+      to && stops(now, f).has(to.join()) && (!w.angriff || (target && strikes(now, f, first === 'ziehen' ? to : f.at, target.at)));
     const move: Move = good
       ? {
           id,

@@ -15,7 +15,7 @@ const campfire: Paint = async (c, light) => {
 const dungeon: Paint = async (c) => {
   const [{ paintBoard }, { FACES }] = await Promise.all([import('./paint/board.js'), import('./paint/faces.js')]);
   const square = c.clientWidth > 700 ? 56 : 40;
-  paintBoard(c, square);
+  paintBoard(c, 'vorn', square);
   const party: [string, string, number, number][] = [
     ['Goblin', '#c4452c', 15.4, 6.4],
     ['Zwerg', '#6f8fb8', 11.2, 7.2],

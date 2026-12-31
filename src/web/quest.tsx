@@ -1,8 +1,12 @@
 /** HeroQuest beside the real board: body points, photos of every round, and the moves of the monsters. */
 import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { type BoardName, SIDES_OF_BOARD } from '../shared/quest-boards.ts';
+import { HIRED, LIKE, MORE, SKILLS, skillsOf } from '../shared/quest-monsters.ts';
 import {
+  FIRST_BOX,
   FURNITURE,
+  diceOf,
   type Fig,
   H,
   ITEMS,
@@ -26,23 +30,18 @@ import { ApiError, api, live, sayError, uid, useStored } from './common.ts';
 import { paintBoard } from './paint/board.js';
 import { FACES } from './paint/faces.js';
 import { Dicer, type Duel, Result, useFresh } from './quest-dice.tsx';
-import { RuleSets } from './quest-rules.tsx';
+import { KindOptions, RuleSets } from './quest-rules.tsx';
 import { outcome, title } from '../shared/quest-dice.ts';
 import './quest.css';
 
 type Tool = 'wahl' | 'figur' | 'door' | 'block' | 'monster' | 'item' | 'reveal';
 type Tab = 'wurf' | 'held' | 'monster' | 'zug' | 'dm' | 'mehr';
 type Act = (op: QuestOp) => void;
+const faceOfKind = (kind = '') => (FACES[kind] ? kind : (LIKE[kind] ?? 'Anderes Monster'));
 /** Whose picture a figure gets: a hero keeps it under a new name. */
 const HEROES: Record<string, string> = { h1: 'Barbar', h2: 'Zwerg', h3: 'Elf', h4: 'Zauberer' };
 const faceOf = (f: Fig) =>
-  f.side === 'monster'
-    ? f.kind && FACES[f.kind]
-      ? f.kind
-      : 'Anderes Monster'
-    : FACES[f.name] && !MONSTERS[f.name]
-      ? f.name
-      : (HEROES[f.id] ?? 'Held');
+  f.side === 'monster' ? faceOfKind(f.kind) : FACES[f.name] && !MONSTERS[f.name] ? f.name : (HEROES[f.id] ?? 'Held');
 /** Every picture once on the page, everything else points here. */
 const Faces = () => (
   <svg class="vorrat" aria-hidden="true">
@@ -340,9 +339,7 @@ const Kinds = ({ f, act }: { f: Fig; act: Act }) => (
   <label class="arten">
     Art
     <select value={f.kind ?? 'Anderes Monster'} onChange={(e) => act({ type: 'set', id: f.id, to: { kind: e.currentTarget.value } })}>
-      {Object.keys(MONSTERS).map((k) => (
-        <option key={k}>{k}</option>
-      ))}
+      <KindOptions />
     </select>
   </label>
 );
@@ -380,6 +377,7 @@ function Row({
   };
   useEffect(() => void (on && scroll('nearest')), [on]);
   useEffect(() => void (open && scroll('start')), [open]);
+  const skills = skillsOf(f.kind);
   const points = (by: number) => {
     mark();
     act({ type: 'hp', id: f.id, by });
@@ -463,6 +461,7 @@ function Row({
               <Field class="lang" maxLength={300} value={f.note ?? ''} send={(note) => set({ note })} />
             </label>
           )}
+          {skills && <p class="koennen">{skills}</p>}
           <div class="wahl">
             {f.side === 'held' && (
               <button class="link" onClick={own}>
@@ -588,8 +587,9 @@ function Board({
   // painted once, large enough for the closer view as well
   useEffect(() => {
     const el = ground.current;
-    if (el) paintBoard(el, Math.min(64, Math.max(34, Math.ceil((Math.max(el.clientWidth, 900) * Math.min(devicePixelRatio, 2)) / W))));
-  }, []);
+    if (el)
+      paintBoard(el, q.board, Math.min(64, Math.max(34, Math.ceil((Math.max(el.clientWidth, 900) * Math.min(devicePixelRatio, 2)) / W))));
+  }, [q.board]);
   const mark = q.figs.find((f) => f.id === picked)?.at;
   const here = spotOf(q, picked);
   const eye = mark ? [mark[0] + 0.5, mark[1] + 0.5] : here && [here.box[0] + here.box[2] / 2, here.box[1] + here.box[3] / 2];
@@ -651,7 +651,7 @@ function Board({
         [1 - dy, `h:${x},${y}`, [x, y + 1]],
       ];
       const hit = edges
-        .filter(([, , n]) => n[0] >= 0 && n[0] < W && n[1] >= 0 && n[1] < H && isWall([x, y], n))
+        .filter(([, , n]) => n[0] >= 0 && n[0] < W && n[1] >= 0 && n[1] < H && isWall(q.board, [x, y], n))
         .sort((a, b) => a[0] - b[0])[0];
       if (hit) act(tool === 'item' ? { type: 'item', kind, edge: hit[1] } : { type: 'door', key: hit[1] });
       return;
@@ -775,6 +775,14 @@ function Board({
           <g key={f.id} opacity={f.hid ? 0.75 : 1}>
             <ellipse cx={f.at[0] + 0.64} cy={f.at[1] + 0.78} rx="0.58" ry="0.5" fill="#000" opacity="0.55" />
             <use href={kopf(faceOf(f))} x={f.at[0] - 0.09} y={f.at[1] - 0.09} width="1.18" height="1.18" />
+            {f.kind && !FACES[f.kind] && (
+              <g class="kuerzel">
+                <circle cx={f.at[0] + 0.12} cy={f.at[1] + 0.86} r="0.27" />
+                <text x={f.at[0] + 0.12} y={f.at[1] + 0.96}>
+                  {f.short.replace(/\d+$/, '')}
+                </text>
+              </g>
+            )}
           </g>
         ))}
         {/* above every figure, so that no neighbour hides them */}
@@ -879,9 +887,13 @@ function useStory(q: QuestView | null, loud: boolean) {
 
 function MoveRow({ q, m, act, roll }: { q: QuestView; m: Move; act?: Act; roll?: () => void }) {
   const go = m.from.join() === m.to.join() ? 'bleibt auf ' + nameOf(m.to) : `${nameOf(m.from)} nach ${nameOf(m.to)}`;
+  const f = q.figs.find((x) => x.id === m.id);
+  const foe = q.figs.find((x) => x.id === m.target);
+  const dice = f && diceOf(q, f, m.first === 'ziehen' ? m.to : m.from, foe?.at ?? null);
+  const twice = SKILLS[f?.kind ?? '']?.twice;
   const hit = m.target && (
     <span class="hit">
-      greift {nameIn(q, m.target)} an ({q.figs.find((f) => f.id === m.id)?.attack} Würfel)
+      greift {nameIn(q, m.target)} {twice && 'zweimal '}an ({dice} Würfel)
     </span>
   );
   const what = (
@@ -1001,6 +1013,30 @@ function Levels({ q, act }: { q: QuestView; act: Act }) {
   );
 }
 
+function Sides({ q, act }: { q: QuestView; act: Act }) {
+  const full = q.figs.some((f) => f.at) || q.items.length + q.doors.length + q.blocks.length > 0;
+  return (
+    <>
+      <h2>Welche Seite des Bretts?</h2>
+      <div class="wahl">
+        {Object.entries(SIDES_OF_BOARD).map(([key, { name }]) => (
+          <button
+            key={key}
+            aria-pressed={q.board === key}
+            onClick={() =>
+              q.board !== key &&
+              (!full || confirm(`${name}? Figuren, Türen und Dinge gehen vom Brett. „Rückgängig“ bringt sie zurück.`)) &&
+              act({ type: 'board', to: key as BoardName })
+            }
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
 /** Everything only the DM has: covering, things on the board, adventures, and what happened. */
 function Desk({
   q,
@@ -1071,6 +1107,7 @@ function Desk({
         <ThingRow key={i.id} i={i} on={picked === i.id} act={act} pick={() => pick(picked === i.id ? '' : i.id)} />
       ))}
       <Levels q={q} act={act} />
+      <Sides q={q} act={act} />
       <RuleSets q={q} act={act} />
       <h2>Abenteuer</h2>
       {q.maps.map((m) => (
@@ -1312,6 +1349,7 @@ function Game({
   const [kind, setKind] = useState('');
   const [values, setValues] = useState('');
   const [busy, setBusy] = useState(false);
+  const [search, setSearch] = useState('');
   const [older, setOlder] = useState(false);
   const [near, setNear] = useState(false);
   const [tab, setTab] = useState<Tab>('held');
@@ -1396,6 +1434,16 @@ function Game({
           act={act}
         />
       ));
+  const moreKinds = Object.keys(MORE).filter((k) => k.toLowerCase().includes(search.trim().toLowerCase()));
+  const kindButton = (k: string) => (
+    <button key={k} onClick={() => put('monster', k)}>
+      <Face name={faceOfKind(k)} />
+      <span>
+        {k}
+        {skillsOf(k) && <small>{skillsOf(k)}</small>}
+      </span>
+    </button>
+  );
   const chosen = nameIn(q, picked);
   const thing = q.items.find((i) => i.id === picked);
   const waiting = busy || (!!q.ask && !q.ask.only);
@@ -1655,6 +1703,15 @@ function Game({
                 Anderer Held dazu
               </button>
             </div>
+            <h2>Söldner</h2>
+            <p class="still">Kosten je 75 Gold und kämpfen auf eurer Seite.</p>
+            <div class="wahl">
+              {Object.keys(HIRED).map((k) => (
+                <button key={k} class="link" onClick={() => act({ type: 'add', side: 'held', kind: k })}>
+                  {k}
+                </button>
+              ))}
+            </div>
           </>
         )}
         {now === 'monster' && (
@@ -1663,14 +1720,19 @@ function Game({
             <p class="still" style="margin-top:10px">
               Wähl eine Art und tipp auf die Felder. Neue Monster bekommen die Werte aus „{q.rules.name}“, du kannst sie jederzeit ändern:
             </p>
-            <div class="arten-wahl">
-              {Object.keys(MONSTERS).map((k) => (
-                <button key={k} onClick={() => put('monster', k)}>
-                  <Face name={k} />
-                  {k}
-                </button>
-              ))}
-            </div>
+            <div class="arten-wahl">{Object.keys(FIRST_BOX).map(kindButton)}</div>
+            <details class="mehr-arten">
+              <summary>Weitere Monster ({Object.keys(MORE).length})</summary>
+              <input
+                type="search"
+                aria-label="Monster suchen"
+                placeholder="Suchen"
+                value={search}
+                onInput={(e) => setSearch(e.currentTarget.value)}
+              />
+              <div class="arten-wahl">{moreKinds.map(kindButton)}</div>
+              {!moreKinds.length && <p class="still">Keins heißt so. Nimm „Anderes Monster“ und gib ihm einen Namen.</p>}
+            </details>
           </>
         )}
         {now === 'zug' && q.plan && (
@@ -1720,6 +1782,7 @@ function Game({
                 Gesperrte Felder
               </button>
             </div>
+            {!q.dms && <Sides q={q} act={act} />}
             <h2>Ansicht</h2>
             <div class="wahl">
               <button class="link" onClick={() => setLight(!light)}>
@@ -1844,7 +1907,14 @@ function Game({
               </button>
             </>
           ) : !q.plan && q.trouble ? (
-            q.trouble
+            <>
+              <span>{q.trouble}</span>
+              {q.flip && (q.dm || !q.dms) && (
+                <button class="link" onClick={() => act({ type: 'board', to: q.flip! })}>
+                  Umstellen
+                </button>
+              )}
+            </>
           ) : (
             q.undo && (
               <>
