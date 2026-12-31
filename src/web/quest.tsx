@@ -27,7 +27,7 @@ import { RuleSets } from './quest-rules.tsx';
 import { outcome, title } from '../shared/quest-dice.ts';
 import { Desk } from './quest-dm.tsx';
 import { Bag, SceneShow, useNew } from './quest-goods.tsx';
-import { Abilities, MoreHeroes } from './quest-heroes.tsx';
+import { Abilities, Away, MoreHeroes } from './quest-heroes.tsx';
 import { Gauges } from './quest-script.tsx';
 import {
   Access,
@@ -284,6 +284,11 @@ function Row({
             {f.at && (
               <button class="link" onClick={() => set({ at: null })}>
                 Vom Brett nehmen
+              </button>
+            )}
+            {f.side === 'held' && (
+              <button class="link" onClick={() => act({ type: 'away', id: f.id, on: true })}>
+                Aussetzen
               </button>
             )}
             <button class="link" onClick={() => confirm(`${f.name} ganz entfernen?`) && act({ type: 'drop', id: f.id })}>
@@ -1081,6 +1086,7 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
         {now === 'held' && (
           <>
             {rows('held')}
+            <Away away={q.away} act={act} />
             <div class="wahl">
               <button
                 class="link"
@@ -1092,7 +1098,7 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
                 Anderer Held dazu
               </button>
             </div>
-            <MoreHeroes figs={q.figs} act={act} />
+            <MoreHeroes figs={[...q.figs, ...q.away]} act={act} />
             <Divider />
             <h2>Söldner</h2>
             <p class="still">Kosten je 75 Gold und kämpfen auf eurer Seite.</p>

@@ -12,6 +12,7 @@ export interface Change {
 }
 const SETS = ['doors', 'blocks'] as const;
 const PLAIN = [
+  'away',
   'round',
   'turn',
   'want',
