@@ -1,5 +1,6 @@
 /** HeroQuest beside the table: the printed board, who stands where, and which moves a monster may make. */
 import type { Roll } from './quest-dice.ts';
+import { ORIGINAL, type Rules, STATS, type Stat } from './quest-rules.ts';
 
 export const W = 26;
 export const H = 19;
@@ -131,6 +132,7 @@ export type QuestView = Quest & {
   lead: boolean;
   steps: Step[]; // for the DM only
   maps: { id: number; name: string }[]; // for the DM only
+  presets: Rules[]; // for whoever may choose
   cam: number; // when the fixed camera sent its last picture
 };
 export interface Quest {
@@ -155,6 +157,7 @@ export interface Quest {
   open: string; // one digit for every square, row by row: 1 = uncovered
   turn: string; // id of the hero whose turn it is, "monster", or nothing if nobody keeps track
   level: Level;
+  rules: Rules; // for new monsters; those on the board stay as they are
   rolls: Roll[]; // the last ones, the newest at the end
   aim: string; // what the monsters are up to; for the next answer only, the page never gets it
 }
@@ -172,13 +175,11 @@ export const MONSTERS: Record<string, [short: string, hp: number, mind: number, 
   Drache: ['D', 7, 6, 10, 5, 5],
   'Anderes Monster': ['X', 1, 1, 6, 2, 2],
 };
-/** What changes for new monsters when five heroes play. Whoever has fallen still counts. */
-export const FIVE: Record<string, Partial<Record<'hp' | 'mind' | 'move' | 'attack' | 'defend', number>>> = { Ork: { hp: 2 } };
+/** The value as printed. */
+export const printed = (kind: string, s: Stat) => MONSTERS[kind]![STATS.indexOf(s) + 1] as number;
 /** The values a new monster starts with. */
-export function valuesOf(kind: string, figs: Fig[]) {
-  const [, hp, mind, move, attack, defend] = MONSTERS[kind]!;
-  return { hp, mind, move, attack, defend, ...(figs.filter((f) => f.side === 'held').length >= 5 ? FIVE[kind] : {}) };
-}
+export const valuesOf = (kind: string, rules: Rules) =>
+  ({ ...Object.fromEntries(STATS.map((s) => [s, printed(kind, s)])), ...rules.values[kind] }) as Record<Stat, number>;
 /** Mark on the board, what it is called, whether nobody walks over it, whether it shows by itself when its square is uncovered. */
 export const ITEMS: Record<string, [mark: string, label: string, solid: boolean, shows: boolean]> = {
   falle: ['!', 'Falle', false, false],
@@ -221,6 +222,7 @@ export const freshQuest = (): Quest => ({
   open: '0'.repeat(W * H),
   turn: '',
   level: 'normal',
+  rules: ORIGINAL,
   rolls: [],
   aim: '',
 });
@@ -245,6 +247,8 @@ export type QuestOp =
   | { type: 'fight'; id: string; to: string; attack: number; defend: number; plan?: string } // plan: the move of a monster is done with it
   | { type: 'turn'; to: string } // id of a hero, "monster", "next" or nothing
   | { type: 'level'; to: Level }
+  | { type: 'rules'; to: string } // name of a set
+  | { type: 'rulesave'; rules: Rules }
   // only the DM
   | { type: 'fog'; on: boolean }
   | { type: 'reveal'; at: [number, number]; on: boolean; one?: boolean }

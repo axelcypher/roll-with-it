@@ -26,6 +26,7 @@ import { ApiError, api, live, sayError, uid, useStored } from './common.ts';
 import { paintBoard } from './paint/board.js';
 import { FACES } from './paint/faces.js';
 import { Dicer, type Duel, Result, useFresh } from './quest-dice.tsx';
+import { RuleSets } from './quest-rules.tsx';
 import { outcome, title } from '../shared/quest-dice.ts';
 import './quest.css';
 
@@ -1070,6 +1071,7 @@ function Desk({
         <ThingRow key={i.id} i={i} on={picked === i.id} act={act} pick={() => pick(picked === i.id ? '' : i.id)} />
       ))}
       <Levels q={q} act={act} />
+      <RuleSets q={q} act={act} />
       <h2>Abenteuer</h2>
       {q.maps.map((m) => (
         <div class="stand" key={m.id}>
@@ -1078,7 +1080,7 @@ function Desk({
             class="link"
             onClick={() =>
               confirm(
-                `„${m.name}“ aufbauen? Alles ist dann verdeckt, die Helden werden geheilt. Der jetzige Stand wird vorher gesichert.`,
+                `„${m.name}“ aufbauen? Alles ist dann verdeckt, die Helden werden geheilt. Der jetzige Stand wird vorher gesichert. Es gelten die Regeln „${q.rules.name}“.`,
               ) && act({ type: 'map', id: m.id })
             }
           >
@@ -1659,7 +1661,7 @@ function Game({
           <>
             {rows('monster')}
             <p class="still" style="margin-top:10px">
-              Wähl eine Art und tipp auf die Felder. Die Werte sind ein Vorschlag, es gelten eure Monsterkarten:
+              Wähl eine Art und tipp auf die Felder. Neue Monster bekommen die Werte aus „{q.rules.name}“, du kannst sie jederzeit ändern:
             </p>
             <div class="arten-wahl">
               {Object.keys(MONSTERS).map((k) => (
@@ -1707,6 +1709,7 @@ function Game({
               ))}
             </div>
             {!q.dms && <Levels q={q} act={act} />}
+            {!q.dms ? <RuleSets q={q} act={act} /> : <p class="still">Es gelten die Regeln „{q.rules.name}“.</p>}
 
             <h2>Brett einrichten</h2>
             <div class="wahl">
@@ -1787,7 +1790,9 @@ function Game({
               class="link"
               onClick={() =>
                 confirm(
-                  'Neues Abenteuer? Monster, Türen und Felder werden geleert. Die Helden bleiben mit Werten, Gold und Ausrüstung und werden geheilt. Der jetzige Stand wird vorher gesichert.',
+                  'Neues Abenteuer? Monster, Türen und Felder werden geleert. Die Helden bleiben mit Werten, Gold und Ausrüstung und werden geheilt. Der jetzige Stand wird vorher gesichert. Es gelten die Regeln „' +
+                    q.rules.name +
+                    '“.',
                 ) && act({ type: 'reset' })
               }
             >

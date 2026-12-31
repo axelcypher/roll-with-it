@@ -271,11 +271,15 @@ test('a photo of the board reaches Claude and Codex with all its larger pieces',
   cfg.publicUrl = url;
   assert.equal((await sh((await connect()).befehl!)).code, 0);
   const photo = '/9j/4AAQSkZJRgABAQ==';
-  const until = async (file: string, ready: (text: string) => boolean) => {
-    for (let i = 0; i < 100; i++) {
-      const text = existsSync(join(home, file)) ? readFileSync(join(home, file), 'utf8') : '';
-      if (ready(text)) return text;
-      await new Promise((r) => setTimeout(r, 100));
+  /** Asks until the program got it: right after it was connected the helper may not have asked for work yet. */
+  const until = async (want: string, file: string, ready: (text: string) => boolean) => {
+    for (let n = 0; n < 5; n++) {
+      await show(want);
+      for (let i = 0; i < 50; i++) {
+        const text = existsSync(join(home, file)) ? readFileSync(join(home, file), 'utf8') : '';
+        if (ready(text)) return text;
+        await new Promise((r) => setTimeout(r, 100));
+      }
     }
     throw new Error(file + ' never came');
   };
@@ -289,10 +293,8 @@ test('a photo of the board reaches Claude and Codex with all its larger pieces',
     }
     throw new Error('the last question stays open');
   };
-  await show('claude');
-  const asked = await until('asked.log', (text) => text.includes('"image"'));
+  const asked = await until('claude', 'asked.log', (text) => text.includes('"image"'));
   assert.equal(asked.split('"type":"image"').length - 1, 5);
   assert.match(asked, /Ausschnitt aus dem Foto vom Brett: unten rechts/);
-  await show('astra');
-  assert.equal(await until('shown.log', Boolean), '5');
+  assert.equal(await until('astra', 'shown.log', Boolean), '5');
 });

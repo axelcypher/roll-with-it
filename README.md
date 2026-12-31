@@ -143,8 +143,11 @@ gold and gear of their hero, which stay for the next quest. A plan can be read a
 
 Everybody can roll the dice of the game on their own phone: white ones for a fight, red ones for the way. The server rolls, and
 all pages and the big screen show it. Pick who attacks whom, and the page suggests the dice, counts skulls against shields, takes
-the body points and writes it down; one tap takes it back. Real dice and values by hand still work. While five heroes play, new
-monsters start with the values in `FIVE` (`src/shared/quest.ts`).
+the body points and writes it down; one tap takes it back. Real dice and values by hand still work.
+
+New monsters start with the values of the rules in use: `Original` as printed, `Fünf Helden` for five players, or a set of your
+own, copied and changed on the page. Changing the rules shows what differs first, can be taken back, and leaves monsters on the
+board alone. The built-in sets are in `src/shared/quest-rules.ts`.
 
 One person can be the DM, with a code of their own that has nothing to do with the game master above. The DM covers the board,
 uncovers rooms and corridors, prepares monsters, doors, furniture, traps and notes, changes everything while you play and sees
