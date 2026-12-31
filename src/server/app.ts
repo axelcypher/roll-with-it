@@ -19,6 +19,7 @@ import { KillTable, killRoutes } from './kill.ts';
 import { Oidc, type OidcConfig, OidcError, SIGN_IN_MS } from './oidc.ts';
 import type { PaidConfig } from './paid.ts';
 import { type Actor, PARTS, QuestBoard } from './quest.ts';
+import { MAX_ADVENTURE, MAX_PIC } from './quest-pics.ts';
 import { type Ctx, HEADERS, type Handler, Refused, body, cookies, json, readJson } from './web.ts';
 
 export interface Config {
@@ -315,7 +316,7 @@ export function createApp(db: Db, cfg: Config) {
     'GET /api/heroquest/live': (c) => quest.stream(c.res, needQuester(c)),
     'POST /api/heroquest/op': async (c) => {
       const may = needQuester(c);
-      const op = await readJson(c.req, 256 * 1024);
+      const op = await readJson(c.req, may()?.dm ? MAX_ADVENTURE : 256 * 1024);
       const actor = may();
       if (!actor) throw new Refused(401, 'Bitte neu anmelden.');
       const done = quest.apply(op, actor);
@@ -404,6 +405,26 @@ export function createApp(db: Db, cfg: Config) {
       const jpeg = quest.jpeg(Number(c.url.searchParams.get('id')));
       if (!jpeg) throw new Refused(404, 'Dieses Foto gibt es nicht.');
       c.res.writeHead(200, { ...HEADERS, 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=86400' }).end(jpeg);
+    },
+
+    // pictures for the big screen: with ?key= whoever sits here gets the one that is shown, everything else only the DM
+    'GET /api/heroquest/bild': (c) => {
+      const actor = needQuester(c)();
+      const [key, id] = [c.url.searchParams.get('key'), c.url.searchParams.get('id')];
+      const p = key ? quest.pic({ key }) : actor?.dm ? quest.pic({ id }) : null;
+      if (!p) throw new Refused(404, 'Dieses Bild gibt es nicht.');
+      c.res.writeHead(200, { ...HEADERS, 'content-type': p.type, 'cache-control': key ? 'no-store' : 'private, max-age=86400' });
+      c.res.end(p.data);
+    },
+    'POST /api/heroquest/bild': async (c) => {
+      const may = needQuester(c);
+      if (!may()?.dm) throw new Refused(403, 'Das kann nur der DM.');
+      const data = await body(c.req, MAX_PIC);
+      const actor = may();
+      if (!actor?.dm) throw new Refused(401, 'Bitte neu anmelden.');
+      const why = quest.addPic(actor, c.url.searchParams.get('name'), data);
+      if (why) throw new Refused(400, why);
+      json(c.res, 200, {});
     },
 
     // cards of one's own, for the same people as the board

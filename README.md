@@ -192,6 +192,11 @@ stretch of corridor: when it is uncovered, for searching for traps, secret doors
 special things such as a well. With "Umsehen" the DM picks what somebody looks for and what comes to light, and uncovers all of it with
 one tap. An adventure without such texts gets general ones.
 
+The DM can show pictures on the big screen (`/heroquest?tv`), such as a riddle: put them in under "Mehr", "Abenteuer", or let the
+adventure bring them (`bilder`, each with `name`, `notiz` for the DM and `daten`, a PNG, JPEG or WebP in Base64). One tap shows a picture
+over the board, another takes it off. Before that neither its name nor its address leaves the server for anybody else, and the address
+works only as long as the picture is shown. Pictures put in by hand stay for the next adventure until the DM takes them out.
+
 Every adventure in the list of the DM shows how long it may take: `dauer` in minutes from the adventure, else a guess from its monsters and rooms,
 and the DM's own number wins over both. Behind "Verwalten" the DM renames an adventure or takes it off the list; what is deleted can be fetched back,
 and a game under way holds a copy of its own.

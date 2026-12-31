@@ -1,0 +1,74 @@
+.hq .grossbild {
+  position: relative;
+  z-index: 50;
+  grid-area: 1 / 1;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  height: 96vh;
+  background: #080504;
+}
+.hq .grossbild img {
+  display: block;
+  width: 100%;
+  height: 96vh;
+  object-fit: contain;
+}
+.hq.tv:has(.grossbild) > .brett {
+  grid-area: 1 / 1;
+}
+.hq.tv:has(.grossbild) > aside {
+  grid-area: 1 / 2;
+}
+.dm .bilder {
+  display: grid;
+  gap: 6px;
+  padding: 2px 4px 8px;
+}
+.dm .bilder button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 4px 8px;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  text-align: left;
+}
+.dm .bilder button[aria-pressed='true'] {
+  border-color: var(--gold);
+}
+.dm .bilder img {
+  flex: none;
+  width: 60px;
+  height: 46px;
+  border-radius: 4px;
+  object-fit: cover;
+}
+.dm .bilder span {
+  display: grid;
+  min-width: 0;
+  font-weight: 700;
+}
+.dm .bilder small {
+  color: var(--mut);
+  font-size: 15px;
+  font-weight: 500;
+}
+.hq .hochladen {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+}
+.hq .hochladen input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.hq .hochladen:focus-within {
+  outline: 2px solid var(--gold);
+}

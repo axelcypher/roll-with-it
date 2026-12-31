@@ -42,6 +42,26 @@ export async function api<T = object>(path: string, body?: unknown, more: Reques
 }
 export const sayError = (e: unknown) => (e instanceof Error ? e.message : 'Da ist etwas schiefgegangen.');
 
+/** A picture for the server: smaller, without the notes a camera leaves in a file, and still with a transparent background. */
+export async function shrink(file: File, side: number): Promise<Blob> {
+  let picture: ImageBitmap;
+  try {
+    picture = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  } catch {
+    throw new Error('Dieses Bild kann der Browser nicht öffnen. Nimm PNG, JPEG oder WebP.');
+  }
+  const scale = Math.min(1, side / Math.max(picture.width, picture.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(picture.width * scale);
+  canvas.height = Math.round(picture.height * scale);
+  canvas.getContext('2d')!.drawImage(picture, 0, 0, canvas.width, canvas.height);
+  picture.close();
+  const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/webp', 0.93));
+  canvas.width = canvas.height = 0;
+  if (!blob) throw new Error('Das Bild ist zu groß für dieses Gerät.');
+  return blob;
+}
+
 /** Keeps an event stream open, also after the server restarted or the phone slept. */
 const SILENT_MS = 40_000; // the server sends something every 15 seconds
 

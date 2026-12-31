@@ -18,6 +18,7 @@ import { readOp } from './ops.ts';
 import { Paid } from './paid.ts';
 import { PACES, Practice } from './practice.ts';
 import type { BowlBoard } from './bowl.ts';
+import { MAX_ADVENTURE } from './quest-pics.ts';
 import type { QuestBoard } from './quest.ts';
 import { Table } from './table.ts';
 import { type Ctx, HEADERS, type Handler, Refused, body, cookies, json, readJson } from './web.ts';
@@ -425,7 +426,7 @@ export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = 
       c.res.on('close', () => gone.abort());
       let raw: unknown;
       try {
-        raw = JSON.parse((await body(c.req, 1024 * 1024)).toString('utf8'));
+        raw = JSON.parse((await body(c.req, MAX_ADVENTURE)).toString('utf8'));
       } catch (e) {
         if (e instanceof Refused) throw e;
         return json(c.res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } });

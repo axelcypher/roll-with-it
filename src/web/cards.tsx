@@ -19,7 +19,7 @@ import {
 } from '../shared/cards.ts';
 import { type Side, paint } from './card-art.ts';
 import { printCards } from './card-print.ts';
-import { ApiError, api, sayError, useStored } from './common.ts';
+import { ApiError, api, sayError, shrink, useStored } from './common.ts';
 import { Door } from './door.tsx';
 import { ThemeIcon } from './icons.tsx';
 import './cards.css';
@@ -55,23 +55,8 @@ function Face({ card, side, size, width, back = null }: { card: CardData; side: 
   );
 }
 
-/** Smaller, without the notes a camera leaves in a file, and still with a transparent background. */
 async function upload(file: File): Promise<string> {
-  let picture: ImageBitmap;
-  try {
-    picture = await createImageBitmap(file, { imageOrientation: 'from-image' });
-  } catch {
-    throw new Error('Dieses Bild kann der Browser nicht öffnen. Nimm PNG, JPEG oder WebP.');
-  }
-  const scale = Math.min(1, 2048 / Math.max(picture.width, picture.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(picture.width * scale);
-  canvas.height = Math.round(picture.height * scale);
-  canvas.getContext('2d')!.drawImage(picture, 0, 0, canvas.width, canvas.height);
-  picture.close();
-  const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/webp', 0.93));
-  canvas.width = canvas.height = 0;
-  if (!blob) throw new Error('Das Bild ist zu groß für dieses Gerät.');
+  const blob = await shrink(file, 2048);
   let res: Response;
   try {
     res = await fetch('/api/karten/picture', { method: 'POST', body: blob, signal: AbortSignal.timeout(60_000) });

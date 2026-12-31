@@ -28,6 +28,7 @@ const PLAIN = [
   'gauges',
   'fired',
   'loot',
+  'pics',
   'blow',
 ] as const;
 const COUNTS = ['hp', 'mind', 'gold'];

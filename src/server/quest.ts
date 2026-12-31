@@ -12,6 +12,7 @@ import {
   type Level,
   MONSTERS,
   type Move,
+  type Pic,
   type Quest,
   type QuestOp,
   type QuestView,
@@ -57,6 +58,7 @@ import { SEARCHES, hiddenAt, searches } from '../shared/quest-rooms.ts';
 import { isDoor, readScript } from './quest-script.ts';
 import { THINGS_FORM, THINGS_GUIDE, THINGS_HOW, goneKey, knownThings, placeThings } from './quest-things.ts';
 import { type Face, MAX_DICE, type Roll, SIDES, count, damage, shieldOf, told } from '../shared/quest-dice.ts';
+import { MAX_PICS, joinPics, keepPicture, readPics, storePics } from './quest-pics.ts';
 import { type Change, diff, takeBack } from './quest-undo.ts';
 import { HEADERS } from './web.ts';
 
@@ -150,6 +152,8 @@ const visible = (plan: Quest['plan'], figs: Fig[]): Quest['plan'] =>
   plan?.moves.some((m) => figs.some((f) => f.id === m.id && f.hid))
     ? { ...plan, moves: plan.moves.filter((m) => !figs.some((f) => f.id === m.id && f.hid)) }
     : plan;
+/** Put in by hand: they stay with the table, whatever is played. */
+const own = (pics: Pic[]) => pics.filter((p) => p.own);
 /** Whether a step switched to the other side of the board. */
 const turned = (changes: string) => changes.includes('"k":"board"');
 /** One less, or none left. */
@@ -183,8 +187,11 @@ export function readMap(raw: unknown) {
   if (m.dauer !== undefined && !num(m.dauer, 5, 1440)) return 'dauer: Minuten zwischen 5 und 1440';
   const more = readScript(m, board);
   if (typeof more === 'string') return more;
+  const pics = readPics(m.bilder);
+  if (typeof pics === 'string') return pics;
   return {
     ...more,
+    pics,
     name,
     minutes: num(m.dauer, 5, 1440),
     board: board as BoardName,
@@ -335,6 +342,8 @@ export class QuestBoard {
   }
   private save(q: Partial<Quest>) {
     this.q = { ...this.q, ...q };
+    // a picture that was taken away leaves the big screen as well
+    if (this.q.shown && !this.q.pics.some((p) => p.id === this.q.shown!.id)) this.q.shown = null;
     this.db.set('heroquest', JSON.stringify(this.q));
     this.tell();
   }
@@ -773,7 +782,8 @@ export class QuestBoard {
       case 'load': {
         const found = num(op.id, 1, Number.MAX_SAFE_INTEGER) && this.db.saved(op.id);
         if (!found) return false;
-        const state = { ...this.whole(JSON.parse(found)), scene: null };
+        const state = { ...this.whole(JSON.parse(found)), scene: null, shown: null };
+        state.pics = joinPics(state.pics, own(q.pics));
         if (
           guarded &&
           (q.fog ||
@@ -862,6 +872,7 @@ export class QuestBoard {
       figs: q.figs.filter((f) => f.side === 'held').map(rested),
       away: q.away.map(rested),
       ...more,
+      pics: joinPics(more.pics ?? [], own(q.pics)),
     });
   }
   private applyDm(op: QuestOp, a: Actor, fig?: Fig): boolean | string {
@@ -869,6 +880,18 @@ export class QuestBoard {
     const item = 'id' in op ? q.items.find((i) => i.id === op.id) : undefined;
     const label = (i: Item) => i.name || ITEMS[i.kind]![1];
     switch (op.type) {
+      // no steps: showing changes nothing in the game, and one step back should not hide it
+      case 'picshow': {
+        if (op.id !== '' && !q.pics.some((p) => p.id === op.id)) return false;
+        this.save({ shown: op.id ? { key: randomUUID(), id: op.id } : null });
+        return true;
+      }
+      case 'picdrop': {
+        const pic = q.pics.find((p) => p.id === op.id);
+        if (!pic) return true; // tapped twice
+        this.step(a, `Bild „${pic.name}“ entfernt`, { pics: q.pics.filter((p) => p !== pic) });
+        return true;
+      }
       case 'fog': {
         const on = op.on === true;
         if (on === q.fog) return true;
@@ -1012,6 +1035,7 @@ export class QuestBoard {
         this.anew(a, `Abenteuer „${m.name}“ aufgebaut`, {
           ...{ board: m.board, doors: m.tueren, blocks: m.gesperrt, items, fog: true, script: m.script, rooms: m.rooms, gauges: m.gauges },
           loot: this.fresh(m.loot),
+          pics: m.pics,
         });
         this.save({ figs: [...this.q.figs, ...figs] });
         return true;
@@ -1019,7 +1043,8 @@ export class QuestBoard {
       case 'script': {
         const m = this.map(op.id);
         if (!m) return false;
-        if (!m.script.length && !m.gauges.length && !m.rooms.length) return `„${m.name}“ hat keine Texte und Ereignisse.`;
+        if (!m.script.length && !m.gauges.length && !m.rooms.length && !m.pics.length)
+          return `„${m.name}“ hat keine Texte, Ereignisse und Bilder.`;
         if (m.board !== q.board) return 'Das Abenteuer gehört auf die andere Seite des Bretts.';
         // what was counted and dealt with stays; under way the past is not asked for again
         const gauges = m.gauges.map((g) => ({ ...g, base: q.gauges.find((o) => o.id === g.id && o.per === g.per)?.base ?? g.base }));
@@ -1038,6 +1063,7 @@ export class QuestBoard {
           gauges,
           script: m.script,
           rooms: m.rooms,
+          pics: joinPics(q.pics, m.pics),
           fired,
         });
         return true;
@@ -1231,9 +1257,29 @@ export class QuestBoard {
   addMap(raw: unknown): string | null {
     const m = readMap(raw);
     if (typeof m === 'string') return m;
-    this.db.addMap(m.name, JSON.stringify(raw));
+    const kept = storePics(this.db, raw as Record<string, unknown>);
+    if (typeof kept === 'string') return kept;
+    this.db.addMap(m.name, JSON.stringify(kept));
     this.tell();
     return null;
+  }
+  /** The DM puts a picture in by hand. Null, or why it did not go. */
+  addPic(a: Actor, name: unknown, data: Buffer): string | null {
+    const { pics } = this.q;
+    const file = keepPicture(this.db, data);
+    if (!file) return 'Das Bild muss PNG, JPEG oder WebP sein.';
+    if (pics.some((p) => p.file === file)) return 'Dieses Bild ist schon da.';
+    if (pics.length >= MAX_PICS) return `Mehr als ${MAX_PICS} Bilder gehen nicht.`;
+    const pic = { id: 'b' + randomUUID().slice(0, 8), name: text(name, 60) || 'Bild', file, own: true };
+    this.step(a, `Bild „${pic.name}“ dazu`, { pics: [...pics, pic] });
+    return null;
+  }
+  /** With the key only what is on the big screen right now, by its id any of them. */
+  pic({ key, id }: { key?: string | null; id?: string | null }) {
+    const { shown, pics } = this.q;
+    const which = key ? (shown?.key === key ? shown.id : undefined) : id;
+    const pic = which && pics.find((p) => p.id === which);
+    return pic ? this.db.questPicture(pic.file) : null;
   }
   private thing(kind: string, at: [number, number], edge?: string, name?: unknown): Item {
     return { id: 'd' + randomUUID().slice(0, 6), kind, at, ...(edge ? { edge } : {}), w: 1, h: 1, name: text(name, 40) };

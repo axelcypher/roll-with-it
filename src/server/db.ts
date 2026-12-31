@@ -89,6 +89,7 @@ export class Db {
         id TEXT PRIMARY KEY, rev INTEGER NOT NULL, at INTEGER NOT NULL, gone INTEGER NOT NULL DEFAULT 0, json TEXT NOT NULL
       ) STRICT;
       CREATE TABLE IF NOT EXISTS card_picture (id TEXT PRIMARY KEY, type TEXT NOT NULL, data BLOB NOT NULL) STRICT;
+      CREATE TABLE IF NOT EXISTS quest_picture (id TEXT PRIMARY KEY, type TEXT NOT NULL, data BLOB NOT NULL) STRICT;
       CREATE INDEX IF NOT EXISTS history_run ON history (run, kind, ref);
     `);
   }
@@ -257,6 +258,16 @@ export class Db {
   }
   picture(id: string): { type: string; data: Uint8Array } | null {
     return (this.db.prepare('SELECT type, data FROM card_picture WHERE id = ?').get(id) as { type: string; data: Uint8Array }) ?? null;
+  }
+  /** Apart from the pictures of the cards, which everybody at the table may open. */
+  addQuestPicture(id: string, type: string, data: Uint8Array) {
+    this.db.prepare('INSERT OR IGNORE INTO quest_picture VALUES (?, ?, ?)').run(id, type, data);
+  }
+  questPicture(id: string): { type: string; data: Uint8Array } | null {
+    return (
+      (this.db.prepare('SELECT type, data FROM quest_picture WHERE id = ?').get(id) as { type: string; data: Uint8Array } | undefined) ??
+      null
+    );
   }
   unset(key: string) {
     this.db.prepare('DELETE FROM setting WHERE key = ?').run(key);
