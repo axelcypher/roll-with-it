@@ -789,8 +789,9 @@ function AdventureRow({ m, rules, act }: { m: Adventure; rules: string; act: Act
         <button
           class="link"
           onClick={() =>
-            confirm(`Nur Texte, Ereignisse, Anzeigen und Bilder aus „${m.name}“ in das laufende Spiel holen? Brett und Figuren bleiben.`) &&
-            act({ type: 'script', id: m.id })
+            confirm(
+              `Nur Texte, Ereignisse, Anzeigen und Bilder aus „${m.name}“ in das laufende Spiel holen? Brett, Figuren und Besitz bleiben.`,
+            ) && act({ type: 'script', id: m.id })
           }
         >
           Nur Texte holen

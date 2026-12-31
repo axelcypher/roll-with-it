@@ -1609,3 +1609,43 @@ test('an adventure brings its pictures, those put in by hand stay, and a game fr
   t.after(() => later.close());
   assert.deepEqual([later.state.pics, later.state.shown, later.state.figs.length], [[], null, before.figs.length]);
 });
+
+test('fetching the texts of an adventure gives new words to things, wherever they are, and changes nothing else', (t) => {
+  const { quest } = table(t);
+  const good = (name: string, more = {}) => ({ name, ...more });
+  const map = (gegenstaende: unknown[]) => ({ name: 'Eins', monster: [{ art: 'Ork', feld: 'B2' }], gegenstaende });
+  quest.apply(
+    {
+      type: 'mapadd',
+      map: map([good('Horn', { text: 'alt', anzahl: 2 }), good('Ring', { text: 'alt', feld: 'C3' }), good('Seil', { text: 'bleibt' })]),
+    },
+    DM,
+  );
+  quest.apply({ type: 'map', id: 1 }, DM);
+  const [horn, ring] = quest.state.loot;
+  const hero = quest.state.figs.find((f) => f.side === 'held')!;
+  quest.apply({ type: 'give', id: horn!.id, to: hero.id }, DM);
+  const before = quest.state;
+  quest.apply(
+    {
+      type: 'mapadd',
+      map: map([
+        good('Horn', { text: 'neu', notiz: 'geheim' }),
+        good('Ring', { notiz: 'verflucht', feld: 'C3' }),
+        good('Seil'),
+        good('Neues', { text: 'x' }),
+      ]),
+    },
+    DM,
+  );
+  assert.equal(quest.apply({ type: 'script', id: 2 }, DM), true);
+  const bag = quest.state.figs.find((f) => f.id === hero.id)!.bag!;
+  assert.deepEqual(bag, [{ ...before.figs.find((f) => f.id === hero.id)!.bag![0], text: 'neu', note: 'geheim' }]);
+  assert.equal(bag[0]!.n, 2);
+  const { text: _, ...bare } = ring!;
+  assert.deepEqual(quest.state.loot, [{ ...bare, note: 'verflucht' }, before.loot[1]]);
+  assert.ok(!JSON.stringify(pub(quest.state)).match(/geheim|verflucht/));
+  assert.equal(quest.apply({ type: 'undo', id: (quest as any).page(DM).undo.id }, DM), true);
+  assert.deepEqual(quest.state.figs, before.figs);
+  assert.deepEqual(quest.state.loot, before.loot);
+});
