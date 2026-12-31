@@ -49,6 +49,7 @@ export interface Move {
   say: string;
   done?: boolean; // somebody did it at the table
   hit?: boolean; // the first of two attacks is rolled
+  skip?: boolean; // done with it, but the monster stayed where it was
 }
 export type Mind = 'hand' | 'claude' | 'astra';
 /** A photo of the real board; the picture itself and how things stood lie in the database. */
@@ -197,14 +198,15 @@ export type QuestOp =
   | { type: 'set'; id: string; to: Partial<Omit<Fig, 'id' | 'side'>> }
   | { type: 'hp' | 'mind'; id: string; by: number }
   | { type: 'drop'; id: string }
-  | { type: 'door' | 'block'; key: string }
+  | { type: 'door'; key: string; to?: 'offen' | 'zu' | 'geheim' | 'weg' } // to: only the DM; without it the door opens or closes
+  | { type: 'block'; key: string }
   | { type: 'want'; want: Mind }
   | { type: 'round'; by: number }
   | { type: 'save' }
   | { type: 'load'; id: number }
   | { type: 'dismiss' | 'reset' }
   | { type: 'accept'; plan?: string }
-  | { type: 'done'; id: string; plan: string }
+  | { type: 'done'; id: string; plan: string; stay?: boolean } // stay: neither moves nor attacks
   | { type: 'undo'; id: number }
   | { type: 'gold'; id: string; by: number }
   | { type: 'check'; id: string; ok: boolean; shut?: boolean } // a thing from a photo: right, or not there; a door that is there, but shut
@@ -219,7 +221,7 @@ export type QuestOp =
   | { type: 'fog'; on: boolean }
   | { type: 'reveal'; at: [number, number]; on: boolean; one?: boolean }
   | { type: 'show'; id: string; on: boolean }
-  | { type: 'item'; kind: string; at?: [number, number]; edge?: string; name?: string }
+  | { type: 'item'; kind: string; at?: [number, number]; edge?: string; name?: string; w?: number; h?: number }
   | { type: 'itemset'; id: string; to: Partial<Pick<Item, 'kind' | 'name' | 'note' | 'w' | 'h' | 'at'>> }
   | { type: 'itemdrop'; id: string }
   | { type: 'map'; id: number }
@@ -433,6 +435,15 @@ export function simpleMove(q: Quest, f: Fig): Move {
       for (const [key] of near) if ((back.get(key) ?? Infinity) < best.d) best = { to: square(key), d: back.get(key)! };
     }
   return { id: f.id, from, to: best.to, first: 'ziehen', target: null, say: '' };
+}
+
+/** What is left of a plan: whoever fell does not move, nobody attacks the fallen, and who only waits is no work for anybody. */
+export function movesLeft(moves: Move[], figs: Fig[]): Move[] {
+  const alive = (id: string | null) => figs.find((f) => f.id === id && f.hp > 0);
+  return moves
+    .filter((m) => !m.done && alive(m.id))
+    .map((m) => (alive(m.target) ? m : { ...m, target: null }))
+    .filter((m) => m.target || alive(m.id)!.at?.join() !== m.to.join());
 }
 
 /** Takes what somebody proposed as far as the rules allow it; what is missing or not allowed is replaced. */

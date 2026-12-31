@@ -4,10 +4,23 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { fit, lay, stretch, wallsAt } from '../src/shared/quest-lay.ts';
 import { createApp } from '../src/server/app.ts';
 import { Db } from '../src/server/db.ts';
 import { QuestBoard, readMap } from '../src/server/quest.ts';
-import { MONSTERS, type Quest, type QuestView, diceOf, freshQuest, planMoves, pub, roomAt, stops, strikes } from '../src/shared/quest.ts';
+import {
+  type Item,
+  MONSTERS,
+  type Quest,
+  type QuestView,
+  diceOf,
+  freshQuest,
+  planMoves,
+  pub,
+  roomAt,
+  stops,
+  strikes,
+} from '../src/shared/quest.ts';
 
 type Json = Record<string, any>;
 const JPEG = '/9j/4AAQSkZJRgABAQ==';
@@ -926,4 +939,61 @@ test('a monster that attacks twice ends its move after the second attack', (t) =
   assert.deepEqual([quest.state.round, quest.state.plan?.moves[0]!.hit], [1, true]);
   fight();
   assert.deepEqual([quest.state.round, quest.state.plan], [2, null]);
+});
+
+test('the DM puts a door into a wall, opens, shuts and removes it with one step each', (t) => {
+  const { quest } = table(t);
+  const key = 'v:9,9';
+  const to = (to: 'offen' | 'zu' | 'geheim' | 'weg') => quest.apply({ type: 'door', key, to }, TOBI);
+  const now = () => [quest.state.doors, quest.state.items.map((i) => [i.kind, !!i.hid])];
+  assert.equal(quest.apply({ type: 'door', key, to: 'offen' }, ANNA), false);
+  assert.equal(to('geheim'), true);
+  assert.deepEqual(now(), [[], [['geheimtuer', true]]]);
+  to('offen'); // found: from now on everybody knows it
+  assert.deepEqual(now(), [[key], [['geheimtuer', false]]]);
+  to('zu');
+  assert.deepEqual(now(), [[], [['geheimtuer', false]]]);
+  to('weg');
+  assert.deepEqual([now(), quest.state.gone], [[[], []], [key]]);
+  to('zu');
+  assert.deepEqual([now(), quest.state.gone], [[[], [['tuer', false]]], []]);
+  quest.apply({ type: 'fog', on: true }, TOBI);
+  to('offen');
+  assert.equal(pub(quest.state).doors.length, 0);
+});
+
+test('the DM skips a move, and a plan ends when nobody has anything left to do', (t) => {
+  const { quest } = table(t);
+  quest.die = () => 0;
+  quest.apply({ type: 'set', id: 'h1', to: { at: [1, 1] } });
+  for (const x of [3, 4]) quest.apply({ type: 'add', side: 'monster', kind: 'Goblin', at: [x, 1] });
+  const [a, b] = quest.state.figs.slice(-2).map((f) => f.id) as [string, string];
+  quest.apply({ type: 'want', want: 'claude' });
+  quest.ask('');
+  const plan = quest.state.plan!.id;
+  quest.apply({ type: 'done', id: a, plan, stay: true }, TOBI);
+  assert.deepEqual([quest.state.figs.find((f) => f.id === a)!.at, quest.state.plan!.moves[0]!.skip], [[3, 1], true]);
+  quest.apply({ type: 'done', id: a, plan }, TOBI); // back in the list, and nobody moved
+  assert.deepEqual([quest.state.figs.find((f) => f.id === a)!.at, quest.state.plan!.moves[0]!.done], [[3, 1], false]);
+  quest.apply({ type: 'done', id: a, plan, stay: true }, TOBI);
+  quest.apply({ type: 'hp', id: b, by: -1 }, TOBI);
+  assert.ok(quest.state.plan); // taking a point away never ends the round by itself
+  quest.apply({ type: 'accept', plan }, TOBI);
+  assert.deepEqual([quest.state.plan, quest.state.round, quest.state.log.at(-1)!.zuege.length], [null, 2, 1]);
+});
+
+test('furniture lies at a wall, stays in its room and grows only where there is room', (t) => {
+  const { quest } = table(t);
+  const q = quest.state;
+  const box = lay(q, { w: 3, h: 1 }, [2, 1])!; // the first room goes from B2 to E4
+  assert.deepEqual([box.at[1], box.w, box.h], [1, 3, 1]);
+  quest.apply({ type: 'item', kind: 'moebel', name: 'Schrank', ...box }, TOBI);
+  const i = quest.state.items[0] as Item;
+  assert.deepEqual([i.w, i.h, i.name], [3, 1, 'Schrank']);
+  const big = stretch(quest.state, i, true, true, [20, 20]);
+  assert.deepEqual([big.at, big.at[0] + big.w, big.at[1] + big.h], [i.at, 5, 4]);
+  quest.apply({ type: 'add', side: 'monster', kind: 'Goblin', at: [i.at[0], 3] }, TOBI);
+  assert.equal(stretch(quest.state, i, true, true, [20, 20]).h, 2);
+  assert.equal(fit(quest.state, i, { at: [12, 17], w: 6, h: 6 }), null);
+  assert.deepEqual(wallsAt(q, 9.9, 9.5)[0]!.key, 'v:9,9');
 });

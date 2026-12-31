@@ -22,6 +22,7 @@ import {
   isOpen,
   isWall,
   living,
+  movesLeft,
   nameOf,
   numbered,
   planMoves,
@@ -404,7 +405,7 @@ export class QuestBoard {
       case 'hp':
       case 'mind':
       case 'gold': {
-        if (!fig || !num(op.by, op.type === 'gold' ? -9999 : -9, op.type === 'gold' ? 9999 : 9)) return false;
+        if (!fig || !num(op.by, op.type === 'gold' ? -9999 : -20, op.type === 'gold' ? 9999 : 20)) return false;
         const by = plus(op.by);
         if (op.type === 'gold') change(`${fig.name}: ${by} Gold`, { gold: Math.max(0, Math.min(99_999, (fig.gold ?? 0) + op.by)) });
         else if (op.type === 'mind') change(`${fig.name}: ${by} Intelligenz`, { mind: Math.max(0, Math.min(20, fig.mind + op.by)) });
@@ -491,6 +492,7 @@ export class QuestBoard {
           return false;
         const near = door ? sides(op.key) : [op.key.split(',').map(Number) as [number, number]];
         if (!a.dm && !near.some((s) => isOpen(q, s))) return DARK;
+        if (op.type === 'door' && op.to) return a.dm && this.setDoor(a, op.key, op.to);
         const list = door ? q.doors : q.blocks;
         const on = !list.includes(op.key);
         const next = on ? [...list, op.key].slice(-200) : list.filter((k) => k !== op.key);
@@ -532,7 +534,8 @@ export class QuestBoard {
           const again = SKILLS[fig.kind ?? '']?.twice && !move.hit && lost < foe.hp;
           const moves = q.plan!.moves.map((m) => (m === move ? { ...m, ...(again ? { hit: true } : { done: true }) } : m));
           const { figs, unsure } = this.walk([move]);
-          next = moves.every((m) => m.done) ? this.finish(moves, figs, unsure) : { plan: { ...q.plan!, moves }, figs, unsure };
+          const after = figs.map((f) => (f.id === foe.id ? { ...f, hp: f.hp - lost } : f));
+          next = this.over(a, moves, after) ? this.finish(moves, figs, unsure) : { plan: { ...q.plan!, moves }, figs, unsure };
         }
         const figs = (next.figs ?? q.figs).map((f) => (f.id === foe.id ? { ...f, hp: f.hp - lost } : f));
         this.step(a, told(rolls.at(-1)!), { ...next, figs, rolls });
@@ -590,15 +593,18 @@ export class QuestBoard {
         if (!q.plan || q.plan.id !== op.plan) return true; // an old page
         const move = q.plan.moves.find((m) => m.id === op.id);
         if (!move) return true;
-        const moves = q.plan.moves.map((m) => (m === move ? { ...m, done: !m.done } : m));
+        const moves = q.plan.moves.map((m) =>
+          m === move ? { ...m, done: !m.done, skip: !m.done && op.stay === true ? true : undefined } : m,
+        );
         const plan = { ...q.plan, moves };
         const name = q.figs.find((f) => f.id === move.id)?.name;
         if (move.done) {
-          const back = (f: Fig) => (f.id === move.id && f.at?.join() === move.to.join() ? { ...f, at: move.from } : f);
+          const back = (f: Fig) => (!move.skip && f.id === move.id && f.at?.join() === move.to.join() ? { ...f, at: move.from } : f);
           this.step(a, `${name}: Zug doch nicht`, { plan, figs: q.figs.map(back) });
         } else {
-          const { figs, unsure } = this.walk([move]);
-          this.step(a, `${name}: Zug gemacht`, moves.every((m) => m.done) ? this.finish(moves, figs, unsure) : { plan, figs, unsure });
+          const { figs, unsure } = op.stay === true ? q : this.walk([move]);
+          const what = `${name}: ${op.stay === true ? 'bleibt stehen' : 'Zug gemacht'}`;
+          this.step(a, what, this.over(a, moves, figs) ? this.finish(moves, figs, unsure) : { plan, figs, unsure });
         }
         return true;
       }
@@ -755,7 +761,8 @@ export class QuestBoard {
         const door = op.kind.endsWith('tuer');
         const at = door ? (isDoor(q.board, op.edge) ? sides(op.edge)[0] : null) : spot(op.at);
         if (!at) return false;
-        const i = this.thing(op.kind, at, door ? op.edge : undefined, op.name);
+        const size = door ? {} : { w: num(op.w, 1, 6) ?? 1, h: num(op.h, 1, 6) ?? 1 };
+        const i = { ...this.thing(op.kind, at, door ? op.edge : undefined, op.name), ...size };
         const seen = !q.fog || squares(i).some((s) => isOpen(q, s));
         const put = { ...i, hid: ITEMS[op.kind]![3] && seen ? undefined : true };
         this.step(a, `${label(i)} auf ${nameOf(at)}`, { items: [...q.items, put] });
@@ -821,6 +828,27 @@ export class QuestBoard {
     }
     return false;
   }
+  /** A door as the DM wants it, whatever stood in that wall before. */
+  private setDoor(a: Actor, key: string, to: 'offen' | 'zu' | 'geheim' | 'weg'): boolean {
+    const { q } = this;
+    if (!['offen', 'zu', 'geheim', 'weg'].includes(to)) return false;
+    const old = q.items.find((i) => i.edge === key);
+    const dark = !sides(key).some((s) => isOpen(q, s));
+    const kind = to === 'geheim' ? 'geheimtuer' : (old?.kind ?? 'tuer');
+    // whoever stands in front of an open or closed door sees it, a secret one shows only when it was open
+    const hid = to === 'geheim' || dark || undefined;
+    const door = { ...(old ?? this.thing(kind, sides(key)[0], key)), kind, hid };
+    const rest = q.items.filter((i) => i !== old);
+    const where = sides(key).map(nameOf).join('/');
+    const said = { offen: 'offen', zu: 'zu', geheim: 'ist geheim', weg: 'entfernt' }[to];
+    this.step(a, `${kind === 'geheimtuer' ? 'Geheimtür' : 'Tür'} ${where} ${said}`, {
+      doors: to === 'offen' ? [...new Set([...q.doors, key])].slice(-200) : q.doors.filter((k) => k !== key),
+      items: to === 'weg' ? rest : [...rest, door],
+      unsure: q.unsure.filter((u) => u !== key && u !== old?.id),
+      gone: this.goneWith(key, to === 'weg'),
+    });
+    return true;
+  }
   /** Null, or what is wrong with it. */
   addMap(raw: unknown): string | null {
     const m = readMap(raw);
@@ -865,6 +893,10 @@ export class QuestBoard {
     }
     return { figs, unsure };
   }
+  /** Whether nothing is left to do. Players tick off every move, also of a monster that only waits; the DM skips those. */
+  private over(a: Actor, moves: Move[], figs: Fig[]) {
+    return a.dm ? !movesLeft(moves, figs).length : moves.every((m) => m.done);
+  }
   private finish(moves: Move[], figs: Fig[], unsure: string[]): Partial<Quest> {
     const { q } = this;
     const name = (id: string | null) => q.figs.find((f) => f.id === id)?.name;
@@ -873,7 +905,9 @@ export class QuestBoard {
       helden: living(q, 'held')
         .map((h) => `${h.name} ${h.hp}/${h.max} auf ${nameOf(h.at)}`)
         .join(', '),
-      zuege: moves.map((m) => `${name(m.id)}: ${nameOf(m.from)} nach ${nameOf(m.to)}${m.target ? `, greift ${name(m.target)} an` : ''}`),
+      zuege: moves
+        .filter((m) => !m.skip)
+        .map((m) => `${name(m.id)}: ${nameOf(m.from)} nach ${nameOf(m.to)}${m.target ? `, greift ${name(m.target)} an` : ''}`),
     };
     const kraft = living(q, 'held').reduce((sum, h) => sum + h.hp, 0);
     this.db.learn('zug', q.run, { ...turn, kraft, level: q.level });
