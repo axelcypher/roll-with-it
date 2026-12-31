@@ -181,6 +181,19 @@ A card is `{ kind, fields, picture, view }`, and `picture` is the SHA-256 of its
 server together, for example beside an adventure. A card that was removed stays in the database. A new kind of card is an entry
 in `src/shared/cards.ts` and a painter in `src/web/card-art.ts`.
 
+## Kill Team
+
+`/killteam` is a page of its own for the Tomb World: a team of five Deathwatch against the tomb, mission "Recover Transponder" on
+map 3. Whoever may use the HeroQuest page may use this one too, and everybody shares one game. The app places the Necrons, moves them by
+the fixed list of the mission pack, measures ways in inches, works out sight and cover, rolls on the server and keeps wounds, orders,
+threat and reinforcements. Real dice work as well: tap a die until it shows the number on the table. `/killteam?tv` is the view for a
+big screen.
+
+Every step is kept (`kill_step` in the database): any of them can be taken back, and older games can be opened again. Weapons that hit
+an area, shock and stun are only mentioned; set those wounds by hand. Under "Mehr" figures and doors can be put right when the table
+shows something else. The rules are in `src/shared/kill/`, where numbers stand and everything else is in our own words; figures and board
+are drawn for this app.
+
 ## The adventure
 
 A small adventure to practise is built in. Your own one is a JSON file: save the current one under "Tisch einrichten"

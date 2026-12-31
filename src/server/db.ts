@@ -54,6 +54,11 @@ export class Db {
         id INTEGER PRIMARY KEY, run TEXT NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL, ref TEXT NOT NULL,
         gone INTEGER NOT NULL DEFAULT 0, json TEXT NOT NULL
       ) STRICT;
+      CREATE TABLE IF NOT EXISTS kill_step (
+        id INTEGER PRIMARY KEY, run INTEGER NOT NULL, at INTEGER NOT NULL, who TEXT NOT NULL, json TEXT NOT NULL,
+        undone INTEGER NOT NULL DEFAULT 0
+      ) STRICT;
+      CREATE INDEX IF NOT EXISTS kill_step_run ON kill_step (run, undone, id);
       CREATE TABLE IF NOT EXISTS quest_shot (
         id INTEGER PRIMARY KEY, run TEXT NOT NULL, round INTEGER NOT NULL, moment TEXT NOT NULL, at INTEGER NOT NULL,
         state TEXT NOT NULL, jpeg BLOB NOT NULL
@@ -127,6 +132,24 @@ export class Db {
     return (this.db.prepare('SELECT jpeg FROM quest_shot WHERE id = ?').get(id) as { jpeg: Uint8Array } | undefined)?.jpeg ?? null;
   }
   /** Games of HeroQuest to go on with later. Nothing ever deletes them. */
+  /** Kill Team: the game after every step, thousandths of an inch are enough. */
+  addKill(run: number, who: string, game: object) {
+    const json = JSON.stringify(game, (_, v) => (typeof v === 'number' ? Math.round(v * 1000) / 1000 : v));
+    this.db.prepare('INSERT INTO kill_step (run, at, who, json) VALUES (?, ?, ?, ?)').run(run, Date.now(), who, json);
+  }
+  /** The last two steps that count, newest first. */
+  killSteps(run: number): { id: number; json: string }[] {
+    const get = this.db.prepare('SELECT id, json FROM kill_step WHERE run = ? AND undone = 0 ORDER BY id DESC LIMIT 2');
+    return get.all(run) as unknown as { id: number; json: string }[];
+  }
+  undoKill(id: number) {
+    this.db.prepare('UPDATE kill_step SET undone = 1 WHERE id = ?').run(id);
+  }
+  /** Every game with its last step, newest first. */
+  killRuns(): { run: number; at: number; json: string }[] {
+    const get = this.db.prepare('SELECT run, max(id), at, json FROM kill_step WHERE undone = 0 GROUP BY run ORDER BY run DESC');
+    return (get.all() as unknown as { run: number; at: number; json: string }[]).map(({ run, at, json }) => ({ run, at, json }));
+  }
   addSave(why: string, state: string): number {
     return Number(this.db.prepare('INSERT INTO quest_save (at, why, state) VALUES (?, ?, ?)').run(Date.now(), why, state).lastInsertRowid);
   }
