@@ -48,6 +48,7 @@ const stop = args.includes('--stopp');
 const [address, code] = args.filter((a) => !a.startsWith('--'));
 
 const ANSWER_MS = 45_000;
+const PHOTO_MS = 95_000; // to look at a photo takes longer; the app waits 100 seconds
 const REST_MS = 5 * 60_000; // a program that failed is left alone for a while
 const RENEW_AFTER = 12; // answers per conversation, then a fresh one is started in the background
 
@@ -254,7 +255,7 @@ class Claude {
     if (child?.pid && children.has(child)) kill(child.pid);
   }
   /** `evening`: what was said in another one must not be known here. */
-  async ask(question, evening, image) {
+  async ask(question, evening, image, more = []) {
     await (claudeChecked ??= checkClaude().catch((e) => {
       claudeChecked = null; // the next question looks again
       throw e;
@@ -268,13 +269,22 @@ class Claude {
         this.pending = null;
         fn(v);
       };
-      const timer = setTimeout(() => {
-        this.pending?.fail(new Error('keine Antwort in 45 Sekunden'));
-        this.stop();
-      }, ANSWER_MS);
+      const timer = setTimeout(
+        () => {
+          this.pending?.fail(new Error('keine rechtzeitige Antwort'));
+          this.stop();
+        },
+        image ? PHOTO_MS : ANSWER_MS,
+      );
       this.pending = { done: end(done), fail: end(fail) };
-      const content = [{ type: 'text', text: question }];
-      if (image) content.unshift({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: image } });
+      const picture = ({ text, data }) => [
+        { type: 'text', text },
+        { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } },
+      ];
+      const content = [
+        ...(image ? [{ text: 'Foto vom Brett:', data: image }, ...more].flatMap(picture) : []),
+        { type: 'text', text: question },
+      ];
       this.child.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content } }) + '\n');
     }).then((text) => {
       if (++this.answers >= RENEW_AFTER && !this.long) {
@@ -330,24 +340,29 @@ const NO_TOOLS = ['shell_tool', 'unified_exec', 'apply_patch_freeform', 'view_im
 ]);
 
 /** Codex starts anew for every question, so it is only the second choice. */
-async function codex(system, question, name = codexModel, image = '') {
+async function codex(system, question, name = codexModel, image = '', more = []) {
   await checkCodex();
-  const picture = join(dir, `foto-${files + 1}.jpg`);
-  if (image) writeFileSync(picture, Buffer.from(image, 'base64'));
+  const shown = image ? [{ text: 'Foto vom Brett:', data: image }, ...more] : [];
+  const pictures = shown.map((p, i) => {
+    const file = join(dir, `foto-${files + 1}-${i + 1}.jpg`);
+    writeFileSync(file, Buffer.from(p.data, 'base64'));
+    return file;
+  });
+  const list = shown.map((p, i) => `Bild ${i + 1}: ${p.text}`).join('\n');
   const out = join(dir, `antwort-${++files}.txt`);
   const child = run('codex', [
     ...['exec', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '--sandbox', 'read-only'],
     ...NO_TOOLS,
-    ...(image ? ['--image=' + picture] : []),
+    ...pictures.map((file) => '--image=' + file),
     ...['-c', 'web_search="disabled"', '-c', 'model_reasoning_effort="low"', '--output-last-message', out],
     ...['--model', name],
     '-',
   ]);
   child.stdout.resume();
-  child.stdin.end(`${system}\n\nBenutze keine Werkzeuge und lies keine Dateien.\n\n${question}`);
+  child.stdin.end(`${system}\n\nBenutze keine Werkzeuge und lies keine Dateien.\n\n${list && list + '\n\n'}${question}`);
   return new Promise((done, fail) => {
     let trouble = '';
-    const timer = setTimeout(() => (kill(child.pid), fail(new Error('keine Antwort in 45 Sekunden'))), ANSWER_MS);
+    const timer = setTimeout(() => (kill(child.pid), fail(new Error('keine rechtzeitige Antwort'))), image ? PHOTO_MS : ANSWER_MS);
     child.stderr.on('data', (d) => (trouble = (trouble + d).slice(-500)));
     child.on('error', (e) => (clearTimeout(timer), fail(new Error(e.code === 'ENOENT' ? 'Codex ist nicht installiert' : e.message))));
     child.on('close', (n) => {
@@ -359,7 +374,7 @@ async function codex(system, question, name = codexModel, image = '') {
         fail(new Error(trouble.trim().split('\n').pop() || `Codex endet mit ${n}`));
       }
       rmSync(out, { force: true });
-      rmSync(picture, { force: true });
+      for (const file of pictures) rmSync(file, { force: true });
     });
   });
 }
@@ -679,9 +694,17 @@ const playerChecked = new Set();
 
 async function play(job) {
   if (!PLAYERS[job.provider]?.includes(job.model)) throw new Error('Dieses Modell spielt nicht mit');
-  if (job.provider === 'codex') return codex(job.system, job.full, job.model, job.image);
+  if (job.provider === 'codex') return codex(job.system, job.full, job.model, job.image, job.more);
   let t = talks.get(job.talk);
-  if (t && (t.at !== job.from || t.claude.model !== job.model || t.claude.system !== job.system || t.claude.answers >= TALK_LASTS)) {
+  // somebody gave up on the last question and asks anew: its answer must not come for this one
+  if (
+    t &&
+    (t.claude.pending ||
+      t.at !== job.from ||
+      t.claude.model !== job.model ||
+      t.claude.system !== job.system ||
+      t.claude.answers >= TALK_LASTS)
+  ) {
     t.claude.stop();
     t = null;
   }
@@ -693,7 +716,7 @@ async function play(job) {
   }
   t.used = Date.now();
   try {
-    const text = await t.claude.ask(known ? job.news : job.full, undefined, job.image);
+    const text = await t.claude.ask(known ? job.news : job.full, undefined, job.image, job.more);
     t.at = job.to;
     return text;
   } catch (e) {

@@ -54,6 +54,7 @@ const app = createApp(db, {
   gamesDir: resolve(dirname(file), 'games'),
   trustProxy: env.TRUST_PROXY === '1',
   modelDir: env.SPEECH_MODEL_DIR ?? '',
+  figures: env.HEROQUEST_FIGURES,
   threads: Number(env.SPEECH_THREADS) || 4,
   eventHelper: env.EVENT_HELPER_NAME || 'KI',
   paid: paidVendors.length ? { vendors: paidVendors, cap: Number(env.PAID_LIMIT || 5), memory: env.PAID_MEMORY === '1' } : undefined,

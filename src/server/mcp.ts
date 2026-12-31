@@ -5,6 +5,7 @@ import type { Broker } from './broker.ts';
 import { DeliveryError, EVENT, type Events, ParamError } from './events.ts';
 import { ACTION_SCHEMA, GUIDE, IDEA_SCHEMA } from './guide.ts';
 import { PAIR_MS } from './auth.ts';
+import { ITEMS, MONSTERS } from '../shared/quest.ts';
 import { QUEST_GUIDE, type QuestBoard } from './quest.ts';
 import type { Table } from './table.ts';
 
@@ -102,14 +103,61 @@ const TOOLS = [
           items: object({
             id: s('Bekannte Figur'),
             art: s('Art eines neuen Monsters'),
-            feld: { type: ['string', 'null'], description: 'Feld wie C4, null = nicht mehr da' },
+            feld: { type: ['string', 'null'], description: 'Feld wie C4, null = nicht zu finden' },
           }),
         },
         absicht: s('Was die Monster vorhaben, in einem Satz; nur für deine nächste Antwort', { maxLength: 400 }),
+        erzaehlung: s('Ein bis zwei Sätze zum Vorlesen, wie eine Spielleitung den Zug erzählt', { maxLength: 500 }),
         hinweis: s('Was am Tisch jemand prüfen soll', { maxLength: 300 }),
         name: s('Name des Helfers', { maxLength: 30 }),
       },
       ['anfrage', 'zuege'],
+    ),
+  },
+  {
+    name: 'heroquest_abenteuer',
+    description:
+      'Legt ein Abenteuer für den DM der Seite /heroquest ab. Aufgebaut wird es erst, wenn der DM es auf seiner Seite wählt, dann ist alles verdeckt. Ein neues mit demselben Namen ersetzt das alte in der Liste. Der Inhalt ist geheim: Zeig ihn niemandem, der mitspielt.',
+    inputSchema: object(
+      {
+        name: s('Wie der DM es in der Liste findet. Verrät nichts', { maxLength: 60 }),
+        monster: {
+          type: 'array',
+          items: object(
+            {
+              art: s('Art des Monsters', { enum: Object.keys(MONSTERS) }),
+              feld: s('Feld wie C4'),
+              name: s('Eigener Name', { maxLength: 24 }),
+              notiz: s('Nur für den DM', { maxLength: 300 }),
+              ...Object.fromEntries(
+                ['kraft', 'intelligenz', 'bewegung', 'angriff', 'abwehr'].map((k) => [
+                  k,
+                  { type: 'integer', minimum: 0, maximum: 20, description: 'Sonst gilt der übliche Wert' },
+                ]),
+              ),
+            },
+            ['art', 'feld'],
+          ),
+        },
+        dinge: {
+          type: 'array',
+          items: object(
+            {
+              art: s('Was es ist', { enum: Object.keys(ITEMS) }),
+              feld: s('Feld wie C4, bei größeren das links oben. Nicht bei Türen'),
+              kante: s('Nur bei Türen: v:x,y ist die Wand rechts neben dem Feld, h:x,y die darunter, x und y ab 0'),
+              breit: { type: 'integer', minimum: 1, maximum: 6 },
+              hoch: { type: 'integer', minimum: 1, maximum: 6 },
+              name: s('Lesen alle, sobald es aufgedeckt ist', { maxLength: 40 }),
+              notiz: s('Nur für den DM', { maxLength: 300 }),
+            },
+            ['art'],
+          ),
+        },
+        tueren: { type: 'array', items: s('Kante einer schon offenen Tür, wie v:9,9') },
+        gesperrt: { type: 'array', items: s('Feld, durch das niemand geht, wie C4') },
+      },
+      ['name'],
     ),
   },
 ];
@@ -279,6 +327,10 @@ export class Mcp {
         return this.quest?.view() ?? {};
       case 'heroquest_antworte':
         return this.quest?.answer(helper, a.anfrage, a) ?? {};
+      case 'heroquest_abenteuer': {
+        const why = this.quest?.addMap(a);
+        return why ? { status: 'ungueltig', grund: why } : { status: 'abgelegt' };
+      }
     }
     throw new RpcError(-32602, `unknown tool ${name.slice(0, 60)}`);
   }
@@ -308,7 +360,12 @@ export class Mcp {
         return {
           content: [
             { type: 'text', text: JSON.stringify(result) },
-            ...(photo ? [{ type: 'image', data: photo, mimeType: 'image/jpeg' }] : []),
+            ...(photo
+              ? [{ text: 'Foto vom Brett:', data: photo }, ...this.quest!.more()].flatMap((p) => [
+                  { type: 'text', text: p.text },
+                  { type: 'image', data: p.data, mimeType: 'image/jpeg' },
+                ])
+              : []),
           ],
           structuredContent: result,
         };

@@ -14,6 +14,8 @@ const clean = (s: unknown) =>
 /** Beside the other work, so that somebody who tries codes does not hold up the table. */
 const derive = promisify(scrypt) as (secret: string, salt: string, length: number) => Promise<Buffer>;
 
+export const hashed = async (secret: string, salt: string) => (await derive(secret, salt, 32)).toString('hex');
+
 export const JOIN_LENGTH = 6;
 export const PAIR_MS = 10 * 60_000;
 /** How long a sign-in with an account lasts: who loses the account at the provider is outside after that. */

@@ -1,19 +1,20 @@
 /** Everything over HTTP: pages, signing in, and to which game a request belongs. */
-import { existsSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
 import type { Entry } from '../shared/views.ts';
 import { Accounts } from './accounts.ts';
-import { type Auth, Limiter, addressKeys, sha } from './auth.ts';
+import { type Auth, Limiter, addressKeys, hashed, same, sha } from './auth.ts';
 import type { Db } from './db.ts';
 import { Ears } from './ears.ts';
 import type { post } from './events.ts';
 import { type Game, createGame } from './game.ts';
 import { Oidc, type OidcConfig, OidcError, SIGN_IN_MS } from './oidc.ts';
 import type { PaidConfig } from './paid.ts';
-import { QuestBoard } from './quest.ts';
-import { type Ctx, HEADERS, type Handler, Refused, cookies, json, readJson } from './web.ts';
+import { type Actor, PARTS, QuestBoard } from './quest.ts';
+import { type Ctx, HEADERS, type Handler, Refused, body, cookies, json, readJson } from './web.ts';
 
 export interface Config {
   dist: string;
@@ -23,6 +24,7 @@ export interface Config {
   publicUrl: string; // for the link and the QR code; empty = the address of the page
   trustProxy: boolean;
   modelDir: string; // empty = no speech recognition
+  figures?: string; // directory with photos of the figures for HeroQuest
   threads: number;
   eventHelper: string; // how the helper behind the event is called at the table
   clientHeader: string;
@@ -51,6 +53,21 @@ const TOKEN: [path: RegExp, token: (c: Ctx) => string | undefined][] = [
   [/^\/api\/play\//, (c) => cookies(c.req).rwi_player],
   [/^\/api\/helper\//, (c) => c.req.headers.authorization?.replace(/^Bearer /, '')],
 ];
+
+/** The photos of the figures, read again every time, so that a new one counts at once. */
+function figures(dir = ''): string[] {
+  if (!dir) return [];
+  try {
+    const names = readdirSync(dir).filter((n) => /\.jpe?g$/i.test(n));
+    return names
+      .sort()
+      .slice(0, 4)
+      .map((n) => readFileSync(join(dir, n)).toString('base64'));
+  } catch (e) {
+    console.error('The photos of the figures cannot be read:', e instanceof Error ? e.message : e);
+    return [];
+  }
+}
 
 export function createApp(db: Db, cfg: Config) {
   let oidc: Oidc | null = null;
@@ -81,6 +98,7 @@ export function createApp(db: Db, cfg: Config) {
    */
   const quest = new QuestBoard(db);
   const main = createGame(db, cfg, ears, '', !!accounts, { mcp, helpElsewhere: helpElsewhere(''), quest });
+  quest.figures = () => figures(cfg.figures);
   quest.events = main.events;
   quest.wake = () => helped().practice.wake();
   games.set('', main);
@@ -140,7 +158,14 @@ export function createApp(db: Db, cfg: Config) {
   };
 
   // counted apart: a player who mistypes the join code must not lock out the game master in the same network
-  const wrong = { lead: new Limiter(), setup: new Limiter(), join: new Limiter(8, 600), pair: new Limiter(), oidc: new Limiter(40) };
+  const wrong = {
+    lead: new Limiter(),
+    setup: new Limiter(),
+    join: new Limiter(8, 600),
+    pair: new Limiter(),
+    dm: new Limiter(),
+    oidc: new Limiter(40),
+  };
 
   // --- small helpers ---
   const https = cfg.publicUrl.startsWith('https:');
@@ -212,15 +237,23 @@ export function createApp(db: Db, cfg: Config) {
   };
 
   /** The HeroQuest board is for everybody who sits in a game of the operator, as game master or as player. */
-  const quester = (c: Ctx): (() => boolean) | null => {
+  const quester = (c: Ctx): (() => Actor | null) | null => {
     const jar = cookies(c.req);
+    // the big screen in the room never shows what is hidden, also when the DM opened it
+    const dm = c.url.searchParams.has('tv') || !jar.rwi_dm ? '' : sha(jar.rwi_dm);
     for (const [role, token] of [
       ['lead', jar.rwi_lead],
       ['player', jar.rwi_player],
     ] as const) {
       const game = gameOf(token);
       const mine = () => game === main || (!!operator() && ownerOf(game.id) === operator() && games.get(game.id) === game);
-      const may = () => mine() && game.auth.who(token)?.role === role;
+      const may = (): Actor | null => {
+        const row = mine() ? game.auth.who(token) : null;
+        if (row?.role !== role) return null;
+        const isDm = !!dm && quest.isDm(dm);
+        const name = isDm ? 'DM' : role === 'lead' ? 'Spielleitung' : row.name || 'Spieler';
+        return { who: row.hash, name, dm: isDm, lead: role === 'lead' };
+      };
       if (may()) return may;
     }
     return null;
@@ -230,6 +263,7 @@ export function createApp(db: Db, cfg: Config) {
     if (!may) throw new Refused(401, 'Bitte mit dem Beitrittscode anmelden.');
     return may;
   };
+  const isJpeg = (v: unknown): v is string => typeof v === 'string' && /^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(v);
 
   // --- routes ---
   const routes: Record<string, Handler> = {
@@ -243,22 +277,88 @@ export function createApp(db: Db, cfg: Config) {
     'GET /api/heroquest/status': (c) => json(c.res, 200, { in: !!quester(c) }),
     'GET /api/heroquest/live': (c) => quest.stream(c.res, needQuester(c)),
     'POST /api/heroquest/op': async (c) => {
-      needQuester(c);
-      if (!quest.apply(await readJson(c.req))) throw new Refused(400, 'Das ging nicht.');
+      const may = needQuester(c);
+      const op = await readJson(c.req, 256 * 1024);
+      const actor = may();
+      if (!actor) throw new Refused(401, 'Bitte neu anmelden.');
+      const done = quest.apply(op, actor);
+      if (done !== true) throw new Refused(400, done || 'Das ging nicht.');
       json(c.res, 200, {});
     },
     'POST /api/heroquest/ask': async (c) => {
       const may = needQuester(c);
-      const { photo = '', when } = await readJson(c.req, 4 * 1024 * 1024);
+      const { photo: sent = '', parts = [], when, key, cam } = await readJson(c.req, 16 * 1024 * 1024);
       if (!may()) throw new Refused(401, 'Bitte neu anmelden.');
-      if (typeof photo !== 'string' || (photo && !/^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(photo))) throw new Refused(400, 'Das ist kein JPEG.');
+      const photo = cam === true ? quest.camera : sent;
+      if (cam === true && !photo) throw new Refused(409, 'Von der Kamera ist noch kein Bild da.');
+      if (photo !== '' && !isJpeg(photo)) throw new Refused(400, 'Das ist kein JPEG.');
+      if (!Array.isArray(parts) || ![0, PARTS.length].includes(parts.length) || !parts.every(isJpeg))
+        throw new Refused(400, 'Die Ausschnitte sind keine JPEGs.');
+      const pieces = cam === true ? [] : parts;
+      if (photo && quest.arrived(key)) return json(c.res, 200, {});
       if (photo && (when === 'vorher' || when === 'nachher')) {
         quest.keep(photo, when);
-        quest.read(photo);
+        quest.read(photo, pieces);
         return json(c.res, 200, {});
       }
-      const why = quest.ask(photo);
+      const why = quest.ask(photo, pieces);
       if (why) throw new Refused(409, why);
+      json(c.res, 200, {});
+    },
+    // the DM signs in apart from Roll with It: whoever leads there may be a player here
+    'POST /api/heroquest/dm': async (c) => {
+      const may = needQuester(c);
+      const pin = String((await readJson(c.req)).pin ?? '').trim();
+      const old = quest.pin;
+      if (old) {
+        const [salt, hash] = old.split(':') as [string, string];
+        await guess(c, 'dm', async () => same(await hashed(pin, salt), hash), 'Das ist nicht der Code des DM.');
+      } else {
+        if (pin.length < 4 || pin.length > 60) throw new Refused(400, 'Der Code braucht mindestens vier Zeichen.');
+        const salt = randomBytes(16).toString('hex');
+        const hash = await hashed(pin, salt);
+        if (quest.pin) throw new Refused(409, 'Gerade hat schon jemand anders einen Code gesetzt.');
+        quest.setPin(`${salt}:${hash}`);
+      }
+      if (!may() || (old && quest.pin !== old)) throw new Refused(401, 'Bitte neu anmelden.');
+      const token = randomBytes(32).toString('base64url');
+      quest.addDm(sha(token));
+      c.res.setHeader('set-cookie', setCookie(c, 'rwi_dm', token));
+      json(c.res, 200, {});
+    },
+    /** Out: this browser is a player again. Reset: nobody is the DM, for when the code is forgotten; everybody is told. */
+    'POST /api/heroquest/dm/out': async (c) => {
+      const actor = needQuester(c)();
+      if ((await readJson(c.req)).reset === true) {
+        if (!actor?.dm && !actor?.lead) throw new Refused(403, 'Das kann nur der DM oder die Spielleitung.');
+        quest.dropDm(actor.name);
+      }
+      c.res.setHeader('set-cookie', setCookie(c, 'rwi_dm', '', 0));
+      json(c.res, 200, {});
+    },
+    /** A camera above the board gets a key of its own, that can do nothing but send pictures. */
+    'POST /api/heroquest/cam/key': (c) => {
+      const actor = needQuester(c)();
+      if (!actor?.dm && !actor?.lead) throw new Refused(403, 'Das kann nur der DM oder die Spielleitung.');
+      const key = randomBytes(24).toString('base64url');
+      db.set('heroquest_cam', sha(key));
+      json(c.res, 200, { key });
+    },
+    'POST /api/heroquest/cam': async (c) => {
+      const key = /^Bearer (\S+)$/.exec(c.req.headers.authorization ?? '')?.[1] ?? '';
+      const right = db.get('heroquest_cam');
+      if (!right || !key || !same(sha(key), right)) throw new Refused(401, 'Der Schlüssel der Kamera stimmt nicht.');
+      const photo = (await body(c.req, 4 * 1024 * 1024)).toString('base64');
+      if (!isJpeg(photo)) throw new Refused(400, 'Das ist kein JPEG.');
+      quest.setCam(photo);
+      const when = c.url.searchParams.get('wann');
+      if (when === 'vorher' || when === 'nachher') {
+        quest.keep(photo, when);
+        quest.read(photo);
+      } else if (when === 'zug') {
+        const why = quest.ask(photo);
+        if (why) throw new Refused(409, why);
+      }
       json(c.res, 200, {});
     },
 

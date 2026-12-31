@@ -31,6 +31,7 @@ open `/`. Browsers allow the microphone only over https (or on localhost), so pu
 | `DATABASE_PATH`        | SQLite file, default `/data/table.db` in the image                                                                                                                               |
 | `SPEECH_MODEL_DIR`     | directory for the speech model (490 MB, fetched once); empty hides the microphone                                                                                                |
 | `SPEECH_THREADS`       | processor threads for the speech recognition, default 4                                                                                                                          |
+| `HEROQUEST_FIGURES`    | directory with photos of your figures for HeroQuest, names written below them; up to four JPEGs go to the AI with every photo of the board                                       |
 | `EVENT_HELPER_NAME`    | how the helper behind the MCP event is called at the table                                                                                                                       |
 | `PAID_ANTHROPIC_KEY`   | key of the Claude API, which can then be chosen as the last way out                                                                                                              |
 | `PAID_OPENAI_KEY`      | key of the OpenAI API, which can then be chosen as the last way out                                                                                                              |
@@ -132,7 +133,20 @@ Codex does it through the helper on your computer. The app works out which squar
 moves that break the rules; without a helper simple rules move the monsters. With a photo the helper first reads where the
 figures stand; it also does that when you move the monsters yourselves. A game can be saved and loaded again, and is
 saved by itself before another one replaces it. Photos stay in the database of the server. Over MCP the same goes with `heroquest_lies` and
-`heroquest_antworte`. The page knows only what you put on it: no quests, no secrets.
+`heroquest_antworte`.
+
+Everybody takes back their own last step, ticks off the moves of the monsters, sees whose turn it is and keeps states, spells,
+gold and gear of their hero, which stay for the next quest. A plan can be read aloud with the voice of the device.
+`/heroquest?tv` is a view for a big screen, only to look at.
+
+One person can be the DM, with a code of their own that has nothing to do with the game master above. The DM covers the board,
+uncovers rooms and corridors, prepares monsters, doors, furniture, traps and notes, changes everything while you play and sees
+what happened. The server sends covered things to nobody else: not to players, not to a helper, not over MCP. An adventure
+comes in as JSON on the page of the DM or with `heroquest_abenteuer` over MCP. No quest is part of this repository.
+
+A camera above the board can send its pictures itself: create a key under "Mehr" and send the JPEG as the body of
+`POST /api/heroquest/cam` with `Authorization: Bearer <key>`. With `?wann=vorher`, `nachher` or `zug` it is used at once,
+otherwise it waits for the button on the phone.
 
 ## The adventure
 
