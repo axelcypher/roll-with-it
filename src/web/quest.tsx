@@ -19,6 +19,7 @@ import {
   openBlow,
 } from '../shared/quest.ts';
 import { ApiError, api, live, sayError, useStored } from './common.ts';
+import { Door } from './door.tsx';
 import { paintBoard } from './paint/board.js';
 import { FACES } from './paint/faces.js';
 import { BlowDice, Dicer, type Duel, Result, hits, useFresh } from './quest-dice.tsx';
@@ -1269,37 +1270,20 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
 }
 
 function Join({ done }: { done: () => void }) {
-  const [code, setCode] = useState('');
-  const [error, setError] = useState('');
   return (
     <div class="hq">
       <h1>HeroQuest</h1>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          api('/api/play/join', { code }).then(done, (x) => setError(sayError(x)));
-        }}
-      >
-        <label>
-          Beitrittscode von Roll with It
-          <input
-            value={code}
-            onInput={(e) => setCode(e.currentTarget.value)}
-            autocomplete="off"
-            autocapitalize="characters"
-            maxLength={12}
-            required
-          />
-        </label>
-        {error && <p class="warn">{error}</p>}
-        <button class="link">Öffnen</button>
-        <a class="link" href="/leitung">
-          Als Spielleitung anmelden, danach diese Seite neu öffnen
+      <Door game="heroquest" done={done} warn="warn" open="link" />
+      <p>
+        <a class="link" href="/heroquest/leitung">
+          Ich leite das Spiel
         </a>
+      </p>
+      <p>
         <a class="link" href="/?spiel">
           Anderes Spiel
         </a>
-      </form>
+      </p>
     </div>
   );
 }

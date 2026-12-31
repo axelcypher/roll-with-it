@@ -1,11 +1,13 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import type { Board } from '../shared/doors.ts';
 import type { Entry, Log } from './history.ts';
 
 export interface TokenRow {
   hash: string;
-  role: 'lead' | 'player' | 'helper' | 'known' | 'account';
+  /** With a board game behind the colon it counts there only; `player:before` counts for all of them, but no longer at the table. */
+  role: 'lead' | 'player' | 'helper' | 'known' | 'account' | 'player:before' | `${'lead' | 'host' | 'player'}:${Board}`;
   name: string;
   created: number;
   seen: number;
@@ -283,9 +285,13 @@ export class Db {
   dropRole(role: TokenRow['role'], except = '') {
     this.db.prepare('DELETE FROM token WHERE role = ? AND hash <> ?').run(role, except);
   }
+  /** Whoever joined before that moment leaves the table, but keeps the board games. */
+  keepPlayersBefore(at: number) {
+    this.db.prepare("UPDATE token SET role = 'player:before' WHERE role = 'player' AND created < ?").run(at);
+  }
   /** Signs out every game master who came in with the code. */
   dropCodeLeads(except: string) {
-    this.db.prepare("DELETE FROM token WHERE role = 'lead' AND name = '' AND hash <> ?").run(except);
+    this.db.prepare("DELETE FROM token WHERE (role = 'lead' OR role LIKE 'lead:%') AND name = '' AND hash <> ?").run(except);
   }
   dropHelpers(except: string[]) {
     const marks = except.map(() => '?').join();
@@ -293,7 +299,7 @@ export class Db {
   }
   /** Signs out every game master who came in with an account. */
   dropAccounts() {
-    this.db.exec("DELETE FROM token WHERE role = 'account' OR (role = 'lead' AND name <> '')");
+    this.db.exec("DELETE FROM token WHERE role = 'account' OR ((role = 'lead' OR role LIKE 'lead:%') AND name <> '')");
   }
   dropOldTokens(before: number) {
     this.db.prepare('DELETE FROM token WHERE seen < ?').run(before);

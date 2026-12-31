@@ -483,6 +483,10 @@ export function Access({ q }: { q: QuestView }) {
     );
   return (
     <>
+      <h2>Spielleitung</h2>
+      <a class="link" href="/heroquest/leitung">
+        {q.lead || q.dm ? 'Beitrittscode, Rechner und Leitung' : 'Als Spielleitung anmelden'}
+      </a>
       <h2>DM</h2>
       {q.dm ? (
         <button class="link" onClick={() => go('/api/heroquest/dm/out', {})}>

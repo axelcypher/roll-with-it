@@ -7,7 +7,9 @@ import { extname, join, normalize, sep } from 'node:path';
 import type { Entry } from '../shared/views.ts';
 import { Accounts } from './accounts.ts';
 import { type Auth, Limiter, addressKeys, hashed, same, sha } from './auth.ts';
+import { BOARD_NAMES, BOARDS, type Board } from '../shared/doors.ts';
 import { cardRoutes } from './cards.ts';
+import { Doors, doorRoutes, splitDoors } from './doors.ts';
 import type { Db } from './db.ts';
 import { Ears } from './ears.ts';
 import type { post } from './events.ts';
@@ -100,10 +102,26 @@ export function createApp(db: Db, cfg: Config) {
    * The game that every installation has. The API key, the event, the paid APIs and the helpers that were connected in it
    * belong to it alone, or to all games of the operator when OIDC_OPERATOR names one.
    */
+  splitDoors(db, () => {
+    const mine = (accounts?.games() ?? []).filter((x) => x.owner === operator());
+    const codes = mine.flatMap(({ id }) => {
+      try {
+        const own = accounts!.db(id);
+        const code = own.get('join');
+        own.close();
+        return code ?? [];
+      } catch {
+        return []; // a file that can not be read opens nothing
+      }
+    });
+    return [db.get('join')!, ...codes];
+  });
   const quest = new QuestBoard(db);
   const kill = new KillTable(db);
   const bowl = new BowlBoard(db);
   const main = createGame(db, cfg, ears, '', !!accounts, { mcp, helpElsewhere: helpElsewhere(''), quest, bowl });
+  const doors = new Doors(db, main.auth);
+  const owns = (account: string) => account === main.auth.owner || account === operator();
   quest.figures = (things) => figures(cfg.figures, things);
   quest.events = main.events;
   quest.wake = bowl.wake = () => helped().practice.wake();
@@ -220,6 +238,7 @@ export function createApp(db: Db, cfg: Config) {
     const known = main.auth.who(cookies(c.req).rwi_known)?.role === 'known';
     return [enter(c, main), ...(known ? [] : [setCookie(c, 'rwi_known', main.auth.issue('known'))])];
   };
+  const boardOf = (name: unknown): Board | undefined => BOARDS.find((g) => g === name);
   const go = (c: Ctx, to: string, cookie: string[]) =>
     c.res.writeHead(303, { ...HEADERS, location: to, 'cache-control': 'no-store', 'set-cookie': cookie }).end();
 
@@ -243,34 +262,43 @@ export function createApp(db: Db, cfg: Config) {
     return { account, game };
   };
 
-  /** The HeroQuest board is for everybody who sits in a game of the operator, as game master or as player. */
-  const quester = (c: Ctx): (() => Actor | null) | null => {
-    const jar = cookies(c.req);
-    // the big screen in the room never shows what is hidden, also when the DM opened it
-    const dm = c.url.searchParams.has('tv') || !jar.rwi_dm ? '' : sha(jar.rwi_dm);
-    for (const [role, token] of [
-      ['lead', jar.rwi_lead],
-      ['player', jar.rwi_player],
-    ] as const) {
-      const game = gameOf(token);
-      const mine = () => game === main || (!!operator() && ownerOf(game.id) === operator() && games.get(game.id) === game);
-      const may = (): Actor | null => {
-        const row = mine() ? game.auth.who(token) : null;
-        if (row?.role !== role) return null;
-        const isDm = !!dm && quest.isDm(dm);
-        const name = isDm ? 'DM' : role === 'lead' ? 'Spielleitung' : row.name || 'Spieler';
-        // steps of the DM are nobody else's, not even on the big screen of the same person
-        return { who: (isDm ? 'dm:' : '') + row.hash, name, dm: isDm, lead: role === 'lead' };
-      };
-      if (may()) return may;
-    }
-    return null;
+  /** The board games belong to the first game and those of the operator. */
+  const boardLead = (c: Ctx) => {
+    const now = leads(c);
+    return now && (now.game === main || (!!operator() && ownerOf(now.game.id) === operator())) ? now.row : null;
   };
-  const needQuester = (c: Ctx) => {
-    const may = quester(c);
+  const boardPlayer = (g: Board, c: Ctx) => {
+    const token = cookies(c.req).rwi_player;
+    const game = gameOf(token);
+    if (game !== main && (!operator() || ownerOf(game.id) !== operator())) return null;
+    const row = game.auth.who(token);
+    return doors.fromBefore(g, row) ? row : null;
+  };
+  /** Everybody who sits at the board of this game, as game master or as player; asked again before every step. */
+  const quester =
+    (g: Board) =>
+    (c: Ctx): (() => Actor | null) | null => {
+      const jar = cookies(c.req);
+      // the big screen in the room never shows what is hidden, also when the DM opened it
+      const dm = g !== 'heroquest' || c.url.searchParams.has('tv') || !jar.rwi_dm ? '' : sha(jar.rwi_dm);
+      const may = (): Actor | null => {
+        const lead = doors.leads(g, jar) ?? (doors.isOut(g, jar) ? null : boardLead(c));
+        const player = lead ? null : (doors.plays(g, jar) ?? boardPlayer(g, c));
+        const row = lead ?? player;
+        if (!row) return null;
+        const isDm = !!dm && quest.isDm(dm);
+        const name = isDm ? 'DM' : lead ? 'Spielleitung' : player!.name || 'Spieler';
+        // steps of the DM are nobody else's, not even on the big screen of the same person
+        return { who: (isDm ? 'dm:' : '') + row.hash, name, dm: isDm, lead: !!lead };
+      };
+      return may() && may;
+    };
+  const needer = (g: Board) => (c: Ctx) => {
+    const may = quester(g)(c);
     if (!may) throw new Refused(401, 'Bitte mit dem Beitrittscode anmelden.');
     return may;
   };
+  const needQuester = needer('heroquest');
   const isMoment = (v: unknown): v is 'vorher' | 'nachher' | 'zwischendurch' => v === 'vorher' || v === 'nachher' || v === 'zwischendurch';
   const isJpeg = (v: unknown): v is string => typeof v === 'string' && /^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(v);
 
@@ -283,7 +311,7 @@ export function createApp(db: Db, cfg: Config) {
     },
 
     // HeroQuest
-    'GET /api/heroquest/status': (c) => json(c.res, 200, { in: !!quester(c) }),
+    'GET /api/heroquest/status': (c) => json(c.res, 200, { in: !!quester('heroquest')(c) }),
     'GET /api/heroquest/live': (c) => quest.stream(c.res, needQuester(c)),
     'POST /api/heroquest/op': async (c) => {
       const may = needQuester(c);
@@ -380,8 +408,23 @@ export function createApp(db: Db, cfg: Config) {
 
     // cards of one's own, for the same people as the board
     ...cardRoutes(db, needQuester),
-    ...killRoutes(kill, quester, needQuester),
-    ...bowlRoutes(bowl, quester, needQuester),
+    ...killRoutes(kill, quester('killteam'), needer('killteam')),
+    ...bowlRoutes(bowl, quester('bloodbowl'), needer('bloodbowl')),
+    ...doorRoutes({
+      ...{ doors, db, auth: main.auth, url: cfg.publicUrl, version: cfg.version, cookie: setCookie, guess, names: BOARD_NAMES },
+      account: oidc && { label: oidc.label, url: cfg.publicUrl + '/api/lead/oidc' },
+      leader: (g, c) => {
+        const jar = cookies(c.req);
+        const own = doors.leads(g, jar);
+        if (own) return own;
+        const row = doors.isOut(g, jar) ? null : boardLead(c);
+        if (row) return { how: 'lead', name: row.name, hash: row.hash };
+        return quester(g)(c)?.()?.dm ? { how: 'dm' } : null;
+      },
+      owns,
+      helper: { heroquest: () => quest.helped, bloodbowl: () => bowl.helped },
+      isTableCode: (code) => [...games.values()].some((x) => x.auth.isJoin(code)),
+    }),
 
     // game master
     'GET /api/lead/status': (c) => {
@@ -445,19 +488,25 @@ export function createApp(db: Db, cfg: Config) {
     },
     'GET /api/lead/oidc': async (c) => {
       if (!oidc) throw new Refused(404, 'Nicht gefunden');
+      const board = boardOf(c.url.searchParams.get('zu'));
       if (wrong.oidc.blocked(addressKeys(c.ip))) throw new Refused(429, 'Zu viele Versuche. Bitte fünf Minuten warten.');
       wrong.oidc.fail(addressKeys(c.ip));
       try {
         const { url, memo } = await oidc.begin();
-        go(c, url, [setCookie(c, MEMO, memo, SIGN_IN_MS / 86_400_000, https)]);
+        go(c, url, [
+          setCookie(c, MEMO, memo, SIGN_IN_MS / 86_400_000, https),
+          setCookie(c, 'rwi_zu', board ?? '', board ? SIGN_IN_MS / 86_400_000 : 0, https),
+        ]);
       } catch (e) {
         console.error(e instanceof Error ? e.message : e);
-        go(c, '/leitung?anmeldung=fehler', []);
+        go(c, (board ? `/${board}` : '') + '/leitung?anmeldung=fehler', []);
       }
     },
     'GET /api/lead/oidc/callback': async (c) => {
       if (!oidc) throw new Refused(404, 'Nicht gefunden');
       const used = setCookie(c, MEMO, '', 0, https);
+      const board = boardOf(cookies(c.req).rwi_zu);
+      const zu = setCookie(c, 'rwi_zu', '', 0, https);
       try {
         if (wrong.oidc.blocked(addressKeys(c.ip))) throw new OidcError('fehler', 'sign-in: too many tries');
         const undo = wrong.oidc.fail(addressKeys(c.ip));
@@ -466,6 +515,11 @@ export function createApp(db: Db, cfg: Config) {
         if (named) welcome(id);
         // without a named operator the first game goes to the first account, but one that is in use only to somebody who is in it already
         if (!operatorRule && !main.auth.owner && (!main.auth.isSetUp || leads(c)?.game === main)) main.auth.claim(id);
+        if (board) {
+          if (!owns(id)) throw new OidcError('nicht_erlaubt', 'sign-in: the board games belong to another account');
+          const token = main.auth.issue(`lead:${board}`, id);
+          return go(c, `/${board}/leitung`, [used, zu, setCookie(c, 'rwi_lead_' + board, token, COOKIE_DAYS, https)]);
+        }
         const mine = gamesOf(id);
         const cookie = [used, setCookie(c, 'rwi_account', accounts!.issue(id), COOKIE_DAYS, https)];
         // on a shared browser nobody goes on in the game of the account before
@@ -478,7 +532,7 @@ export function createApp(db: Db, cfg: Config) {
         else go(c, '/leitung?spiele', cookie);
       } catch (e) {
         console.error(e instanceof Error ? e.message : e);
-        go(c, '/leitung?anmeldung=' + (e instanceof OidcError ? e.reason : 'fehler'), [used]);
+        go(c, (board ? `/${board}` : '') + '/leitung?anmeldung=' + (e instanceof OidcError ? e.reason : 'fehler'), [used, zu]);
       }
     },
     'POST /api/lead/logout': async (c) => {
@@ -537,11 +591,12 @@ export function createApp(db: Db, cfg: Config) {
     'POST /api/play/join': async (c) => {
       const b = await readJson(c.req);
       let game: Game | undefined;
+      const other = doors.whose(b.code);
       await guess(
         c,
         'join',
         () => !!(game = [...games.values()].find((g) => g.auth.isJoin(b.code))),
-        'Diesen Beitrittscode gibt es nicht.',
+        other ? `Dieser Code gehört zu ${BOARD_NAMES[other]}.` : 'Diesen Beitrittscode gibt es nicht.',
       );
       json(c.res, 200, {}, { 'set-cookie': setCookie(c, 'rwi_player', game!.auth.issue('player')) });
     },
@@ -598,7 +653,9 @@ export function createApp(db: Db, cfg: Config) {
         ? '/index.html'
         : /^\/(leitung|uebung|heroquest|karten|killteam|bloodbowl)\/?$/.test(c.url.pathname)
           ? c.url.pathname.replace(/\/?$/, '.html')
-          : c.url.pathname;
+          : BOARDS.some((g) => c.url.pathname.replace(/\/$/, '') === `/${g}/leitung`)
+            ? '/spielleitung.html'
+            : c.url.pathname;
     let name: string;
     try {
       name = decodeURIComponent(path);
@@ -648,6 +705,7 @@ export function createApp(db: Db, cfg: Config) {
     server,
     ...main, // most of the time there is only this one
     games,
+    doors,
     accounts,
     ears,
     close() {

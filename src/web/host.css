@@ -1,0 +1,224 @@
+body:has(.hq) {
+  background: #0d0a09;
+}
+body:has(.kt) {
+  background: #060a09;
+}
+body:has(.bb) {
+  background: #0d0b07;
+}
+.leiten {
+  --rand: #b98a4a;
+  --bg: #15110f;
+  --ink: #f6e9d2;
+  --mut: #cdbb9d;
+  --gold: #ffcb6b;
+  --feld: #221a15;
+  max-width: 620px;
+  padding-bottom: 40px;
+}
+.leiten.kt {
+  --rand: #8d8059;
+  --bg: #0b1110;
+  --ink: #eef1e0;
+  --mut: #b4bda5;
+  --gold: #b9ec6a;
+  --feld: #151e1b;
+}
+.leiten.bb {
+  --rand: #a8752f;
+  --bg: #15120c;
+  --ink: #fbf1d8;
+  --mut: #cfc09b;
+  --gold: #ffd447;
+  --feld: #241d12;
+}
+.leiten header {
+  position: relative;
+  height: 230px;
+  margin: 0 -20px 22px;
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+  border-bottom: 3px double var(--rand);
+}
+.leiten header canvas {
+  position: absolute;
+  inset: -12%;
+  width: 124%;
+  height: 124%;
+  object-fit: cover;
+}
+.leiten.hq header canvas {
+  transform: rotate(-5deg);
+}
+.leiten header::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(#0000 25%, var(--bg) 96%);
+}
+.leiten h1 {
+  position: relative;
+  z-index: 1;
+  padding: 0 20px 14px;
+  color: var(--gold);
+  font:
+    600 58px/1 Grenze,
+    serif;
+}
+.leiten.kt h1 {
+  font:
+    600 54px/1 'Barlow Condensed',
+    sans-serif;
+  text-transform: uppercase;
+}
+.leiten.bb h1 {
+  font:
+    400 42px/1.05 'Alfa Slab One',
+    serif;
+}
+.leiten h1 small {
+  display: block;
+  margin-top: 6px;
+  color: var(--ink);
+  font:
+    500 18px/1.3 Figtree,
+    sans-serif;
+  text-transform: none;
+}
+.leiten section {
+  display: grid;
+  justify-items: start;
+  gap: 14px;
+  margin-top: 22px;
+  padding: 18px;
+  border: 1px solid var(--rand);
+  outline: 1px solid color-mix(in srgb, var(--rand) 45%, #0000);
+  outline-offset: 3px;
+  border-radius: 4px;
+  background: var(--feld);
+}
+.leiten h2 {
+  padding: 0;
+  color: var(--gold);
+  font:
+    600 21px/1.2 Figtree,
+    sans-serif;
+}
+.leiten form {
+  display: grid;
+  gap: 14px;
+  width: 100%;
+  justify-items: start;
+}
+.leiten label {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  color: var(--mut);
+}
+.leiten input {
+  width: 100%;
+  height: 52px;
+  padding: 0 14px;
+  border: 1px solid var(--rand);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 18px;
+}
+.leiten :is(a, input):focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+.leiten :is(.los, .knopf) {
+  display: inline-flex;
+  align-items: center;
+  height: auto;
+  min-height: 48px;
+  padding: 8px 20px;
+  border-radius: 4px;
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 17px;
+}
+.leiten .los {
+  background: var(--gold);
+  color: #1c1208;
+}
+.leiten .knopf {
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--rand);
+}
+.leiten :is(.los, .knopf):hover {
+  filter: brightness(1.15);
+}
+.leiten .bei {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  align-items: center;
+}
+.leiten .qr {
+  width: 156px;
+  height: 156px;
+  flex: none;
+}
+.leiten .adr {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.leiten .code {
+  color: var(--gold);
+  font-size: 34px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+.leiten .frage {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.leiten .frage p {
+  width: 100%;
+}
+.leiten pre {
+  width: 100%;
+  margin: 0;
+  padding: 12px;
+  background: var(--bg);
+  font-size: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.leiten .fehler {
+  padding: 0;
+}
+.leiten .meldung {
+  margin-bottom: 16px;
+  color: var(--gold);
+  font-weight: 600;
+}
+.leiten nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  margin-top: 22px;
+}
+.leiten nav :is(a, button) {
+  min-height: 48px;
+  line-height: 48px;
+  color: var(--mut);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.leiten .ver {
+  color: var(--mut);
+  font-size: 14px;
+}
+.leiten section a:not(.los, .knopf) {
+  color: var(--gold);
+}

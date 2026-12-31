@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'preact/hooks';
+import type { Board } from '../shared/doors.ts';
 import { useStored } from './common.ts';
 import { Logo, ThemeIcon } from './icons.tsx';
 
@@ -89,14 +90,43 @@ const pitch: Paint = async (c) => {
     );
   await put(BALL, 7.4, 5.45, 0.7);
 };
+export const PAINTS: Record<Board, Paint> = { heroquest: dungeon, killteam: tomb, bloodbowl: pitch };
 /** Every game that can be played here. One more is one more line. */
-const GAMES: { name: string; text: string; href: string; look: string; paint: Paint }[] = [
-  { name: 'Dungeons & Dragons', text: 'Dein Held, dein Würfel, eure Geschichte', href: '/?spiel=dnd', look: 'dnd', paint: campfire },
-  { name: 'HeroQuest', text: 'Brett, Lebenspunkte und die Monster', href: '/heroquest', look: 'hq', paint: dungeon },
-  { name: 'Kill Team', text: 'Gruftwelt: dein Trupp gegen die Necrons', href: '/killteam', look: 'kt', paint: tomb },
-  { name: 'Blood Bowl', text: 'Barons gegen Nightmares, mit KI oder zu zweit', href: '/bloodbowl', look: 'bb', paint: pitch },
+const GAMES: { name: string; text: string; href: string; lead: string; look: string; paint: Paint }[] = [
+  {
+    name: 'Dungeons & Dragons',
+    text: 'Dein Held, dein Würfel, eure Geschichte',
+    href: '/?spiel=dnd',
+    lead: '/leitung',
+    look: 'dnd',
+    paint: campfire,
+  },
+  {
+    name: 'HeroQuest',
+    text: 'Brett, Lebenspunkte und die Monster',
+    href: '/heroquest',
+    lead: '/heroquest/leitung',
+    look: 'hq',
+    paint: dungeon,
+  },
+  {
+    name: 'Kill Team',
+    text: 'Gruftwelt: dein Trupp gegen die Necrons',
+    href: '/killteam',
+    lead: '/killteam/leitung',
+    look: 'kt',
+    paint: tomb,
+  },
+  {
+    name: 'Blood Bowl',
+    text: 'Barons gegen Nightmares, mit KI oder zu zweit',
+    href: '/bloodbowl',
+    lead: '/bloodbowl/leitung',
+    look: 'bb',
+    paint: pitch,
+  },
 ];
-function Picture({ paint, light }: { paint: Paint; light: boolean }) {
+export function Picture({ paint, light }: { paint: Paint; light: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => void paint(ref.current!, light).catch(() => {}), [light]);
   return <canvas ref={ref} aria-hidden="true" />;
@@ -130,9 +160,14 @@ export function Games() {
       <a class="link" href="/karten">
         Eigene Karten für HeroQuest
       </a>
-      <a class="link" href="/leitung">
-        Ich leite den Abend
-      </a>
+      <p class="leitet">
+        <span>Ich leite:</span>
+        {GAMES.map((g) => (
+          <a key={g.name} class="link" href={g.lead}>
+            {g.name}
+          </a>
+        ))}
+      </p>
     </main>
   );
 }

@@ -338,6 +338,9 @@ export function Play({ view, s, trouble, act, fresh }: { view: KillView; s: Game
           <button class="gross" onClick={fresh}>
             Neue oder frühere Partie
           </button>
+          <a class="gross" href="/killteam/leitung">
+            Spielleitung: Codes und Anmeldung
+          </a>
           <a class="gross" href="/?spiel">
             Anderes Spiel
           </a>

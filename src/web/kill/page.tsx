@@ -2,6 +2,7 @@ import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import type { KillView, Op } from '../../shared/kill/game.ts';
 import { ApiError, api, live, sayError } from '../common.ts';
+import { Door } from '../door.tsx';
 import { ornament } from '../paint/tomb-trim.js';
 import { DEFS, lin } from '../paint/tomb.js';
 import { Play } from './play.tsx';
@@ -12,33 +13,12 @@ import './kill.css';
 const TV = new URLSearchParams(location.search).has('tv');
 
 function Join({ done }: { done: () => void }) {
-  const [code, setCode] = useState('');
-  const [error, setError] = useState('');
   return (
     <main class="tor">
       <h1>Gruftwelt</h1>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          api('/api/play/join', { code }).then(done, (x) => setError(sayError(x)));
-        }}
-      >
-        <label>
-          Beitrittscode von Roll with It
-          <input
-            value={code}
-            onInput={(e) => setCode(e.currentTarget.value)}
-            autocomplete="off"
-            autocapitalize="characters"
-            maxLength={12}
-            required
-          />
-        </label>
-        {error && <p class="warn">{error}</p>}
-        <button class="haupt">Öffnen</button>
-      </form>
-      <a class="link" href="/leitung">
-        Als Spielleitung anmelden, danach diese Seite neu öffnen
+      <Door game="killteam" done={done} warn="warn" open="haupt" />
+      <a class="link" href="/killteam/leitung">
+        Ich leite das Spiel
       </a>
       <a class="link" href="/?spiel">
         Anderes Spiel

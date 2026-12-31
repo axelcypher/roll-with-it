@@ -590,7 +590,7 @@ test('Bowl: only whoever is at the table gets in, and an unfinished match wakes 
   assert.equal((await post('/api/bloodbowl/photo', { photo: '/9j/AA==' })).status, 401);
   assert.equal((await fetch(base + '/api/bloodbowl/live')).status, 401);
   assert.deepEqual(await (await fetch(base + '/api/bloodbowl/status')).json(), { in: false });
-  const cookie = (await post('/api/play/join', { code: app.auth.joinCode })).headers.get('set-cookie')!.split(';')[0]!;
+  const cookie = (await post('/api/bloodbowl/join', { code: app.doors.code('bloodbowl') })).headers.get('set-cookie')!.split(';')[0]!;
   assert.equal((await post('/api/bloodbowl/op', step, cookie)).status, 200);
   assert.equal((await post('/api/bloodbowl/op', { type: 'move', id: 'b1', x: 1, y: 1 }, cookie)).status, 409);
   assert.equal((await post('/api/bloodbowl/op', null, cookie)).status, 400);

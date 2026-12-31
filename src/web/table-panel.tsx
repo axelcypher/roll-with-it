@@ -1,26 +1,11 @@
 /** Who plays, how players and helpers get in, and which adventure is on the table. */
-import qrcode from 'qrcode-generator';
 import { useRef, useState } from 'preact/hooks';
 import { connectCommand } from '../shared/connect.ts';
 import type { Adventure, State } from '../shared/types.ts';
 import type { LeadView } from '../shared/views.ts';
 import { api, sayError } from './common.ts';
+import { Qr } from './qr.tsx';
 import type { Store } from './store.ts';
-
-function Qr({ text }: { text: string }) {
-  const q = qrcode(0, 'M');
-  q.addData(text);
-  q.make();
-  const n = q.getModuleCount();
-  let d = '';
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`;
-  return (
-    <svg class="qr" viewBox={`-2 -2 ${n + 4} ${n + 4}`} role="img" aria-label="QR-Code zum Mitspielen" shape-rendering="crispEdges">
-      <rect x="-2" y="-2" width={n + 4} height={n + 4} fill="#fff" />
-      <path d={d} fill="#0a0f26" />
-    </svg>
-  );
-}
 
 const dollars = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' $';
 

@@ -1,12 +1,13 @@
 import { createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
+import { BOARDS } from '../shared/doors.ts';
 import type { Db, TokenRow } from './db.ts';
 
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // nothing that looks like something else
 export const code = (n: number) => Array.from({ length: n }, () => LETTERS[randomInt(LETTERS.length)]).join('');
 export const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 export const same = (a: string, b: string) => timingSafeEqual(Buffer.from(sha(a)), Buffer.from(sha(b)));
-const clean = (s: unknown) =>
+export const clean = (s: unknown) =>
   String(s ?? '')
     .toUpperCase()
     .replace(/[^A-Z0-9]/g, '');
@@ -22,7 +23,7 @@ export const PAIR_MS = 10 * 60_000;
 export const ACCOUNT_MS = 7 * 86_400_000;
 
 /** Came in with an account; for a player or a helper the name is only a name. */
-const accountToken = (row: TokenRow) => row.role === 'account' || (row.role === 'lead' && row.name !== '');
+const accountToken = (row: TokenRow) => row.role === 'account' || (/^lead(:|$)/.test(row.role) && row.name !== '');
 
 interface Pairing {
   by: 'page' | 'program';
@@ -60,7 +61,7 @@ export class Auth {
   async setLead(secret: string) {
     const salt = randomBytes(16).toString('hex');
     const hash = await derive(secret, salt, 32);
-    for (const role of ['lead', 'helper', 'known'] as const) this.db.dropRole(role);
+    for (const role of ['lead', 'helper', 'known', ...BOARDS.map((g) => `lead:${g}` as const)] as const) this.db.dropRole(role);
     this.db.set('lead', salt + ':' + hash.toString('hex'));
     this.pairings = [];
     this.db.unset('owner');
@@ -107,8 +108,9 @@ export class Auth {
   isJoin(value: unknown) {
     return same(clean(value), this.joinCode);
   }
-  /** A new join code; everybody who joined with the old one has to join again. */
-  newJoinCode() {
+  /** A new join code; everybody who joined with the old one has to join again. Who did before `split` stays in the board games. */
+  newJoinCode(split = 0) {
+    this.db.keepPlayersBefore(split);
     this.db.set('join', code(JOIN_LENGTH));
     this.db.dropRole('player');
   }

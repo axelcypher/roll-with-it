@@ -91,7 +91,7 @@ async function start(t: TestContext, figures = '') {
     });
     return { status: res.status, body: (await res.json()) as Json, cookie: res.headers.get('set-cookie')?.split(';')[0] ?? '' };
   };
-  const { cookie } = await post('/api/play/join', { code: app.auth.joinCode });
+  const { cookie } = await post('/api/heroquest/join', { code: app.doors.code('heroquest') });
   const state = () => JSON.parse(db.get('heroquest') ?? '{}') as Quest;
   const op = (o: object) => post('/api/heroquest/op', o, { cookie });
   const ask = (o: object) => post('/api/heroquest/ask', o, { cookie });

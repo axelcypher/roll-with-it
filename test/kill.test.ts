@@ -508,7 +508,7 @@ async function start(t: TestContext, db = new Db(':memory:')) {
     });
     return { status: res.status, cookie: res.headers.get('set-cookie')?.split(';')[0] ?? '' };
   };
-  const { cookie } = await post('/api/play/join', { code: app.auth.joinCode });
+  const { cookie } = await post('/api/killteam/join', { code: app.doors.code('killteam') });
   const view = async (): Promise<KillView> => {
     const res = await fetch(base + '/api/killteam/live', { headers: { cookie } });
     const reader = res.body!.getReader();

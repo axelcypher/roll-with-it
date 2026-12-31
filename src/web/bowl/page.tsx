@@ -2,6 +2,7 @@ import { render } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { type At, type BowlOp, type BowlView, MARKS, type Man, TEAM, at, beside, blitzWay, inside, isBot, manOf, onField, ownHalf, range, safe, up } from '../../shared/bowl.ts'; // prettier-ignore
 import { ApiError, api, live, sayError, useStored } from '../common.ts';
+import { Door } from '../door.tsx';
 import { ornament, tabSign } from '../paint/bowl-trim.js';
 import { HEADS } from '../paint/bowl.js';
 import { Camera, type Shot } from '../quest-parts.tsx';
@@ -15,32 +16,11 @@ const TV = new URLSearchParams(location.search).has('tv');
 const TV_SIZE = [1600, 900] as const;
 
 function Join({ done }: { done: () => void }) {
-  const [code, setCode] = useState('');
-  const [error, setError] = useState('');
   return (
     <main class="tor">
       <h1 class="slab">Blood Bowl</h1>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          api('/api/play/join', { code }).then(done, (x) => setError(sayError(x)));
-        }}
-      >
-        <label>
-          Beitrittscode von Roll with It
-          <input
-            value={code}
-            onInput={(e) => setCode(e.currentTarget.value)}
-            autocomplete="off"
-            autocapitalize="characters"
-            maxLength={12}
-            required
-          />
-        </label>
-        {error && <p class="aus">{error}</p>}
-        <button class="gross v">Öffnen</button>
-      </form>
-      <a href="/leitung">Als Spielleitung anmelden, danach diese Seite neu öffnen</a>
+      <Door game="bloodbowl" done={done} warn="aus" open="gross v" />
+      <a href="/bloodbowl/leitung">Ich leite das Spiel</a>
       <a href="/?spiel">Anderes Spiel</a>
     </main>
   );
