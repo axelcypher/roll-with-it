@@ -1,0 +1,143 @@
+/* Settings: a search, what is needed right now, and one row for every topic. The colours come from the page around it. */
+.ordnung {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+}
+.ordnung > * {
+  min-width: 0;
+}
+.ordnung .finden {
+  width: 100%;
+  max-width: none;
+  height: 48px;
+  padding: 0 4px;
+  border: 0;
+  border-bottom: 2px solid var(--mut);
+  border-radius: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 18px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.ordnung .finden::placeholder {
+  color: var(--mut);
+  opacity: 1;
+}
+.ordnung .fach {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20px;
+  align-items: center;
+  width: 100%;
+  min-height: 58px;
+  padding: 6px 4px;
+  border: 0;
+  border-bottom: 1px solid var(--line, color-mix(in srgb, var(--rand, #888) 45%, #0000));
+  background: none;
+  color: var(--ink);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.ordnung .fach::after {
+  content: '›';
+  grid-area: 1 / 2 / 3 / 3;
+  color: var(--gold);
+  font-size: 26px;
+  line-height: 1;
+  text-align: right;
+}
+.ordnung .fach:hover {
+  background: color-mix(in srgb, var(--gold) 10%, #0000);
+}
+.ordnung .fach strong {
+  color: var(--gold);
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.ordnung .fach small {
+  color: var(--mut);
+  font-size: 15px;
+  line-height: 1.3;
+}
+.ordnung .rauf {
+  justify-self: start;
+  min-height: 44px;
+  padding: 0 12px 0 0;
+  color: var(--gold);
+  text-align: left;
+}
+.ordnung .rauf::before {
+  content: '‹';
+  margin-right: 8px;
+  font-size: 24px;
+  line-height: 1;
+}
+.ordnung .wo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0;
+  border-bottom: 1px solid var(--line, color-mix(in srgb, var(--rand, #888) 45%, #0000));
+  color: var(--ink);
+  font-size: 19px;
+}
+.ordnung .schnell {
+  display: grid;
+  margin-top: 8px;
+}
+.ordnung .schnell h2 {
+  margin: 6px 0 0;
+  font-size: 18px;
+}
+.ordnung .schnell h2::after {
+  content: none;
+}
+.ordnung .faecher {
+  display: grid;
+  margin: 10px 0 0;
+}
+/* on the board pages of HeroQuest everything is in sight at once, also on a phone */
+.hq:not(.leiten) .ordnung .faecher {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 16px;
+}
+.hq:not(.leiten) .ordnung .faecher .fach {
+  min-height: 52px;
+}
+.hq:not(.leiten) .ordnung .faecher .fach :is(strong, small) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hq:not(.leiten) .ordnung .schnell .wahl button {
+  min-height: 44px;
+}
+/* the same height for every topic, so that the board behind it stays quiet */
+.dm .ordnung {
+  align-content: start;
+  min-height: calc(100dvh - 190px);
+}
+.tisch .ordnung .schnell h3:first-child {
+  margin-top: 8px;
+  padding-top: 0;
+  border-top: 0;
+}
+.ordnung .gefunden {
+  animation: gefunden 2.4s ease-out;
+}
+@keyframes gefunden {
+  0%,
+  60% {
+    outline: 2px solid var(--gold);
+    outline-offset: 4px;
+  }
+  100% {
+    outline: 2px solid transparent;
+    outline-offset: 4px;
+  }
+}

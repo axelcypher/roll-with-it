@@ -1,6 +1,7 @@
 /** Whatever opens over the pitch: the dugouts, the report, changes by hand and settings. */
 import { useState } from 'preact/hooks';
 import { type Bowl, type BowlView, KINDS, type Line, MARKS, type Size, TEAM, WEATHER, WEATHER_TEXT, manOf, carrier, nameOf, onField } from '../../shared/bowl.ts'; // prettier-ignore
+import { Settings } from '../settings.tsx';
 import { type Act, Dugout, Medal, Token, Values, marksOf, where } from './parts.tsx';
 
 const SIDES = ['b', 'n'] as const;
@@ -262,85 +263,142 @@ function Score({ view, act, open }: SheetProps) {
 const More = ({ view: { b, busy }, act, open, light, setLight, turned, setTurned }: SheetProps) => (
   <>
     <h2>Mehr</h2>
-    <button class="gross v" onClick={() => open('neu')}>
-      Neues Spiel
-    </button>
-    <h3>Wer spielt?</h3>
-    <Choice all={LEAD} now={b.bot} off={busy} pick={(bot) => act({ type: 'set', bot })} />
-    <h3>Wer würfelt?</h3>
-    <Choice all={DICE} now={b.virtual} pick={(virtual) => act({ type: 'set', virtual })} />
-    {!b.virtual && <p class="mut">Wen es trifft, wenn der Zufall einen Spieler sucht, und den W16 bei Verletzungen würfelt die App.</p>}
-    <h3>Ansicht</h3>
-    <Choice<boolean>
-      all={[
-        [false, 'Wie das Gerät liegt'],
-        [true, 'Querformat'],
+    <Settings
+      now={
+        <>
+          <h3>Wer spielt?</h3>
+          <Choice all={LEAD} now={b.bot} off={busy} pick={(bot) => act({ type: 'set', bot })} />
+          <h3>Wer würfelt?</h3>
+          <Choice all={DICE} now={b.virtual} pick={(virtual) => act({ type: 'set', virtual })} />
+          {!b.virtual && (
+            <p class="mut">Wen es trifft, wenn der Zufall einen Spieler sucht, und den W16 bei Verletzungen würfelt die App.</p>
+          )}
+        </>
+      }
+      nowFinds={[
+        ['Wer spielt?', 'KI Claude zwei Spieler Gegner', ''],
+        ['Wer würfelt?', 'App echte Würfel', ''],
       ]}
-      now={turned}
-      pick={setTurned} /* prettier-ignore */
-    />
-    <Choice<boolean>
-      all={[
-        [false, 'Dunkel'],
-        [true, 'Hell'],
+      topics={[
+        {
+          id: 'neu',
+          name: 'Neues Spiel',
+          about: 'Feld, Spieler und Würfel wählen',
+          finds: [['Neues Spiel', 'von vorn beginnen Sevens', '']],
+          go: () => open('neu'),
+        },
+        {
+          id: 'ansicht',
+          name: 'Ansicht',
+          about: 'Hell oder dunkel, Querformat, Fernseher',
+          finds: [
+            ['Querformat', 'drehen', ''],
+            ['Dunkel oder hell', 'Farben Licht', '', 'Dunkel'],
+            ['Rasen oder Stein', 'Feld Untergrund', '', 'Rasen'],
+            ['Ansicht für den Fernseher', 'TV großer Bildschirm', ''],
+          ],
+          body: () => (
+            <>
+              <Choice<boolean>
+                all={[
+                  [false, 'Wie das Gerät liegt'],
+                  [true, 'Querformat'],
+                ]}
+                now={turned}
+                pick={setTurned} /* prettier-ignore */
+              />
+              <Choice<boolean>
+                all={[
+                  [false, 'Dunkel'],
+                  [true, 'Hell'],
+                ]}
+                now={light}
+                pick={setLight} /* prettier-ignore */
+              />
+              <Choice<boolean>
+                all={[
+                  [false, 'Rasen'],
+                  [true, 'Stein'],
+                ]}
+                now={b.stone}
+                pick={(stone) => act({ type: 'set', stone })} /* prettier-ignore */
+              />
+              <p>
+                <a href="/bloodbowl?tv">Ansicht für den Fernseher</a>
+              </p>
+            </>
+          ),
+        },
+        {
+          id: 'regeln',
+          name: 'Regeln und Marker',
+          about: `Wetter: ${WEATHER(b.weather)}`,
+          finds: [
+            ['Wetter', 'Regen Sonne', ''],
+            ['Was den Zug sofort beendet', 'Turnover Ballverlust', ''],
+            ['Marker', 'Zeichen Bedeutung', ''],
+            ['Woher Werte und Regeln stammen', 'Quellen', ''],
+          ],
+          body: () => (
+            <>
+              <h3>Wetter: {WEATHER(b.weather)}</h3>
+              <p>{WEATHER_TEXT[b.weather] ?? 'Keine Wirkung'}.</p>
+              {b.bribes.b + b.bribes.n > 0 && (
+                <p>
+                  Bestechungen: Barons {b.bribes.b}, Nightmares {b.bribes.n}.
+                </p>
+              )}
+              <h3>Was den Zug sofort beendet</h3>
+              <ul>
+                <li>Ein eigener Spieler stürzt beim Laufen oder beim Block.</li>
+                <li>Der Ball wird nicht aufgehoben.</li>
+                <li>Nach Pass oder Übergabe hat niemand vom eigenen Team den Ball.</li>
+                <li>Ein Spieler fliegt nach einem Foul vom Platz.</li>
+                <li>Ein Touchdown.</li>
+              </ul>
+              <h3>Marker</h3>
+              {Object.keys(MARKS).map((k) => (
+                <div key={k} class="reihe">
+                  <Mark k={k} />
+                  <span>{MARKS[k]![2]}</span>
+                </div>
+              ))}
+              <h3>Woher Werte und Regeln stammen</h3>
+              <ul>
+                <li>
+                  <a href="https://bloodbowlbase.ru/bb2025/core_rules/">Blood Bowl Base</a> und{' '}
+                  <a href="https://bbroster.com/new-team">BB Roster</a>. Das sind Fanseiten, im Zweifel gilt euer Regelbuch.
+                </li>
+                <li>Weiten für Pass und Abfangen sind gerechnet. Am Tisch entscheidet das Lineal.</li>
+                <li>Es gibt keinen Apotheker und keine Verlängerung. Beide Teams haben gleich viele Fans.</li>
+              </ul>
+            </>
+          ),
+        },
+        {
+          id: 'foto',
+          name: 'Foto vom Feld',
+          about: 'So klappt das Erkennen',
+          body: () => (
+            <>
+              <ul>
+                <li>Das ganze Feld ins Bild, schräg von oben. Kleine Nummern auf den Bases helfen, gleiche Figuren auseinanderzuhalten.</li>
+                <li>Dafür muss der Helfer auf dem PC laufen. Was unsicher ist, bekommt ein „?“.</li>
+                <li>Mit echten Fotos ist das noch nicht erprobt.</li>
+              </ul>
+            </>
+          ),
+        },
+        {
+          id: 'codes',
+          name: 'Codes und Geräte',
+          about: 'Mitspieler, Rechner und Anmeldung',
+          finds: [['Beitrittscode und Leitung', 'QR einladen Leitungscode KI verbinden', '']],
+          href: '/bloodbowl/leitung',
+        },
+        { id: 'raus', name: 'Anderes Spiel', about: 'Zur Auswahl der Spiele', href: '/?spiel' },
       ]}
-      now={light}
-      pick={setLight} /* prettier-ignore */
     />
-    <Choice<boolean>
-      all={[
-        [false, 'Rasen'],
-        [true, 'Stein'],
-      ]}
-      now={b.stone}
-      pick={(stone) => act({ type: 'set', stone })} /* prettier-ignore */
-    />
-    <p>
-      <a href="/bloodbowl?tv">Ansicht für den Fernseher</a>
-    </p>
-    <h3>Wetter: {WEATHER(b.weather)}</h3>
-    <p>{WEATHER_TEXT[b.weather] ?? 'Keine Wirkung'}.</p>
-    {b.bribes.b + b.bribes.n > 0 && (
-      <p>
-        Bestechungen: Barons {b.bribes.b}, Nightmares {b.bribes.n}.
-      </p>
-    )}
-    <h3>Was den Zug sofort beendet</h3>
-    <ul>
-      <li>Ein eigener Spieler stürzt beim Laufen oder beim Block.</li>
-      <li>Der Ball wird nicht aufgehoben.</li>
-      <li>Nach Pass oder Übergabe hat niemand vom eigenen Team den Ball.</li>
-      <li>Ein Spieler fliegt nach einem Foul vom Platz.</li>
-      <li>Ein Touchdown.</li>
-    </ul>
-    <h3>Marker</h3>
-    {Object.keys(MARKS).map((k) => (
-      <div key={k} class="reihe">
-        <Mark k={k} />
-        <span>{MARKS[k]![2]}</span>
-      </div>
-    ))}
-    <h3>Foto vom Feld</h3>
-    <ul>
-      <li>Das ganze Feld ins Bild, schräg von oben. Kleine Nummern auf den Bases helfen, gleiche Figuren auseinanderzuhalten.</li>
-      <li>Dafür muss der Helfer auf dem PC laufen. Was unsicher ist, bekommt ein „?“.</li>
-      <li>Mit echten Fotos ist das noch nicht erprobt.</li>
-    </ul>
-    <h3>Woher Werte und Regeln stammen</h3>
-    <ul>
-      <li>
-        <a href="https://bloodbowlbase.ru/bb2025/core_rules/">Blood Bowl Base</a> und <a href="https://bbroster.com/new-team">BB Roster</a>.
-        Das sind Fanseiten, im Zweifel gilt euer Regelbuch.
-      </li>
-      <li>Weiten für Pass und Abfangen sind gerechnet. Am Tisch entscheidet das Lineal.</li>
-      <li>Es gibt keinen Apotheker und keine Verlängerung. Beide Teams haben gleich viele Fans.</li>
-    </ul>
-    <p>
-      <a href="/bloodbowl/leitung">Spielleitung: Codes, Rechner und Anmeldung</a>
-    </p>
-    <p>
-      <a href="/?spiel">Anderes Spiel</a>
-    </p>
   </>
 );
 

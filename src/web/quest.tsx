@@ -24,6 +24,8 @@ import { paintBoard } from './paint/board.js';
 import { FACES } from './paint/faces.js';
 import { BlowDice, Dicer, type Duel, Result, hits, useFresh } from './quest-dice.tsx';
 import { RuleSets } from './quest-rules.tsx';
+import { NOW, topicsOf } from '../shared/quest-topics.ts';
+import { Settings, askedTopic } from './settings.tsx';
 import { outcome, title } from '../shared/quest-dice.ts';
 import { Desk } from './quest-dm.tsx';
 import { Bag, SceneShow, useNew } from './quest-goods.tsx';
@@ -43,6 +45,7 @@ import {
   Photo,
   Pieces,
   RUBBLE,
+  NewGame,
   Saves,
   type Send,
   Shots,
@@ -717,7 +720,12 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
   const [search, setSearch] = useState('');
   const [near, setNear] = useState(false);
   const [asking, setAsking] = useState(false); // going through what the photo left open, only if somebody wants to
-  const [tab, setTab] = useState<Tab>('held');
+  const [chapter, setChapter] = useState(() => {
+    // what only the DM has begins with signing in as the DM
+    const known = topicsOf(q.dms ? 'm' : 'f').some((t) => t.id === askedTopic);
+    return askedTopic && !known ? 'codes' : (askedTopic ?? '');
+  }); // of the settings, where a link from the page of the host leads to
+  const [tab, setTab] = useState<Tab>(askedTopic === null ? 'held' : 'mehr');
   const [duel, setDuel] = useState<Duel>({ who: mine, foe: '' });
   const fresh = useFresh(q, 9000);
   const blow = openBlow(q);
@@ -750,6 +758,7 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
   /** Another list starts at its top. */
   const show = (to: Tab) => {
     setValues('');
+    setChapter('');
     setTab(to);
     document.querySelector('.hq main')?.scrollTo(0, 0); // beside the board the list scrolls by itself
     window.scrollTo(0, Math.min(window.scrollY, document.querySelector<HTMLElement>('.hq header')?.offsetHeight ?? 0));
@@ -869,6 +878,56 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
   // the row over the board keeps away from the figure it asks about
   const deep = (doubt?.at ?? q.figs.find((f) => f.id === picked)?.at ?? found?.box ?? thing?.at ?? [0, 0])[1] > 9;
   const calm = tool === 'wahl' && !doubt && !found && !chosen && !thing;
+  const settings: Record<string, preact.ComponentChildren> = {
+    brett: (
+      <>
+        <h2>Brett einrichten</h2>
+        <div class="wahl">
+          <button class="link" onClick={() => put('door')}>
+            Offene Türen
+          </button>
+          <button class="link" onClick={() => put('block')}>
+            Gesperrte Felder
+          </button>
+        </div>
+        {!q.dms && <Sides q={q} act={act} />}
+      </>
+    ),
+    stand: (
+      <>
+        <Saves q={q} act={act} />
+        <h2>Neu beginnen</h2>
+        <NewGame q={q} act={act} />
+        <Shots q={q} />
+      </>
+    ),
+    regeln: <RuleSets q={q} act={act} />,
+    ansicht: (
+      <>
+        <h2>Bildschirm</h2>
+        <div class="wahl">
+          <button class="link" onClick={() => setLight(!light)}>
+            {light ? 'Dunkle Ansicht' : 'Helle Ansicht'}
+          </button>
+          <a class="link" href="/heroquest?tv" target="_blank" rel="noreferrer">
+            Für den Fernseher
+          </a>
+        </div>
+        <h2>Ton und Kamera</h2>
+        <div class="wahl">
+          <button aria-pressed={loud} onClick={() => setLoud(!loud)}>
+            Züge vorlesen
+          </button>
+          {q.cam > 0 && (
+            <button aria-pressed={fixed} onClick={() => setFixed(!fixed)}>
+              Feste Kamera nehmen
+            </button>
+          )}
+        </div>
+      </>
+    ),
+    codes: <Access q={q} />,
+  };
   return (
     <div class={'hq sp' + (light ? ' light' : '')}>
       <TrimDefs />
@@ -1159,37 +1218,23 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
         )}
         {now === 'mehr' && (
           <>
-            <Wants q={q} act={act} />
-            {!q.dms && <Levels q={q} act={act} />}
-            {!q.dms ? <RuleSets q={q} act={act} /> : <p class="still">Es gelten die Regeln „{q.rules.name}“.</p>}
-
-            <h2>Brett einrichten</h2>
-            <div class="wahl">
-              <button class="link" onClick={() => put('door')}>
-                Offene Türen
-              </button>
-              <button class="link" onClick={() => put('block')}>
-                Gesperrte Felder
-              </button>
-            </div>
-            {!q.dms && <Sides q={q} act={act} />}
-            <h2>Ansicht</h2>
-            <div class="wahl">
-              <button class="link" onClick={() => setLight(!light)}>
-                {light ? 'Dunkle Ansicht' : 'Helle Ansicht'}
-              </button>
-              <a class="link" href="/heroquest?tv" target="_blank" rel="noreferrer">
-                Für den Fernseher
-              </a>
-              {q.cam > 0 && (
-                <button aria-pressed={fixed} onClick={() => setFixed(!fixed)}>
-                  Feste Kamera nehmen
-                </button>
-              )}
-            </div>
-            <Shots q={q} />
-            <Saves q={q} act={act} />
-            <Access q={q} />
+            <Settings
+              start={chapter}
+              nowFinds={NOW.filter((f) => f[2].includes(q.dms ? 'm' : 'f'))}
+              now={
+                <>
+                  <Wants q={q} act={act} />
+                  {!q.dms && <Levels q={q} act={act} />}
+                </>
+              }
+              topics={topicsOf(q.dms ? 'm' : 'f').map((t) => ({
+                ...t,
+                about: t.id === 'regeln' ? q.rules.name : t.id === 'brett' ? 'Türen, gesperrte Felder' : t.about.replace(', Verlauf', ''),
+                body: () => settings[t.id],
+                finds: t.finds.filter(([l]) => !(l === 'Fotos' && !q.shots.length) && !(l === 'Feste Kamera nehmen' && !q.cam)),
+              }))}
+            />
+            {q.dms && <p class="still">Es gelten die Regeln „{q.rules.name}“.</p>}
           </>
         )}
       </main>

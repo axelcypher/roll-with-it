@@ -12,6 +12,7 @@ import { type Act, Board, Dugout, Html, type Look, Title, Tray, marksOf } from '
 import { Sheet } from './sheets.tsx';
 import './bowl.css';
 
+import { askedTopic } from '../settings.tsx';
 const TV = new URLSearchParams(location.search).has('tv');
 const TV_SIZE = [1600, 900] as const;
 
@@ -122,7 +123,7 @@ function Table({
   const [light, setLight] = useStored('bb-hell', false);
   const [turned, setTurned] = useStored('bb-quer', false);
   const { look, low, style } = useFrame(turned);
-  const [tab, setTab] = useState('feld');
+  const [tab, setTab] = useState(askedTopic === null ? 'feld' : 'mehr');
   const [who, setWho] = useState<string | null>(null);
   const [pick, setPick] = useState<Pick>(NOTHING);
   const [zoom, setZoom] = useState(true);

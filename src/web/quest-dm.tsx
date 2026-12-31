@@ -42,6 +42,7 @@ import {
   Kinds,
   Levels,
   Lucks,
+  NewGame,
   News,
   Pieces,
   RUBBLE,
@@ -62,13 +63,16 @@ import {
   story,
   usePhotos,
   useStory,
+  when,
 } from './quest-parts.tsx';
 import { dueNow, whenText } from '../shared/quest-script.ts';
 import { roomText } from '../shared/quest-rooms.ts';
 import { Bag, GiveCard, Loot } from './quest-goods.tsx';
-import { Abilities, Away, MoreHeroes } from './quest-heroes.tsx';
+import { Abilities, MoreHeroes } from './quest-heroes.tsx';
 import { RoomCard } from './quest-rooms.tsx';
 import { RuleSets } from './quest-rules.tsx';
+import { NOW, topicsOf } from '../shared/quest-topics.ts';
+import { Settings, askedTopic } from './settings.tsx';
 import { EventCard, EventList, ScriptBar, UsesList } from './quest-script.tsx';
 import { BackIcon, BookIcon, CameraIcon, Crest, DiceIcon, Divider, Ring, Sign, SwordIcon, Torch, TrimDefs } from './quest-trim.tsx';
 import './quest.css';
@@ -108,6 +112,11 @@ const Head = ({ f }: { f: Fig }) => (
     <Ring hero={f.side === 'held'} />
   </b>
 );
+const NOW_DM = [
+  ...NOW,
+  ['Würfel der App', 'Vorteil Glück Monster Spieler Wahrscheinlichkeit', 'd'] as const,
+  ['Wer ist dran?', 'Zug Zugfolge Reihenfolge zeigen'] as const,
+];
 const alive = (f: Fig) => f.hp > 0;
 
 /** A figure in the overview: the picture picks it, the heart takes a point away. */
@@ -230,7 +239,8 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
   const [loud, setLoud] = useStored('vorlesen', false);
   const [fixed, setFixed] = useStored('kamera', true);
   const [pick, setPick] = useState<Pick>(null);
-  const [asked, setPanel] = useState<Panel>('');
+  const [chapter, setChapter] = useState(askedTopic ?? ''); // of the settings, where a link from the page of the host leads to
+  const [asked, setPanel] = useState<Panel>(askedTopic === null ? '' : 'mehr');
   const [adding, setAdding] = useState(''); // kind of monster every tap puts down
   const [search, setSearch] = useState('');
   const [aim, setAim] = useState<{ id: string; to: string; attack: number; defend: number } | null>(null); // a hero attacks with real dice
@@ -513,18 +523,46 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
     else setLens(moment);
   };
 
-  const menu = () => (
-    <>
-      {top('Mehr', 'Was du selten brauchst')}
-      <div class="viel">
-        <h2>Runde und Zug</h2>
-        <div class="wahl">
-          <button
-            aria-pressed={!!q.turn}
-            onClick={() => act({ type: 'turn', to: q.turn ? '' : (q.figs.find((f) => f.side === 'held' && alive(f))?.id ?? '') })}
-          >
-            Zeigen, wer dran ist
-          </button>
+  const wen = q.turn ? '' : (q.figs.find((f) => f.side === 'held' && alive(f))?.id ?? '');
+  const to = (next: Panel) => () => setPanel(next);
+  const shelf: Record<string, { now: string; body: () => preact.ComponentChildren }> = {
+    helden: {
+      now: `${heroes.length} dabei${q.away.length ? `, ${q.away.length} setzt aus`.replace(/(\d\d+|[2-9]) setzt/, '$1 setzen') : ''}`,
+      body: () => (
+        <>
+          <h2>Wer spielt mit?</h2>
+          <p class="still">Antippen lässt jemanden aussetzen oder holt ihn zurück, mit allem, was er hat.</p>
+          <div class="wahl">
+            {heroes.map((f) => (
+              <button key={f.id} aria-pressed onClick={() => act({ type: 'away', id: f.id, on: true })}>
+                {f.name}
+              </button>
+            ))}
+            {q.away.map((f) => (
+              <button key={f.id} aria-pressed={false} onClick={() => act({ type: 'away', id: f.id, on: false })}>
+                {f.name}, setzt aus
+              </button>
+            ))}
+          </div>
+          <h2>Helden und Söldner dazu</h2>
+          <div class="wahl">
+            {['Anderer Held', ...Object.keys(HIRED)].map((k) => (
+              <button key={k} class="link" onClick={() => act({ type: 'add', side: 'held', kind: k === 'Anderer Held' ? 'Held' : k })}>
+                {k}
+              </button>
+            ))}
+          </div>
+          <p class="still">Söldner kosten je 75 Gold.</p>
+          <MoreHeroes figs={[...q.figs, ...q.away]} act={act} />
+        </>
+      ),
+    },
+    brett: {
+      now: q.fog ? 'Verdeckt, Dinge, Seite' : 'Aufgedeckt, Dinge, Seite',
+      body: () => (
+        <>
+          <h2>Aufdecken</h2>
+          <p class="still">{q.fog ? 'Die Spieler sehen nur, was entdeckt ist.' : 'Die Spieler sehen das ganze Brett.'}</p>
           {q.fog ? (
             <button
               class="link"
@@ -537,52 +575,117 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
               Brett verdecken
             </button>
           )}
-        </div>
-        <Wants q={q} act={act} />
-        <Levels q={q} act={act} />
-        <Lucks q={q} act={act} />
-        <h2>Helden und Söldner dazu</h2>
-        <Away away={q.away} act={act} />
-        <div class="wahl">
-          {['Anderer Held', ...Object.keys(HIRED)].map((k) => (
-            <button key={k} class="link" onClick={() => act({ type: 'add', side: 'held', kind: k === 'Anderer Held' ? 'Held' : k })}>
-              {k}
+          <Sides q={q} act={act} />
+          <h2>Dinge auf dem Brett</h2>
+          {!q.items.length && <p class="still">Noch nichts. Tipp auf ein Feld, um etwas hinzulegen.</p>}
+          {q.items.map((i) => (
+            <button key={i.id} class="zeile2" onClick={() => (setPanel(''), setPick(i.edge ? { wall: i.edge } : { item: i.id }))}>
+              <span>{labelOf(i)}</span>
+              <small>{[nameOf(i.at), i.used && usesOf(i)?.[0], i.hid ? 'verdeckt' : 'sichtbar', i.note].filter(Boolean).join(', ')}</small>
             </button>
           ))}
-        </div>
-        <p class="still">Söldner kosten je 75 Gold.</p>
-        <MoreHeroes figs={[...q.figs, ...q.away]} act={act} />
-        {q.items.length > 0 && <h2>Dinge auf dem Brett</h2>}
-        {q.items.map((i) => (
-          <button key={i.id} class="zeile2" onClick={() => (setPanel(''), setPick(i.edge ? { wall: i.edge } : { item: i.id }))}>
-            <span>{labelOf(i)}</span>
-            <small>{[nameOf(i.at), i.used && usesOf(i)?.[0], i.hid ? 'verdeckt' : 'sichtbar', i.note].filter(Boolean).join(', ')}</small>
-          </button>
-        ))}
-        <h2>Ansicht</h2>
-        <div class="wahl">
-          <button class="link" onClick={() => setLight(!light)}>
-            {light ? 'Dunkle Ansicht' : 'Helle Ansicht'}
-          </button>
-          <a class="link" href="/heroquest?tv" target="_blank" rel="noreferrer">
-            Für den Fernseher
-          </a>
-          <button aria-pressed={loud} onClick={() => setLoud(!loud)}>
-            Züge vorlesen
-          </button>
-          {q.cam > 0 && (
-            <button aria-pressed={fixed} onClick={() => setFixed(!fixed)}>
-              Feste Kamera nehmen
+        </>
+      ),
+    },
+    abenteuer: {
+      now: 'Texte, aufbauen, neu',
+      body: () => (
+        <>
+          <h2>Im laufenden Spiel</h2>
+          <div class="wahl">
+            <button class="link" onClick={to('ablauf')}>
+              Texte und Ereignisse
             </button>
-          )}
-        </div>
-        <Shots q={q} />
-        <Saves q={q} act={act} />
-        <Sides q={q} act={act} />
-        <RuleSets q={q} act={act} />
-        <Adventures q={q} act={act} />
-        <History q={q} />
-        <Access q={q} />
+            <button class="link" onClick={to('truhen')}>
+              Truhen und Fallen
+            </button>
+          </div>
+          <Adventures q={q} act={act} />
+          <h2>Neu beginnen</h2>
+          <NewGame q={q} act={act} />
+          <h2>Karten</h2>
+          <a class="link" href="/karten">
+            Eigene Karten
+          </a>
+        </>
+      ),
+    },
+    stand: {
+      now: q.saves[0] ? `Gesichert ${when(q.saves[0].at)}` : 'Noch nichts gesichert',
+      body: () => (
+        <>
+          <Saves q={q} act={act} />
+          <Shots q={q} />
+          <History q={q} />
+        </>
+      ),
+    },
+    regeln: { now: q.rules.name, body: () => <RuleSets q={q} act={act} /> },
+    ansicht: {
+      now: light ? 'Helle Ansicht' : 'Dunkle Ansicht',
+      body: () => (
+        <>
+          <h2>Bildschirm</h2>
+          <div class="wahl">
+            <button class="link" onClick={() => setLight(!light)}>
+              {light ? 'Dunkle Ansicht' : 'Helle Ansicht'}
+            </button>
+            <a class="link" href="/heroquest?tv" target="_blank" rel="noreferrer">
+              Für den Fernseher
+            </a>
+          </div>
+          <h2>Ton und Kamera</h2>
+          <div class="wahl">
+            <button aria-pressed={loud} onClick={() => setLoud(!loud)}>
+              Züge vorlesen
+            </button>
+            {q.cam > 0 && (
+              <button aria-pressed={fixed} onClick={() => setFixed(!fixed)}>
+                Feste Kamera nehmen
+              </button>
+            )}
+          </div>
+        </>
+      ),
+    },
+    codes: { now: 'Mitspieler, DM, Kamera', body: () => <Access q={q} /> },
+  };
+  const menu = () => (
+    <>
+      {top('Einstellungen', 'Oben fürs laufende Spiel, darunter nach Themen')}
+      <div class="viel">
+        <Settings
+          start={chapter}
+          nowFinds={NOW_DM}
+          topics={topicsOf('d').map((t) => ({
+            ...t,
+            about: shelf[t.id]!.now,
+            body: shelf[t.id]!.body,
+            finds: t.finds.filter(
+              ([l]) =>
+                !(l === 'Fotos' && !q.shots.length) &&
+                !(l === 'Feste Kamera nehmen' && !q.cam) &&
+                !(l === 'Gelöschte Abenteuer' && !q.maps.some((m) => m.gone)) &&
+                l !== (q.fog ? 'Brett verdecken' : 'Alles zeigen'),
+            ),
+          }))}
+          now={
+            <>
+              <Wants q={q} act={act} />
+              <Levels q={q} act={act} />
+              <Lucks q={q} act={act} />
+              <h2>Wer ist dran?</h2>
+              <div class="wahl">
+                <button aria-pressed={!q.turn} onClick={() => q.turn && act({ type: 'turn', to: '' })}>
+                  Nicht zeigen
+                </button>
+                <button aria-pressed={!!q.turn} onClick={() => wen && act({ type: 'turn', to: wen })}>
+                  Zeigen
+                </button>
+              </div>
+            </>
+          }
+        />
       </div>
     </>
   );
@@ -1522,7 +1625,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
         <button
           class="link"
           aria-expanded={panel === 'mehr'}
-          onClick={() => (setPick(null), setAdding(''), setPanel(panel === 'mehr' ? '' : 'mehr'))}
+          onClick={() => (setPick(null), setAdding(''), setChapter(''), setPanel(panel === 'mehr' ? '' : 'mehr'))}
         >
           <BookIcon />
           Mehr
