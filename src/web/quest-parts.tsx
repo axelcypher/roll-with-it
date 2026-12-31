@@ -31,7 +31,15 @@ export const faceOfKind = (kind = '') => (FACES[kind] ? kind : (LIKE[kind] ?? 'A
 /** Whose picture a figure gets: a hero keeps it under a new name. */
 const HEROES: Record<string, string> = { h1: 'Barbar', h2: 'Zwerg', h3: 'Elf', h4: 'Zauberer' };
 export const faceOf = (f: Fig) =>
-  f.side === 'monster' ? faceOfKind(f.kind) : FACES[f.name] && !MONSTERS[f.name] ? f.name : (HEROES[f.id] ?? 'Held');
+  f.side === 'monster'
+    ? faceOfKind(f.kind)
+    : FACES[f.name] && !MONSTERS[f.name]
+      ? f.name
+      : f.hero !== undefined
+        ? FACES[f.hero]
+          ? f.hero
+          : 'Held'
+        : (HEROES[f.id] ?? 'Held');
 /** Without a picture of its own a monster carries its letters. */
 export const ownFace = (f: Fig) => f.side === 'held' || !f.kind || !!FACES[f.kind];
 /** Every picture once on the page, everything else points here. */

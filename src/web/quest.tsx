@@ -11,7 +11,6 @@ import {
   stacked,
   type QuestOp,
   type QuestView,
-  RANGER,
   STATES,
   W,
   isWall,
@@ -27,6 +26,7 @@ import { RuleSets } from './quest-rules.tsx';
 import { outcome, title } from '../shared/quest-dice.ts';
 import { Desk } from './quest-dm.tsx';
 import { Bag, SceneShow, useNew } from './quest-goods.tsx';
+import { Abilities, MoreHeroes } from './quest-heroes.tsx';
 import { Gauges } from './quest-script.tsx';
 import {
   Access,
@@ -92,6 +92,7 @@ function Sheet({ q, f, act }: { q: QuestView; f: Fig; act: Act }) {
       </div>
       {f.side === 'held' && (
         <>
+          <Abilities f={f} act={act} />
           <div class="zeile">
             <span>Intelligenz</span>
             <button class="pm" aria-label="Ein Punkt Intelligenz weniger" onClick={() => act({ type: 'mind', id: f.id, by: -1 })}>
@@ -1086,15 +1087,11 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
               >
                 {q.turn ? 'Zugfolge ausblenden' : 'Zeigen, wer dran ist'}
               </button>
-              {!q.figs.some((f) => f.name === RANGER.name) && (
-                <button class="link" onClick={() => act({ type: 'add', side: 'held', kind: RANGER.name })}>
-                  {RANGER.name} dazu
-                </button>
-              )}
               <button class="link" onClick={() => act({ type: 'add', side: 'held', kind: 'Held' })}>
                 Anderer Held dazu
               </button>
             </div>
+            <MoreHeroes figs={q.figs} act={act} />
             <Divider />
             <h2>Söldner</h2>
             <p class="still">Kosten je 75 Gold und kämpfen auf eurer Seite.</p>

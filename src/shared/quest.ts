@@ -1,6 +1,7 @@
 /** HeroQuest beside the table: the printed board, who stands where, and which moves a monster may make. */
 import { type BoardName, boardOf } from './quest-boards.ts';
 import type { Face, Roll } from './quest-dice.ts';
+import { HEROES } from './quest-heroes.ts';
 import { HIRED, MORE, type Printed, SKILLS } from './quest-monsters.ts';
 import type { RoomText, Search } from './quest-rooms.ts';
 import type { Fired, Gauge, QuestEvent } from './quest-script.ts';
@@ -22,6 +23,8 @@ export interface Fig {
   attack: number;
   defend: number;
   kind?: string; // of a monster, as in MONSTERS; of somebody hired, as in HIRED
+  hero?: string; // which one, as in HEROES; only of heroes who joined later
+  used?: string[]; // abilities that are used up
   hid?: boolean; // only the DM knows it
   note?: string; // of the DM, for the DM
   from?: string; // id of the event that brought it
@@ -238,6 +241,10 @@ export const hired = (id: string, kind: string): Fig => {
 };
 /** Joins only when somebody adds him. */
 export const RANGER = hero('h5', 'Waldläufer', 5, 3, 2);
+export const joined = (id: string, name: string): Fig => {
+  const [short, hp, mind, attack, defend] = HEROES[name]!.values;
+  return { ...hero(id, name, hp, mind, attack), short, defend, hero: name };
+};
 export const freshQuest = (): Quest => ({
   board: 'vorn',
   figs: [hero('h1', 'Barbar', 8, 2, 3), hero('h2', 'Zwerg', 7, 3, 2), hero('h3', 'Elf', 6, 4, 2), hero('h4', 'Zauberer', 4, 6, 1)],
@@ -277,6 +284,7 @@ export const freshQuest = (): Quest => ({
 export type QuestOp =
   | { type: 'add'; side: Fig['side']; kind: string; at?: [number, number] }
   | { type: 'set'; id: string; to: Partial<Omit<Fig, 'id' | 'side'>> }
+  | { type: 'ability'; id: string; name: string; used: boolean } // without a name: all of them
   | { type: 'hp' | 'mind'; id: string; by: number }
   | { type: 'drop'; id: string }
   | { type: 'door'; key: string; to?: 'offen' | 'zu' | 'geheim' | 'weg' } // to: only the DM; without it the door opens or closes

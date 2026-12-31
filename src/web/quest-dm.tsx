@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { count, outcome, title } from '../shared/quest-dice.ts';
 import { type Box, LAID, MORE_LAID, type Piece, fit, grows, labelOf, lay, ownName, wallsAt } from '../shared/quest-lay.ts';
+import { abilitiesOf } from '../shared/quest-heroes.ts';
 import { HIRED, MORE, SKILLS, skillsOf } from '../shared/quest-monsters.ts';
 import {
   FIRST_BOX,
@@ -11,7 +12,6 @@ import {
   type Move,
   type QuestOp,
   type QuestView,
-  RANGER,
   STATES,
   diceOf,
   isOpen,
@@ -65,6 +65,7 @@ import {
 import { dueNow, whenText } from '../shared/quest-script.ts';
 import { roomText } from '../shared/quest-rooms.ts';
 import { Bag, GiveCard, Loot } from './quest-goods.tsx';
+import { Abilities, MoreHeroes } from './quest-heroes.tsx';
 import { RoomCard } from './quest-rooms.tsx';
 import { RuleSets } from './quest-rules.tsx';
 import { EventCard, EventList, ScriptBar, UsesList } from './quest-script.tsx';
@@ -80,6 +81,7 @@ type Panel =
   | 'arten'
   | 'angriff'
   | 'werte'
+  | 'koennen'
   | 'mehr'
   | 'zuege'
   | 'foto'
@@ -289,7 +291,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
   const striker = q.figs.find((f) => f.id === aim?.id && f.hp > 0);
   const struck = q.figs.find((f) => f.id === aim?.to && f.hp > 0);
   const lost =
-    (['werte', 'angriff'].includes(asked) && !fig && !item && !wall) ||
+    (['werte', 'koennen', 'angriff'].includes(asked) && !fig && !item && !wall) ||
     (asked === 'ereignis' && !opened) ||
     (asked === 'treffer' && !(striker && struck));
   const panel = lost ? '' : asked;
@@ -538,13 +540,14 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
         <Levels q={q} act={act} />
         <h2>Helden und Söldner dazu</h2>
         <div class="wahl">
-          {[...(q.figs.some((f) => f.name === RANGER.name) ? [] : [RANGER.name]), 'Anderer Held', ...Object.keys(HIRED)].map((k) => (
+          {['Anderer Held', ...Object.keys(HIRED)].map((k) => (
             <button key={k} class="link" onClick={() => act({ type: 'add', side: 'held', kind: k === 'Anderer Held' ? 'Held' : k })}>
               {k}
             </button>
           ))}
         </div>
         <p class="still">Söldner kosten je 75 Gold.</p>
+        <MoreHeroes figs={q.figs} act={act} />
         {q.items.length > 0 && <h2>Dinge auf dem Brett</h2>}
         {q.items.map((i) => (
           <button key={i.id} class="zeile2" onClick={() => (setPanel(''), setPick(i.edge ? { wall: i.edge } : { item: i.id }))}>
@@ -751,7 +754,17 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
     );
   };
 
+  const canPanel = (f: Fig) => (
+    <>
+      {top(called(f), 'Fähigkeiten, antippen heißt verbraucht', <Head f={f} />)}
+      <div class="viel">
+        <Abilities f={f} act={act} />
+      </div>
+      <div class="tasten">{back}</div>
+    </>
+  );
   const figPanel = (f: Fig) => {
+    const can = abilitiesOf(f);
     const beside = foes(f).filter((o) => o.by);
     const doubt = q.unsure.includes(f.id);
     const other = doubt ? q.maybe?.[f.id] : undefined;
@@ -811,6 +824,16 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
               ))}
             </div>
           </>
+        )}
+        {can.length > 0 && !doubt && (
+          <button class="kann" onClick={() => setPanel('koennen')}>
+            <strong>Fähigkeiten</strong>
+            {can.map((x) => (
+              <span key={x.name} class={f.used?.includes(x.name) ? 'weg' : ''}>
+                {x.name}
+              </span>
+            ))}
+          </button>
         )}
         <div class="tasten">
           {back}
@@ -1407,7 +1430,14 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
           </div>
         </>
       );
-    if (fig) return panel === 'werte' ? valuesPanel(fig) : panel === 'angriff' ? attackPanel(fig) : figPanel(fig);
+    if (fig)
+      return panel === 'werte'
+        ? valuesPanel(fig)
+        : panel === 'koennen'
+          ? canPanel(fig)
+          : panel === 'angriff'
+            ? attackPanel(fig)
+            : figPanel(fig);
     if (item) return itemPanel(item);
     if (wall) return wallPanel(wall);
     if (sq && pick && 'sq' in pick) return squarePanel(sq, pick.x, pick.y);
