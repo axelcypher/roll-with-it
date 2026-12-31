@@ -75,7 +75,7 @@ import './quest.css';
 import './quest-dm.css';
 import './quest-trim.css';
 
-type Pick = { fig: string; moved?: boolean } | { item: string } | { sq: Sq; x: number; y: number } | { wall: string } | null;
+type Pick = { fig: string; moved?: boolean } | { item: string; at?: Sq } | { sq: Sq; x: number; y: number } | { wall: string } | null;
 type Panel =
   | ''
   | 'wurf'
@@ -288,6 +288,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
   const item = pick && 'item' in pick ? q.items.find((i) => i.id === pick.item) : undefined;
   const wall = pick && 'wall' in pick ? pick.wall : '';
   const sq = pick && 'sq' in pick ? pick.sq : null;
+  const ground = sq ?? (pick && 'item' in pick ? pick.at : null) ?? (item && !item.edge && item.w * item.h === 1 ? item.at : null); // where something is put
   const opened = q.script.find((e) => e.id === event);
   const striker = q.figs.find((f) => f.id === aim?.id && f.hp > 0);
   const struck = q.figs.find((f) => f.id === aim?.to && f.hp > 0);
@@ -402,7 +403,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
     const thing = stacked(q.items)
       .reverse()
       .find((i) => !i.edge && squares(i).some((s) => s.join() === at.join()));
-    if (thing && (!fig || solid(at))) return setPick({ item: thing.id });
+    if (thing && (!fig || solid(at))) return setPick({ item: thing.id, at });
     if (fig && pick && 'fig' in pick && !pick.moved && alive(fig)) {
       if (solid(at)) return tell(`${nameOf(at)} ist besetzt`);
       if (q.unsure.includes(fig.id)) return settle(fig.id, { type: 'set', id: fig.id, to: { at } });
@@ -590,7 +591,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
     const take = (k: string) => {
       setSearch('');
       setPanel('');
-      if (sq) return (put(k, sq), setPick(null));
+      if (ground) return (put(k, ground), setPick(null));
       setPick(null);
       setAdding(k);
     };
@@ -603,7 +604,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
     );
     return (
       <>
-        {top('Welches Monster?', sq ? `Es kommt auf ${nameOf(sq)}` : 'Danach stellt jeder Tipp aufs Brett eines auf')}
+        {top('Welches Monster?', ground ? `Es kommt auf ${nameOf(ground)}` : 'Danach stellt jeder Tipp aufs Brett eines auf')}
         <div class="arten5">{offered.map(button)}</div>
         <input
           class="suche"
@@ -819,6 +820,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
                 {beside.length ? 'Anderes Ziel' : 'Angriff auf …'}
               </button>
             </div>
+            {lies(f.at)}
             <div class="zust" role="group" aria-label="Zustand">
               {[...new Set([...STATES, ...states])].map((s) => (
                 <button
@@ -878,6 +880,35 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
       <Line label="Notiz, nur für dich" maxLength={300} value={i.note ?? ''} send={(note) => alter(i, { note })} />
     </>
   );
+  /** What lies on a square, also under a figure, so that everything stays within reach. */
+  const lies = (at: Sq | null | undefined, but?: Item) => {
+    const all = at ? q.items.filter((o) => o !== but && !o.edge && squares(o).some((s) => s.join() === at.join())) : [];
+    if (!all.length) return null;
+    return (
+      <div class="wahl liegt">
+        <span class="still">{but ? 'Hier liegt auch:' : 'Hier liegt:'}</span>
+        {all.map((o) => (
+          <button key={o.id} class="link" onClick={() => (setPanel(''), setPick({ item: o.id, at: at! }))}>
+            {o.kind === 'notiz' && o.note ? `Notiz: ${o.note.slice(0, 20)}${o.note.length > 20 ? ' …' : ''}` : labelOf(o)}
+          </button>
+        ))}
+      </div>
+    );
+  };
+  const monstersFor = (at: Sq) => (
+    <div>
+      {offered.map((k) => (
+        <button key={k} onClick={() => (put(k, at), setPick(null))}>
+          <Face name={faceOfKind(k)} />
+          <span>{brief(k)}</span>
+        </button>
+      ))}
+      <button onClick={() => setPanel('arten')}>
+        <span class="dingbild mehr">…</span>
+        <span>Weitere</span>
+      </button>
+    </div>
+  );
   const itemPanel = (i: Item) => {
     const use = usesOf(i);
     const here = q.loot.filter((g) => g.at && squares(i).some((s) => s.join() === g.at!.join()));
@@ -929,6 +960,17 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
           </div>
         )}
         {here.length > 0 && <Loot all={here} pick={hand} />}
+        {lies(ground, i)}
+        {!panel && !doubt && ground && !solid(ground) && !q.figs.some((f) => alive(f) && f.at?.join() === ground.join()) && (
+          <div class="regal">
+            {monstersFor(ground)}
+            <div>
+              <button class="dazu" onClick={() => setPick({ sq: ground, x: ground[0] + 0.5, y: ground[1] + 0.5 })}>
+                Etwas anderes dazulegen
+              </button>
+            </div>
+          </div>
+        )}
         <div class="tasten">
           {back}
           {i.good && (
@@ -1076,19 +1118,9 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
             <button onClick={() => around(at)}>Umsehen, {place(at)} untersuchen</button>
           </div>
         )}
+        {lies(at)}
         <div class="regal">
-          <div>
-            {offered.map((k) => (
-              <button key={k} onClick={() => (put(k, at), setPick(null))}>
-                <Face name={faceOfKind(k)} />
-                <span>{brief(k)}</span>
-              </button>
-            ))}
-            <button onClick={() => setPanel('arten')}>
-              <span class="dingbild mehr">…</span>
-              <span>Weitere</span>
-            </button>
-          </div>
+          {monstersFor(at)}
           <div class="alle">
             {near && (
               <button onClick={() => setPick({ wall: near.key })}>
