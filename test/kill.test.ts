@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { type TestContext, test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import { Db } from '../src/server/db.ts';
-import { KINDS, type KindId } from '../src/shared/kill/data.ts';
+import { EVENTS, KINDS, type KindId } from '../src/shared/kill/data.ts';
 import {
   type Game,
   type KillView,
@@ -13,11 +13,13 @@ import {
   foesNear,
   fresh,
   goalOf,
+  jumpOf,
   options,
   outcome,
   reachOf,
   readTeam,
   shots,
+  striker,
 } from '../src/shared/kill/game.ts';
 import { BH, BW, DOORS, HALF, PADS, gx, segDist, solids } from '../src/shared/kill/geo.ts';
 
@@ -215,7 +217,7 @@ test('a fight goes back and forth until nobody has a hit left', () => {
   must(s, { do: 'blow' });
   assert.ok(foe.out && s.dice!.end);
   must(s, { do: 'fought' });
-  assert.deepEqual([s.dice, s.act!.ap, s.threat], [null, 2, 2]);
+  assert.deepEqual([s.dice, s.act!.ap, s.threat], [null, 2, 1]);
 });
 
 test('a macrocyte bursts next to whoever brings it down', () => {
@@ -249,6 +251,166 @@ test('the transponder: found, carried out, won; and lost without a team', () => 
   assert.equal(l.s.phase, 'verloren');
   must(l.s, { do: 'wound', id: l.me.id, by: 1 });
   assert.equal(l.s.phase, 'kampf');
+});
+
+test('nobody at hand any more: the other side goes on, also after a correction', () => {
+  const { s, me, pal, foe } = duel();
+  s.turn = 'nec';
+  Object.assign(foe, { ready: true, w: 1 });
+  must(s, { do: 'wound', id: foe.id, by: -1 });
+  assert.equal(s.turn, 'dw');
+  me.ready = false;
+  pal.w = 1;
+  must(s, { do: 'wound', id: pal.id, by: -1 });
+  assert.equal(s.phase, 'ende');
+  must(s, { do: 'next' }, dice(3, 2));
+});
+
+test('the tomb uses both of its points: it shoots and moves on', () => {
+  const { s, me, foe } = duel();
+  Object.assign(s, { turn: 'nec' });
+  Object.assign(foe, { ready: true });
+  must(s, { do: 'tomb' });
+  assert.equal(s.npo!.end?.t, 'shoot');
+  must(s, { do: 'tombgo' });
+  for (const op of ['roll', 'roll', 'settle']) must(s, { do: op });
+  assert.ok(!me.out && s.npo === null ? !foe.ready : s.npo!.did.includes('shoot') && s.npo!.steps.length > 0);
+  while (s.npo) must(s, { do: 'tombgo' });
+  assert.equal(foe.ready, false);
+  // the swarm kills and looks for the next one
+  const b = duel('gunner', 'scarab');
+  Object.assign(b.s, { turn: 'nec' });
+  Object.assign(b.foe, { ready: true, x: b.me.x + 1.5 });
+  Object.assign(b.pal, { x: b.me.x + 5 });
+  b.me.w = 1;
+  must(b.s, { do: 'tomb' });
+  assert.equal(b.s.npo!.end?.t, 'fight');
+  must(b.s, { do: 'tombgo' });
+  must(b.s, { do: 'roll' }, dice(1));
+  for (let i = 0; i < 5; i++) b.s.dice!.atk[i] = 6;
+  must(b.s, { do: 'blows' });
+  must(b.s, { do: 'fought' });
+  assert.ok(b.me.out && b.s.npo!.did.includes('charge'));
+  assert.ok(foesNear(b.s, b.foe).includes(b.pal));
+});
+
+test('a quiet kill wakes nobody unless another one sees it', () => {
+  for (const seen of [false, true]) {
+    const { s, me, foe } = duel();
+    Object.assign(foe, { x: me.x + 1.5, w: 1 });
+    if (seen) s.figs.push({ ...foe, id: 'f77', name: 'Zeuge', x: me.x + 6, w: 9 });
+    must(s, { do: 'begin', id: me.id });
+    must(s, { do: 'order', order: 'O' });
+    must(s, { do: 'deed', k: 'fight', at: foe.id });
+    must(s, { do: 'roll' }, dice(6));
+    must(s, { do: 'blows' });
+    must(s, { do: 'blow', crit: true });
+    must(s, { do: 'fought' });
+    assert.deepEqual([foe.out, s.threat], [true, seen ? 2 : 1]);
+  }
+});
+
+test('countering allows no guard and no teleport, and a swap takes the marker along', () => {
+  const { s, me, pal } = duel();
+  Object.assign(me, { x: PADS[0]![0], y: PADS[0]![1], order: 'O', ready: false });
+  Object.assign(pal, { x: PADS[1]![0], y: PADS[1]![1] });
+  Object.assign(s, { tp: 2 });
+  const c = structuredClone(s);
+  c.counter = true;
+  must(c, { do: 'begin', id: me.id });
+  assert.ok(options(c, c.figs[0]!).find((o) => o.k === 'guard')!.why);
+  assert.equal(jumpOf(c, c.figs[0]!, 'repo'), null);
+  me.ready = true;
+  s.marks[0]!.by = pal.id;
+  must(s, { do: 'begin', id: me.id });
+  must(s, { do: 'move', k: 'repo', x: pal.x, y: pal.y });
+  assert.deepEqual([pal.x, pal.y], PADS[0]);
+  assert.deepEqual([s.marks[0]!.x, s.marks[0]!.y], PADS[0]);
+});
+
+test('a hatch opened on the way does not end the move; the Breacher breaks through for less', () => {
+  const { s, me } = duel();
+  const p = DOORS.find((o) => o.id === 'P4')!;
+  Object.assign(me, { x: p.x, y: p.y + 3 });
+  must(s, { do: 'begin', id: me.id });
+  must(s, { do: 'move', k: 'repo', x: p.x, y: p.y + 1.3 });
+  must(s, { do: 'deed', k: 'door' });
+  const on = options(s, me).find((o) => o.k === 'repo')!;
+  assert.deepEqual([on.n, on.c, on.why], ['Weitergehen', 0, '']);
+  const R = reachOf(s, me, 'repo');
+  assert.equal(typeof goalOf(s, me, 'repo', R, p.x, p.y + 8), 'string');
+  must(s, { do: 'move', k: 'repo', x: p.x, y: p.y - 1.2 });
+  assert.ok(me.y < p.y);
+  assert.equal(s.act!.ap, 1);
+  assert.ok(options(s, me).find((o) => o.k === 'repo')!.why);
+
+  const b = duel('breacher');
+  const w = DOORS.find((o) => o.id === 'D3')!;
+  Object.assign(b.me, { x: w.x - 1.2, y: w.y, order: 'O' });
+  Object.assign(b.foe, { x: w.x + 1.2, y: w.y });
+  must(b.s, { do: 'begin', id: b.me.id });
+  must(b.s, { do: 'deed', k: 'breach' }, dice(5));
+  assert.deepEqual([b.s.act!.ap, b.foe.w, b.foe.slow], [2, 6, true]);
+  assert.ok(options(b.s, b.me).find((o) => o.k === 'shoot')!.why);
+});
+
+test('the shield blocks two hits; the hammer is brutal only for whoever starts', () => {
+  const set = (kind: KindId, by: 'a' | 'b') => {
+    const { s, me, foe } = duel(kind);
+    const [a, b] = by === 'a' ? [me, foe] : [foe, me];
+    const hits = () => [1, 1].map((g) => ({ v: 5, g }));
+    s.dice = {
+      ...{ t: 'fight', a: a.id, b: b.id, wi: 1, wj: 1, ws: [1], cover: false, dark: false, d: 0, st: 2 },
+      ...{ atk: [], def: [], A: hits(), B: hits(), turn: by === 'a' ? 'a' : 'b', say: [] },
+    };
+    return s;
+  };
+  const s = set('aegis', 'a');
+  must(s, { do: 'blow', block: true });
+  assert.equal(s.dice!.B!.filter((x) => x.u === 'weg').length, 2);
+  for (const by of ['a', 'b'] as const) {
+    const h = set('demolisher', by);
+    h.dice!.turn = by === 'a' ? 'b' : 'a';
+    assert.equal(striker(h).blocks(1), by === 'b');
+  }
+});
+
+test('every event card does what it says', () => {
+  const seen = new Set<string>();
+  for (let n = 1; n < 80; n++) {
+    const die = seeded(n);
+    const s = fresh(TEAM, 'app', die);
+    Object.assign(s, { phase: 'ende', threat: 12 });
+    for (const f of alive(s, 'nec').slice(0, 5)) f.out = true;
+    for (const f of alive(s, 'nec')) f.w = 1;
+    s.open = { P1: 1, D1: 1 };
+    const was = alive(s, 'dw').map((f) => `${f.x} ${f.y}`);
+    must(s, { do: 'next' }, die);
+    for (const e of s.events) seen.add(e);
+    assert.equal(
+      alive(s, 'dw').some((f) => f.slow),
+      s.strat!.told.some((t) => t.includes('1 AP')),
+    );
+    assert.deepEqual(
+      alive(s, 'dw')
+        .map((f) => `${f.x} ${f.y}`)
+        .sort(),
+      was.sort(),
+    );
+    assert.ok(alive(s, 'nec').length <= 10);
+  }
+  assert.equal(seen.size, Object.keys(EVENTS).length);
+
+  const { s, me, foe } = duel();
+  s.events = ['rise', 'will'];
+  Object.assign(foe, { x: me.x + 1.5, w: 1, ready: true });
+  must(s, { do: 'begin', id: me.id });
+  must(s, { do: 'order', order: 'O' });
+  must(s, { do: 'deed', k: 'fight', at: foe.id });
+  must(s, { do: 'roll' }, dice(6));
+  must(s, { do: 'blows' });
+  must(s, { do: 'blow', crit: true }, dice(4));
+  assert.deepEqual([foe.out, foe.w, foe.ready, foe.slow, s.dice!.end], [false, 1, false, true, true]);
 });
 
 test('odd steps are refused and never break the game', () => {

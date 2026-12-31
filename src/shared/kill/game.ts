@@ -7,6 +7,7 @@ import {
   type KindId,
   PLOYS,
   type Side,
+  type Todo,
   TEAM,
   TEAM_SIZE,
   TOMB,
@@ -52,6 +53,8 @@ export interface Fig extends Disc {
   countered?: boolean;
   trail?: Point[];
   used?: number[]; // weapons that work only once
+  slow?: boolean; // one action point less until the end of its next activation
+  rose?: boolean; // stood up again in this turning point
 }
 export interface Mark {
   id: number;
@@ -102,14 +105,21 @@ export interface Game {
   open: Open;
   marks: Mark[];
   found: boolean;
-  act: { id: string; ap: number; max: number; did: Deed[]; counter: boolean; shot: number } | null;
+  act: { id: string; ap: number; max: number; did: Deed[]; counter: boolean; shot: number; left?: number; cheap?: boolean } | null;
   dice: Dice | null;
-  npo: { id: string; steps: string[]; end: { t: 'shoot' | 'fight'; e: string } | null; moved: boolean } | null;
+  npo: {
+    id: string;
+    steps: string[]; // since the last dice
+    end: { t: 'shoot' | 'fight'; e: string } | null;
+    moved: boolean;
+    ap: number;
+    did: Todo[];
+  } | null;
   ploys: number[];
   tactic: 'O' | 'D';
   events: EventId[];
   deck: 'app' | 'echt'; // who draws the event cards
-  strat: { a: number; b: number; mine: boolean; came: string[]; draw: number } | null;
+  strat: { a: number; b: number; mine: boolean; came: string[]; draw: number; told: string[] } | null;
   log: string[];
   note: string;
 }
@@ -147,7 +157,7 @@ const say = (s: Game, t: string) => {
 const alarm = (s: Game, n = 1) => {
   const asleep = !s.threat;
   s.threat = Math.max(0, Math.min(MAX_THREAT, s.threat + n));
-  if (asleep && s.threat) for (const f of alive(s, 'nec')) f.ready = true;
+  if (asleep !== !s.threat) for (const f of alive(s, 'nec')) f.ready = asleep;
 };
 
 export function valid(s: Game, f: Fig, e: Fig) {
@@ -184,6 +194,15 @@ const doorsNear = (f: Fig, k: Door['k']) =>
   DOORS.filter((o) => o.k === k && segDist(f.x, f.y, doorSeg(o)) - f.r <= 1).sort(
     (a, b) => hyp(a.x - f.x, a.y - f.y) - hyp(b.x - f.x, b.y - f.y),
   );
+/** Whoever has the tools breaks through faster, but not while charging or shooting. */
+const breachCost = (s: Game, f: Fig) =>
+  guns(f, 'r').some((w) => (w.p ?? 0) > 1) && !s.act?.did.some((k) => k === 'charge' || k === 'shoot') ? 1 : 2;
+/** What is left of a move that was interrupted to open a hatch. */
+const onward = (s: Game): Move | null => {
+  const a = s.act;
+  const k = a?.did.at(-2);
+  return a?.did.at(-1) === 'door' && (a.left ?? 0) >= 0.5 && (k === 'repo' || k === 'dash') ? k : null;
+};
 const markNear = (s: Game, f: Fig) => s.marks.find((m) => !m.by && !m.gone && hyp(m.x - f.x, m.y - f.y) - f.r - 0.4 <= 1);
 
 /** Everything a figure could do, and why it can not. */
@@ -196,6 +215,7 @@ export function options(s: Game, f: Fig): { k: Deed; n: string; c: number; text:
   const mv = a.counter ? Math.min(2, speed(s, f)) : speed(s, f);
   const close = melee ? 'Feind zu nah' : '';
   const attack = f.order === 'D' ? 'nur mit Offensivbefehl' : '';
+  const cheap = breachCost(s, f) < 2;
   const L: [Deed, string, number, string, string][] = [
     [
       'repo',
@@ -214,6 +234,7 @@ export function options(s: Game, f: Fig): { k: Deed; n: string; c: number; text:
     [
       ...(['charge', 'Angriff', 1, `${a.counter ? 2 : mv + 2} Zoll an den Feind`] as const),
       (kindOf(f).sneak ? '' : attack) ||
+        (a.cheap ? 'nicht nach dem Durchbruch' : '') ||
         (melee ? 'schon am Feind' : did('repo', 'dash', 'fallback', 'charge') ? 'nicht nach Bewegung' : ''),
     ],
     ['fallback', 'Rückzug', 2, `${mv} Zoll weg`, !melee ? 'kein Feind nah' : did('repo', 'charge') ? 'nicht nach Bewegung' : ''],
@@ -221,15 +242,30 @@ export function options(s: Game, f: Fig): { k: Deed; n: string; c: number; text:
       ...(['shoot', 'Schießen', 1, ''] as const),
       attack ||
         close ||
+        (a.cheap ? 'nicht nach dem Durchbruch' : '') ||
         (did('guard') || (did('shoot') && !again('shoot', 'fight')) ? 'schon gemacht' : !shots(s, f).length ? 'kein Ziel in Sicht' : ''),
     ],
     ['fight', 'Kämpfen', 1, '', !melee ? 'kein Feind nah' : did('fight') && !again('fight', 'shoot') ? 'schon gemacht' : ''],
     ['door', 'Portal bedienen', 1, '', !doorsNear(f, 'schott').length ? 'kein Portal nah' : close || (did('door') ? 'schon gemacht' : '')],
-    ['breach', 'Durchbruch', 2, '', !doorsNear(f, 'bruch').some((o) => !s.open[o.id]) ? 'keine Bruchstelle nah' : close],
+    [
+      'breach',
+      'Durchbruch',
+      cheap ? 1 : 2,
+      cheap ? 'dann kein Schuss' : '',
+      !doorsNear(f, 'bruch').some((o) => !s.open[o.id]) ? 'keine Bruchstelle nah' : close,
+    ],
     ['pick', 'Marker bergen', 1, '', !markNear(s, f) ? 'kein Marker nah' : close],
-    ['guard', 'Wache', 1, 'unterbricht den Feind', attack || close || (did('shoot', 'guard') ? 'zählt als Schießen' : '')],
+    [
+      'guard',
+      'Wache',
+      1,
+      'unterbricht den Feind',
+      (a.counter && 'nicht beim Kontern') || attack || close || (did('shoot', 'guard') ? 'zählt als Schießen' : ''),
+    ],
   ];
+  const on = onward(s);
   return L.map(([k, n, c, text, no]) => {
+    if (k === on) return { k, n: 'Weitergehen', c: 0, text: `noch ${inches(a.left!)}`, why: close };
     let why = no;
     if (!why && a.counter && (did(k) || (k === 'fight' && did('shoot')) || (k === 'shoot' && did('fight')))) why = 'nicht beim Kontern';
     if (!why && a.ap < c) why = 'zu wenig AP';
@@ -247,8 +283,10 @@ export const mayAct = (s: Game, f: Fig) =>
   s.turn === 'dw' &&
   (s.counter ? !f.countered : f.ready);
 export const isMove = (k: unknown): k is Move => k === 'repo' || k === 'dash' || k === 'charge' || k === 'fallback';
+const limitOf = (s: Game, f: Fig, k: Move) =>
+  onward(s) === k ? s.act!.left! : s.act?.counter ? 2 : k === 'dash' ? 3 : speed(s, f) + (k === 'charge' ? 2 : 0);
 export function reachOf(s: Game, f: Fig, k: Move): Reach {
-  const max = s.act?.counter ? 2 : k === 'dash' ? 3 : speed(s, f) + (k === 'charge' ? 2 : 0);
+  const max = limitOf(s, f, k);
   const pals = alive(s, f.side).filter((p) => p.id !== f.id);
   return flood(f, max, { open: s.open, foes: alive(s, other(f.side)), pals, charge: k === 'charge' || k === 'fallback' });
 }
@@ -284,7 +322,7 @@ export function goalOf(s: Game, f: Fig, k: Move, R: Reach, x: number, y: number)
 }
 /** The other teleport pad, for somebody who stands on one of them. */
 export function jumpOf(s: Game, f: Fig, k: Move): Point | null {
-  if (s.tp < 2 || k === 'dash') return null;
+  if (s.tp < 2 || k === 'dash' || s.act?.counter || onward(s)) return null;
   const i = PADS.findIndex(([x, y]) => hyp(x - f.x, y - f.y) + f.r <= PADR + 0.3);
   return i < 0 ? null : PADS[1 - i];
 }
@@ -352,7 +390,8 @@ export function striker(s: Game) {
   const [m, y] = [fig(s, a ? D.a : D.b), fig(s, a ? D.b : D.a)];
   const [w, yw] = [kindOf(m).ws[a ? D.wi : D.wj], kindOf(y).ws[a ? D.wj : D.wi]];
   const [mine, theirs] = a ? [D.A, D.B] : [D.B, D.A];
-  return { m, y, w, mine: mine!, theirs: theirs!, blocks: (g: number) => leftOf(theirs).some((q) => q.g <= g) && !(yw.brut && g < 2) };
+  const brut = yw.brut === 1 || (yw.brut === 2 && !a);
+  return { m, y, w, mine: mine!, theirs: theirs!, blocks: (g: number) => leftOf(theirs).some((q) => q.g <= g) && !(brut && g < 2) };
 }
 /** Which dice a ploy lets somebody roll anew without a command point. */
 export function freeRoll(s: Game): 'atk' | 'def' | null {
@@ -468,6 +507,15 @@ function harm(s: Game, f: Fig, n: number) {
   f.guard = false;
   for (const m of s.marks) if (m.by === f.id) m.by = null;
 }
+/** Damage from the dice. Some of the tomb stand up again; then the action is over for both. */
+function wound(s: Game, f: Fig, n: number, die: Roll) {
+  harm(s, f, n);
+  if (!f.out || f.side !== 'nec' || f.rose || !s.events.includes('rise')) return '';
+  f.rose = true;
+  if (die() < 4) return '';
+  Object.assign(f, { out: false, w: 1, ready: false, slow: true });
+  return ` ${f.name} steht mit 1 Wunde wieder auf.`;
+}
 /** Some machines burst when somebody close brings them down. */
 function burst(s: Game, e: Fig, by: Fig, die: Roll) {
   if (!e.out || e.kind !== 'macro' || by.out || gap(e, by) > 2) return '';
@@ -493,7 +541,7 @@ function pass(s: Game, from: Side) {
 function finish(s: Game) {
   const f = fig(s, s.act!.id);
   if (s.act!.counter) f.countered = true;
-  else f.ready = false;
+  else f.ready = f.slow = false;
   s.act = s.dice = null;
   pass(s, 'dw');
 }
@@ -501,8 +549,8 @@ function finishTomb(s: Game) {
   const n = s.npo!;
   const f = fig(s, n.id);
   if (s.counter) f.countered = true;
-  else f.ready = false;
-  if (!n.end) say(s, `${f.name} ${n.steps.join(', ') || 'wartet'}.`);
+  else f.ready = f.slow = false;
+  if (!n.end && (n.steps.length || !n.did.length)) say(s, `${f.name} ${n.steps.join(', ') || 'wartet'}.`);
   s.npo = s.dice = null;
   pass(s, 'nec');
 }
@@ -510,7 +558,10 @@ function walk(s: Game, f: Fig, to: Goal) {
   if (!to.legs.length) {
     // whoever stands on the other pad changes places
     const there = alive(s).find((g) => g !== f && hyp(g.x - to.x, g.y - to.y) < g.r + f.r);
-    if (there) [there.x, there.y] = [f.x, f.y];
+    if (there) {
+      [there.x, there.y] = [f.x, f.y];
+      carry(s, there);
+    }
   }
   [f.x, f.y] = [to.x, to.y];
   f.trail = to.pts;
@@ -547,7 +598,12 @@ function over(s: Game, D: Dice) {
     s.act.did.push(D.t);
     if (D.t === 'shoot') s.act.shot = D.wi;
     if (fig(s, s.act.id).out) finish(s);
-  } else finishTomb(s);
+  } else {
+    const n = s.npo!;
+    n.did.push(D.t);
+    // with a point left it goes on down its list
+    if (--n.ap < 1 || fig(s, n.id).out || !alive(s, 'dw').length || !plan(s, fig(s, n.id), n.ap, n.did)) finishTomb(s);
+  }
 }
 function settle(s: Game, die: Roll) {
   const D = s.dice!;
@@ -555,9 +611,11 @@ function settle(s: Game, die: Roll) {
   const w = kindOf(f).ws[D.wi];
   const o = outcome(s, D);
   const all = o.hits.reduce((n, d) => n + slip(s, e, d, die), 0) + (o.dmg - o.hits.reduce((n, d) => n + d, 0));
-  harm(s, e, all);
+  const up = wound(s, e, all, die);
   let t =
-    `${f.name} schießt auf ${e.name}: ${all ? all + ' Schaden' : 'kein Schaden'}${e.out ? ', ausgeschaltet' : ''}.` + burst(s, e, f, die);
+    `${f.name} schießt auf ${e.name}: ${all ? all + ' Schaden' : 'kein Schaden'}${e.out ? ', ausgeschaltet' : ''}.` +
+    up +
+    burst(s, e, f, die);
   if (w.once) f.used = [...(f.used ?? []), D.wi];
   if (w.hot) {
     const r = die();
@@ -578,15 +636,18 @@ function blow(s: Game, block: boolean, crit: boolean, die: Roll): string | void 
   if (!x || (block && !blocks(g))) return 'Das geht mit diesem Erfolg nicht.';
   if (block) {
     x.u = 'block';
-    leftOf(theirs)
+    const gone = leftOf(theirs)
       .filter((q) => q.g <= g)
-      .sort((a, b) => b.g - a.g)[0].u = 'weg';
-    D.say.unshift(`${m.name} wehrt einen Treffer ab.`);
+      .sort((a, b) => b.g - a.g)
+      .slice(0, w.twin ? 2 : 1);
+    for (const q of gone) q.u = 'weg';
+    D.say.unshift(`${m.name} wehrt ${gone.length > 1 ? 'zwei' : 'einen'} Treffer ab.`);
   } else {
     x.u = 'hieb';
     const n = slip(s, y, bite(s, y, w.d[g - 1], true), die);
-    harm(s, y, n);
-    D.say.unshift(`${m.name} trifft: ${n} Schaden.` + burst(s, y, m, die));
+    const up = wound(s, y, n, die);
+    D.say.unshift(`${m.name} trifft: ${n} Schaden.` + up + burst(s, y, m, die));
+    if (up) return void (D.end = true);
   }
   D.turn = D.turn === 'a' ? 'b' : 'a';
   flow(s, die);
@@ -611,8 +672,9 @@ function flow(s: Game, die: Roll): void {
 function deed(s: Game, k: Deed, die: Roll) {
   const a = s.act!;
   const f = fig(s, a.id);
+  if (k === 'breach') a.cheap = breachCost(s, f) < 2;
+  a.ap -= k === 'breach' && !a.cheap ? 2 : 1;
   a.did.push(k);
-  a.ap -= k === 'breach' ? 2 : 1;
   if (k === 'door') {
     const o = doorsNear(f, 'schott')[0];
     const r = die();
@@ -621,9 +683,19 @@ function deed(s: Game, k: Deed, die: Roll) {
     say(s, `${f.name} ${s.open[o.id] ? 'öffnet' : 'schließt'} ein Portal. Bedrohung: ${r} gewürfelt, ${r > 3 ? 'steigt um 1' : 'bleibt'}.`);
   } else if (k === 'breach') {
     const n = die() > 3 ? 2 : 1;
-    s.open[doorsNear(f, 'bruch').find((o) => !s.open[o.id])!.id] = 1;
+    const o = doorsNear(f, 'bruch').find((q) => !s.open[q.id])!;
+    s.open[o.id] = 1;
     alarm(s, n);
-    say(s, `${f.name} sprengt eine Bruchstelle auf. Die Bedrohung steigt um ${n}.`);
+    let t = `${f.name} sprengt eine Bruchstelle auf. Die Bedrohung steigt um ${n}.`;
+    const side = (g: Fig) => (o.d === 'h' ? g.y > o.y : g.x > o.x);
+    for (const g of alive(s)) {
+      if (side(g) === side(f) || segDist(g.x, g.y, doorSeg(o)) - g.r > 1) continue;
+      const r = die();
+      if (r < 4) continue;
+      g.slow = true;
+      t += ` Trümmer treffen ${g.name}: ${Math.ceil(r / 2)} Schaden, 1 AP weniger.` + wound(s, g, Math.ceil(r / 2), die);
+    }
+    say(s, t);
   } else if (k === 'guard') {
     f.guard = true;
     say(s, `${f.name} hält Wache und darf einen Zug der Gruft unterbrechen.`);
@@ -649,15 +721,22 @@ function tomb(s: Game) {
   const foes = alive(s, 'dw');
   const L = alive(s, 'nec').filter((f) => (s.counter ? !f.ready && !f.countered && f.order === 'O' : f.ready));
   const rank = (f: Fig) => (foesNear(s, f).length || shots(s, f).length ? 0 : 10) + Math.min(...foes.map((e) => gap(f, e))) / 30;
+  if (!L.length) return pass(s, 'nec');
   const f = L.map((q) => [rank(q), q] as const).sort((a, b) => a[0] - b[0])[0][1];
+  plan(s, f, s.counter ? 1 : kindOf(f).apl - (f.slow ? 1 : 0), []);
+}
+/** What it does until the next dice. False: nothing more after what it did. */
+function plan(s: Game, f: Fig, ap: number, done: Todo[]): boolean {
+  const foes = alive(s, 'dw');
   const k = kindOf(f);
   const steps: string[] = [];
   const from: Point = [f.x, f.y];
   const trail: Point[] = [from];
   const mv = Math.min(speed(s, f), s.counter ? 2 : 99);
-  let ap = s.counter ? 1 : k.apl;
   let end: NonNullable<Game['npo']>['end'] = null;
-  const did = { move: false, dash: false };
+  const did = new Set(done);
+  const moved = () => did.has('repo') || did.has('charge') || did.has('fallback');
+  const fired = did.has('shoot');
   const pals = alive(s, 'nec').filter((p) => p !== f);
   const area = (max: number, charge = false) => flood(f, max, { open: s.open, foes, pals, charge });
   const go = (R: Reach, n: number) => {
@@ -696,52 +775,55 @@ function tomb(s: Game) {
   const next = (): boolean => {
     const melee = foesNear(s, f);
     for (const a of k.ai!) {
+      if (did.has(a)) continue;
       if (a === 'fight' && melee.length) {
         end = { t: 'fight', e: melee.sort((x, y) => x.w - y.w)[0].id };
-        ap = 0;
-        return true;
+        return false;
       }
       if (a === 'shoot' && !melee.length) {
         const rate = ({ e, v }: ReturnType<typeof shots>[number]) => (e.w <= 6 ? 0 : 1000) + (v.dark ? 500 : 0) + (v.cover ? 200 : 0) + v.d;
         const t = shots(s, f).sort((x, y) => rate(x) - rate(y))[0];
         if (!t) continue;
         end = { t: 'shoot', e: t.e.id };
-        ap = 0;
-        return true;
+        return false;
       }
-      if (a === 'fallback' && melee.length && ap >= 2) {
+      if (a === 'fallback' && melee.length && ap >= 2 && !moved()) {
         const R = area(mv, true);
         const b = best(R, (p) => (beside(p, s.open) ? null : -Math.min(...foes.map((e) => hyp(e.x - p[0], e.y - p[1])))), 3);
         if (b < 0) continue;
         steps.push(`zieht sich ${inches(go(R, b))} zurück`);
-        ap = 0;
+        did.add(a);
+        ap -= 2;
         return true;
       }
-      if (a === 'charge' && !melee.length && !did.move && !did.dash) {
+      if (a === 'charge' && !melee.length && !moved() && !did.has('dash')) {
         const R = area(s.counter ? 2 : mv + 2, true);
         const b = best(R, (p, g) => (beside(p, s.open) ? g : null));
         if (b < 0) continue;
         steps.push(`greift an, ${inches(go(R, b))}`);
-        did.move = true;
+        did.add(a);
         ap--;
         return true;
       }
-      if ((a === 'repo' && !did.move && !melee.length) || (a === 'dash' && !did.dash && !melee.length)) {
+      if (((a === 'repo' && !moved()) || (a === 'dash' && !did.has('charge'))) && !melee.length) {
         const R = area(a === 'dash' ? Math.min(3, s.counter ? 2 : 3) : mv);
         const at: Point = [f.x, f.y];
         const aims = (p: Point, g: number) => {
           [f.x, f.y] = p;
           const t = shots(s, f);
-          return t.length ? g + (t.every((q) => q.v.dark) ? 5 : 0) : null;
+          if (!t.length) return null;
+          // whoever has shot already looks for cover and keeps a target in sight
+          const bare = fired && t.some((q) => !look(q.e, f, s.open).cover);
+          return g + (t.every((q) => q.v.dark) ? 5 : 0) + (bare ? 20 : 0);
         };
         let b: number | 'opens' = f.kind === 'scarab' ? -1 : best(R, aims, 5);
         [f.x, f.y] = at;
         if (b === -1) b = closer(R);
         if (b === 'opens') steps.push('öffnet ein Portal');
-        else if (b < 0) continue;
+        else if (b < 0 || R.g[b] < 0.2) continue;
         else {
           steps.push(`${a === 'dash' ? 'sprintet' : 'geht'} ${inches(go(R, b))}`);
-          did[a === 'dash' ? 'dash' : 'move'] = true;
+          did.add(a);
         }
         ap--;
         return true;
@@ -750,9 +832,11 @@ function tomb(s: Game) {
     return false;
   };
   while (ap > 0 && next());
-  if (!s.counter) f.order = end || steps.some((t) => t.startsWith('greift')) ? 'O' : 'D';
+  if (done.length && !steps.length && !end) return false;
+  if (!s.counter && !done.length) f.order = end || did.has('charge') ? 'O' : 'D';
   f.trail = trail.length > 1 ? trail : undefined;
-  s.npo = { id: f.id, steps, end, moved: hyp(f.x - from[0], f.y - from[1]) > 0.2 };
+  s.npo = { id: f.id, steps, end, moved: hyp(f.x - from[0], f.y - from[1]) > 0.2, ap, did: [...did] };
+  return true;
 }
 
 // --- between the turns ---
@@ -776,7 +860,7 @@ function arrive(s: Game, kind: KindId, die: Roll): string | null {
   }
   return null;
 }
-function draw(s: Game, came: string[], die: Roll) {
+function draw(s: Game, came: string[], told: string[], die: Roll) {
   const ids = (Object.keys(EVENTS) as EventId[]).filter((e) => !s.events.includes(e));
   for (let i = ids.length - 1; i > 0; i--) {
     const j = ((die() - 1) * 6 + die() - 1) % (i + 1);
@@ -806,6 +890,33 @@ function draw(s: Game, came: string[], die: Roll) {
         if (!name) continue;
         came.push(name);
       }
+    } else if (e === 'awake' || e === 'awake2') {
+      if (nec.length >= LIMIT) continue;
+      hide(s, 'warrior', die(), die);
+      came.push(s.figs.at(-1)!.name);
+    } else if (e === 'glyphs') {
+      const left = alive(s, 'dw');
+      while (left.length) {
+        const [f] = left.splice((die() - 1) % left.length, 1);
+        if (die() <= kindOf(f).apl) continue;
+        f.slow = true;
+        told.push(`${f.name} hat 1 AP weniger.`);
+        break;
+      }
+      if (!alive(s, 'dw').some((f) => f.slow)) told.push('Die Glyphen treffen niemanden.');
+    } else if (e === 'swap') {
+      const team = alive(s, 'dw');
+      if (team.length < 2) continue;
+      for (let i = 0; i < 3; i++) {
+        const n = (die() - 1) % team.length;
+        const [a, b] = [team[n], team[(n + 1 + ((die() - 1) % (team.length - 1))) % team.length]];
+        [a.x, a.y, b.x, b.y] = [b.x, b.y, a.x, a.y];
+        for (const q of [a, b]) {
+          q.trail = undefined;
+          carry(s, q);
+        }
+        told.push(`${a.name} und ${b.name} tauschen die Plätze.`);
+      }
     }
     s.events.push(e);
     return;
@@ -818,12 +929,13 @@ function nextPoint(s: Game, die: Roll) {
   const mine = !s.threat || a > b;
   s.turn = mine ? 'dw' : 'nec';
   s.cp += mine ? 1 : 2;
-  for (const f of s.figs) Object.assign(f, { ready: f.side === 'dw' || s.threat > 0, countered: false, guard: false, trail: undefined });
+  for (const f of s.figs)
+    Object.assign(f, { ready: f.side === 'dw' || s.threat > 0, countered: false, guard: false, trail: undefined, rose: false });
   const cards = grade(s) < 3 ? 0 : mine || s.threat === MAX_THREAT ? 2 : 1;
-  const came: string[] = [];
-  if (s.deck === 'app') for (let i = 0; i < cards; i++) draw(s, came, die);
+  const [came, told]: string[][] = [[], []];
+  if (s.deck === 'app') for (let i = 0; i < cards; i++) draw(s, came, told, die);
   for (let i = grade(s); i > 0; i--) came.push(...[arrive(s, kindBy(die() + die()), die)].filter((n) => n !== null));
-  s.strat = { a, b, mine, came, draw: s.deck === 'echt' ? cards : 0 };
+  s.strat = { a, b, mine, came, draw: s.deck === 'echt' ? cards : 0, told };
 }
 
 const NO = 'Das geht gerade nicht.';
@@ -839,6 +951,9 @@ export function apply(s: Game, op: Op, die: Roll): string | null {
     if (s.figs.some((f) => !f.out && f.ready))
       Object.assign(s, { phase: 'kampf', counter: false, turn: alive(s, 'dw').some((f) => f.ready) ? 'dw' : 'nec' });
   }
+  // by hand somebody may have fallen who was about to act
+  const can = (side: Side) => (s.counter ? canCounter(s, side) : alive(s, side).some((f) => f.ready));
+  if (s.phase === 'kampf' && !s.act && !s.dice && !s.npo && !can(s.turn)) pass(s, s.turn);
   return null;
 }
 function step(s: Game, op: Op, die: Roll): string | null | void {
@@ -920,7 +1035,7 @@ function step(s: Game, op: Op, die: Roll): string | null | void {
 
     case 'begin': {
       if (!f || !mayAct(s, f)) return NO;
-      const max = s.counter ? 2 : kindOf(f).apl;
+      const max = s.counter ? 2 : kindOf(f).apl - (f.slow ? 1 : 0);
       s.act = { id: f.id, ap: max, max, did: [], counter: s.counter, shot: -1 };
       f.guard = false;
       return;
@@ -946,8 +1061,10 @@ function step(s: Game, op: Op, die: Roll): string | null | void {
       const q = fig(s, s.act.id);
       const o = options(s, q).find((x) => x.k === k)!;
       if (o.why) return o.why;
+      const max = limitOf(s, q, k);
       const to = goalOf(s, q, k, reachOf(s, q, k), Number(op.x), Number(op.y));
       if (typeof to === 'string') return to;
+      s.act.left = to.legs.length ? max - to.len : 0;
       walk(s, q, to);
       s.act.ap -= o.c;
       s.act.did.push(k);
@@ -993,11 +1110,19 @@ function step(s: Game, op: Op, die: Roll): string | null | void {
       return;
     case 'roll': {
       if (!D) return NO;
-      const many = (n: number) => Array.from({ length: n }, die);
+      /** In the hall of the sarcophagus one hit of the tomb is certain. */
+      const many = (n: number, f?: Fig, w?: Weapon) => {
+        const L = Array.from({ length: n }, die);
+        if (f?.side === 'nec' && s.events.includes('will') && f.x > gx(2) && f.x < gx(5) && f.y > gx(1) && f.y < gx(5)) {
+          L[0] = needs(s, f, w!);
+          s.note = `My Will Be Done: Ein Erfolg von ${f.name} ist sicher.`;
+        }
+        return L;
+      };
       const w = kindOf(fig(s, D.a)).ws[D.wi];
       if (D.st === 0) {
-        D.atk = many(w.a);
-        if (D.t === 'fight') D.def = many(kindOf(fig(s, D.b)).ws[D.wj].a);
+        D.atk = many(w.a, fig(s, D.a), w);
+        if (D.t === 'fight') D.def = many(kindOf(fig(s, D.b)).ws[D.wj].a, fig(s, D.b), kindOf(fig(s, D.b)).ws[D.wj]);
         D.st = 1;
       } else if (D.st === 1 && D.t === 'shoot') {
         D.def = many(defenders(s, D));
@@ -1059,7 +1184,8 @@ function step(s: Game, op: Op, die: Roll): string | null | void {
       if (D?.t !== 'fight' || !D.end) return NO;
       const [a, b] = [fig(s, D.a), fig(s, D.b)];
       const now = (q: Fig) => `${q.name} ${q.out ? 'ausgeschaltet' : `hat noch ${q.w}`}`;
-      alarm(s);
+      // a quiet kill that nobody of the tomb sees wakes nobody
+      if (a.side === 'nec' || !b.out || alive(s, 'nec').some((q) => look(q, a, s.open).see)) alarm(s);
       say(s, `${a.name} gegen ${b.name}: ${now(a)}, ${now(b)}.`);
       return over(s, D);
     }

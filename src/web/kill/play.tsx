@@ -92,7 +92,9 @@ function Acting({ s, look, note, choose, act }: { s: Game; look: Look; note: str
   const T = targets(s, look.mode);
   const free = !a.did.length && !a.counter;
   const g = look.ghost;
-  const all = options(s, f).sort((x, y) => Number(!!x.why) - Number(!!y.why));
+  const every = options(s, f);
+  const all = every.filter((x) => !x.why);
+  const no = every.filter((x) => x.why);
   let hint = s.note;
   if (note) hint = note;
   else if (look.mode === 'shoot') hint = 'Auf wen? Tippe das Ziel an.';
@@ -150,14 +152,15 @@ function Acting({ s, look, note, choose, act }: { s: Game; look: Look; note: str
       {!T.length && (
         <div class="aktionen">
           {all.map((x) => (
-            <button key={x.k} aria-pressed={look.mode === x.k} disabled={!!x.why} onClick={() => choose(x.k)}>
+            <button key={x.k} aria-pressed={look.mode === x.k} onClick={() => choose(x.k)}>
               <b>{x.n}</b>
               <em>{x.c} AP</em>
-              {(x.why || x.text) && <small>{x.why || x.text}</small>}
+              {x.text && <small>{x.text}</small>}
             </button>
           ))}
         </div>
       )}
+      {!T.length && !!no.length && <p class="wz">Geht gerade nicht: {no.map((x) => `${x.n} (${x.why})`).join(', ')}.</p>}
     </>
   );
 }

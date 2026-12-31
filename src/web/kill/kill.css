@@ -1142,8 +1142,7 @@ details p {
   .spiel {
     grid-template-columns: min(48vw, calc(100dvh * 1.16)) minmax(0, 1fr);
   }
-  .spiel .sturz::before,
-  .spiel .sturz p {
+  .spiel .sturz::before {
     display: none;
   }
   .reihe {

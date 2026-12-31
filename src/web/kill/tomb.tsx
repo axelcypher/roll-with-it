@@ -14,6 +14,7 @@ export function Tomb({ s, act }: { s: Game; act: Act }) {
   if (!lines.length) lines.push(`${f.name} findet kein Ziel und wartet.`);
   return (
     <>
+      {s.note && <p class="wink">{s.note}</p>}
       <div class="kopf">
         <Face {...f} />
         <div>
@@ -62,7 +63,7 @@ export function Strategy({ s, act, fix }: { s: Game; act: Act; fix: () => void }
       )}
       {!!r?.came.length && (
         <p class="wink">
-          <b class="nec">Verstärkung:</b> {r.came.join(', ')}. Stell sie an die gezeigten Portale.
+          <b class="nec">Verstärkung:</b> {r.came.join(', ')}. Stell sie dorthin, wo das Brett sie zeigt.
         </p>
       )}
       {s.events.map((e) => (
@@ -70,6 +71,7 @@ export function Strategy({ s, act, fix }: { s: Game; act: Act; fix: () => void }
           <b class="nec">{EVENTS[e].n}:</b> {EVENTS[e].text}
         </p>
       ))}
+      {!!r?.told?.length && <p class="wink">{r.told.join(' ')}</p>}
       {!!r?.draw && (
         <p class="wink">
           Zieh {r.draw === 1 ? 'eine Ereigniskarte' : `${r.draw} Ereigniskarten`} vom Stapel und führe sie aus. Was sich auf dem Brett

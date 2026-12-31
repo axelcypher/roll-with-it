@@ -14,8 +14,9 @@ export interface Weapon {
   rend?: 1;
   pun?: 1;
   sev?: 1;
-  brut?: 1;
+  brut?: 1 | 2; // 2: only for whoever started the fight
   hot?: 1;
+  twin?: 1; // one block stops two hits
   sat?: 1; // cover does not help
   big?: 1; // a second shot costs one more
   once?: 1;
@@ -54,7 +55,7 @@ export const KINDS = {
     W('Plasma pistol, überladen', 'r', 4, 3, [4, 5], { rng: 8, p: 1, leth: 5, hot: 1, big: 1 }),
     W('Power weapon', 'm', 5, 3, [4, 6], { leth: 5 }),
   ]),
-  aegis: dw('Aegis', 6, 15, [PISTOL, W('Power maul', 'm', 5, 3, [4, 6], { note: 'Schock, Schild wehrt zwei Treffer ab' })], {
+  aegis: dw('Aegis', 6, 15, [PISTOL, W('Power maul', 'm', 5, 3, [4, 6], { twin: 1, note: 'Schock' })], {
     ...{ save: 2, shield: 1 },
   }),
   blademaster: dw('Blademaster', 6, 15, [
@@ -93,7 +94,7 @@ export const KINDS = {
     15,
     [
       PISTOL,
-      W('Heavy thunder hammer', 'm', 5, 4, [6, 7], { brut: 1, note: 'Schock, Betäubung, nach einem Angriff eine Zahl neu würfeln' }),
+      W('Heavy thunder hammer', 'm', 5, 4, [6, 7], { brut: 2, note: 'Schock, Betäubung, nach einem Angriff eine Zahl neu würfeln' }),
     ],
     { tough: 1 },
   ),
@@ -161,8 +162,9 @@ export const weaponText = (w: Weapon) =>
     w.rend && 'Reißend',
     w.pun && 'Strafend',
     w.sev && 'Schwer',
-    w.brut && 'Brutal',
+    w.brut && (w.brut > 1 ? 'Brutal, wenn er selbst angreift' : 'Brutal'),
     w.hot && 'kann überhitzen',
+    w.twin && 'wehrt mit einem Erfolg zwei Treffer ab',
     w.once && 'einmal im Spiel',
     w.note,
   ]
@@ -183,5 +185,11 @@ export const EVENTS = {
   shift: { n: 'Countertemporal Shifting', text: 'Trifft ein Würfel einen Necron mit 3 Schaden oder mehr, zieht eine 5 oder 6 davon 1 ab.' },
   maze: { n: 'The Maze Reforms', text: 'Eine offene Bruchstelle und bis zu drei Portale schließen sich.' },
   drone: { n: 'A Chittering Drone', text: 'Ein Scarab Swarm kommt dazu oder heilt.' },
+  awake: { n: 'Awakened Warrior', text: 'Ein Warrior erwacht in einer Wand. Stell ihn dorthin, wo das Brett ihn zeigt.' },
+  awake2: { n: 'Awakened Warrior', text: 'Ein Warrior erwacht in einer Wand. Stell ihn dorthin, wo das Brett ihn zeigt.' },
+  will: { n: 'My Will Be Done', text: 'Necrons in der Halle mit dem Sarkophag haben bei jedem Angriff einen sicheren Erfolg.' },
+  rise: { n: 'Reanimation Protocols', text: 'Fällt ein Necron zum ersten Mal, steht er bei 4+ mit 1 Wunde wieder auf.' },
+  glyphs: { n: 'Subjugation Glyphs', text: 'Sie können einem aus deinem Trupp 1 AP nehmen.' },
+  swap: { n: 'Transdimensional Relocation', text: 'Dreimal tauschen zwei aus deinem Trupp die Plätze.' },
 } as const;
 export type EventId = keyof typeof EVENTS;
