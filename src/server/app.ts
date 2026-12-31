@@ -254,6 +254,7 @@ export function createApp(db: Db, cfg: Config) {
       if (typeof photo !== 'string' || (photo && !/^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(photo))) throw new Refused(400, 'Das ist kein JPEG.');
       if (photo && (when === 'vorher' || when === 'nachher')) {
         quest.keep(photo, when);
+        quest.read(photo);
         return json(c.res, 200, {});
       }
       const why = quest.ask(photo);

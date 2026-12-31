@@ -130,7 +130,8 @@ is signed in as game master or player shares one board: body points, figures on 
 and blocked squares. Either you move the monsters yourselves and take a photo before and after each round, or Claude or
 Codex does it through the helper on your computer. The app works out which squares a monster may reach and replaces
 moves that break the rules; without a helper simple rules move the monsters. With a photo the helper first reads where the
-figures stand. Photos stay in the database of the server. Over MCP the same goes with `heroquest_lies` and
+figures stand; it also does that when you move the monsters yourselves. A game can be saved and loaded again, and is
+saved by itself before another one replaces it. Photos stay in the database of the server. Over MCP the same goes with `heroquest_lies` and
 `heroquest_antworte`. The page knows only what you put on it: no quests, no secrets.
 
 ## The adventure

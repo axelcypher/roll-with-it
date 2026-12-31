@@ -1,13 +1,14 @@
 /** HeroQuest beside the real board: body points, photos of every round, and the moves of the monsters. */
 import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { type Fig, H, MONSTERS, RANGER, type Quest, type QuestOp, ROOMS, W, isWall, nameOf } from '../shared/quest.ts';
+import { type Fig, H, MONSTERS, RANGER, type QuestOp, type QuestView, ROOMS, W, isWall, nameOf } from '../shared/quest.ts';
 import { ApiError, api, live, sayError, useStored } from './common.ts';
 import './quest.css';
 
 type Tool = 'wahl' | 'figur' | 'door' | 'block';
 const EDGE = 1600; // pixels of the longer side of a photo
 
+const when = (at: number) => new Date(at).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' });
 /** A JPEG small enough to send, as base64. */
 async function shrink(file: File): Promise<string> {
   const picture = await createImageBitmap(file, { imageOrientation: 'from-image' });
@@ -135,7 +136,7 @@ function Board({
   pick,
   placed,
 }: {
-  q: Quest;
+  q: QuestView;
   picked: string;
   tool: Tool;
   act: (op: QuestOp) => void;
@@ -252,6 +253,11 @@ function Board({
                   <text x={f.at[0] + 0.5} y={f.at[1] + 0.67} text-anchor="middle" font-size="0.46" font-weight="700" fill="var(--bg)">
                     {f.short}
                   </text>
+                  {q.unsure.includes(f.id) && (
+                    <text x={f.at[0] + 0.95} y={f.at[1] + 0.35} text-anchor="middle" font-size="0.9" font-weight="800" fill="var(--gold)">
+                      ?
+                    </text>
+                  )}
                 </g>
               ),
           )}
@@ -295,7 +301,7 @@ function Game({
   send,
   problem,
 }: {
-  q: Quest;
+  q: QuestView;
   up: boolean;
   act: (op: QuestOp) => void;
   send: (body: object) => Promise<void>;
@@ -306,6 +312,7 @@ function Game({
   const [tool, setTool] = useState<Tool>('wahl');
   const [values, setValues] = useState('');
   const [busy, setBusy] = useState(false);
+  const [older, setOlder] = useState(false);
   const known = useRef(q.figs.length);
   useEffect(() => {
     // whatever was just added wants a square
@@ -321,9 +328,9 @@ function Game({
     adding.current = true;
     act({ type: 'add', side, kind });
   };
-  const photo = async (jpeg: string, when?: 'vorher' | 'nachher') => {
+  const photo = async (jpeg: string, moment?: 'vorher' | 'nachher') => {
     setBusy(true);
-    await send(jpeg ? { photo: jpeg, when } : { photo: 'kaputt' });
+    await send(jpeg ? { photo: jpeg, when: moment } : { photo: 'kaputt' });
     setBusy(false);
   };
   const select = (id: string) => {
@@ -389,7 +396,7 @@ function Game({
 
       {q.ask && (
         <p class="warn">
-          {q.ask.by} überlegt{q.ask.photo ? ' und liest das Foto' : ''} …{' '}
+          {q.ask.by} {q.ask.only ? 'liest das Foto' : `überlegt${q.ask.photo ? ' und liest das Foto' : ''}`} …{' '}
           <button class="link" onClick={() => act({ type: 'dismiss' })}>
             Abbrechen
           </button>
@@ -461,6 +468,7 @@ function Game({
                 : 'Wähl eine Figur in der Liste, dann tipp auf ihr Feld.'}
       </p>
       <section>
+        {q.seen && <p class="warn">{q.seen}</p>}
         <Board q={q} picked={picked} tool={tool} act={act} pick={select} placed={() => setTool('wahl')} />
         <h2>Monster</h2>
         {rows('monster')}
@@ -495,11 +503,51 @@ function Game({
           ))}
         </div>
       )}
+      <h2>Spielstand</h2>
+      <p class="still">
+        {q.saves[0] ? `Zuletzt gesichert ${when(q.saves[0].at)}, Runde ${q.saves[0].round}.` : 'Noch nichts gesichert.'} Das Brett bleibt
+        auch ohne Sichern so stehen.
+      </p>
+      <div class="wahl">
+        <button class="link" onClick={() => act({ type: 'save' })}>
+          Stand sichern
+        </button>
+        {q.saves.length > 0 && (
+          <button class="link" aria-expanded={older} onClick={() => setOlder(!older)}>
+            {older ? 'Stände schließen' : 'Gesicherte Stände'}
+          </button>
+        )}
+      </div>
+      {older &&
+        q.saves.map((s) => (
+          <div class="stand" key={s.id}>
+            <div>
+              {when(s.at)}, Runde {s.round}
+              <small>
+                {
+                  { hand: '', laden: 'Von selbst gesichert, vor dem Laden. ', neu: 'Von selbst gesichert, vor einem neuen Abenteuer. ' }[
+                    s.why
+                  ]
+                }
+                {s.heroes}. Monster: {s.monsters}
+              </small>
+            </div>
+            <button
+              class="link"
+              onClick={() =>
+                confirm(`Stand vom ${when(s.at)} laden? Der jetzige wird vorher gesichert.`) && act({ type: 'load', id: s.id })
+              }
+            >
+              Laden
+            </button>
+          </div>
+        ))}
       <button
         class="link"
         onClick={() =>
-          confirm('Neues Abenteuer? Monster, Türen und Felder werden geleert, alle Helden geheilt. Die Fotos bleiben gespeichert.') &&
-          act({ type: 'reset' })
+          confirm(
+            'Neues Abenteuer? Monster, Türen und Felder werden geleert, alle Helden geheilt. Der jetzige Stand wird vorher gesichert.',
+          ) && act({ type: 'reset' })
         }
       >
         Neues Abenteuer beginnen
@@ -513,8 +561,8 @@ function Game({
           </>
         ) : (
           <>
-            <Photo label="Mit Foto" busy={busy || !!q.ask} take={(p) => photo(p)} />
-            <button class="los" disabled={busy || !!q.ask} onClick={() => send({})}>
+            <Photo label="Mit Foto" busy={busy || (!!q.ask && !q.ask.only)} take={(p) => photo(p)} />
+            <button class="los" disabled={busy || (!!q.ask && !q.ask.only)} onClick={() => send({})}>
               Monster sind dran
             </button>
           </>
@@ -559,7 +607,7 @@ function Join({ done }: { done: () => void }) {
 
 function App() {
   const [inside, setInside] = useState<boolean | null>(null);
-  const [q, setQ] = useState<Quest | null>(null);
+  const [q, setQ] = useState<QuestView | null>(null);
   const [up, setUp] = useState(true);
   const [problem, setProblem] = useState('');
   const check = () => {
@@ -570,7 +618,7 @@ function App() {
   };
   useEffect(check, []);
   useEffect(
-    () => (inside ? live<Quest>('/api/heroquest/live', { data: setQ, up: setUp, bye: () => setInside(false) }) : undefined),
+    () => (inside ? live<QuestView>('/api/heroquest/live', { data: setQ, up: setUp, bye: () => setInside(false) }) : undefined),
     [inside],
   );
   const send = (path: string, body: object, ms: number) =>

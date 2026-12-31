@@ -210,3 +210,57 @@ test('orks from before the cards get their second point once, the ranger only co
   const { id, hp, mind, attack, defend } = board.state.figs.at(-1)!;
   assert.deepEqual([id, hp, mind, attack, defend], ['h5', 5, 3, 2, 2]);
 });
+
+test('a photo without an AI turn only moves figures: hidden ones and whoever was moved by hand meanwhile stay', async (t) => {
+  const db = new Db(':memory:');
+  const board = new QuestBoard(db);
+  t.after(() => {
+    board.close();
+    db.close();
+  });
+  const fig = (id: string) => board.state.figs.find((f) => f.id === id)!;
+  const set = (id: string, at: [number, number]) => board.apply({ type: 'set', id, to: { at } });
+  board.read(JPEG);
+  assert.equal(board.state.ask, null); // no helper, nothing happens
+  for (const x of [0, 1, 2]) set(`h${x + 1}`, [x, 0]);
+  board.apply({ type: 'hp', id: 'h1', by: -3 });
+  board.take('pc', ['claude'], true);
+  board.read(JPEG);
+  const job = board.take('pc', ['claude'], true)!;
+  assert.equal(job.image, JPEG);
+  set('h2', [5, 0]);
+  const figuren = [
+    { id: 'h1', raum: 'R1', feld: 'B2', sicher: true },
+    { id: 'h2', raum: 'Gang', feld: 'H1', sicher: true },
+    { art: 'Ork', raum: 'R1', feld: 'M1', sicher: true },
+  ];
+  board.answered(job.id, { text: JSON.stringify({ figuren, hinweis: '' }) });
+  assert.deepEqual([fig('h1').at, fig('h1').hp, fig('h2').at, fig('h3').at], [[1, 1], 5, [5, 0], [2, 0]]);
+  assert.deepEqual([fig('m1').at, board.state.unsure, board.state.ask, board.state.plan], [[12, 0], ['m1'], null, null]);
+});
+
+test('a saved game comes back whole, and the one it replaces is kept', async (t) => {
+  const { state, op, place, base, cookie } = await start(t);
+  await place();
+  await op({ type: 'hp', id: 'h1', by: -3 });
+  await op({ type: 'round', by: 1 });
+  await op({ type: 'save' });
+  await op({ type: 'save' });
+  const saved = state();
+  await op({ type: 'reset' });
+  assert.equal(state().figs.length, 4);
+  await op({ type: 'load', id: 1 });
+  assert.deepEqual([state().figs, state().doors, state().round, state().run], [saved.figs, saved.doors, 2, saved.run]);
+  const res = await fetch(base + '/api/heroquest/live', { headers: { cookie } });
+  const reader = res.body!.getReader();
+  const page = JSON.parse(new TextDecoder().decode((await reader.read()).value).split('data: ')[1]!);
+  await reader.cancel();
+  assert.deepEqual(
+    page.saves.map((s: Json) => [s.why, s.round, s.monsters]),
+    [
+      ['laden', 1, 0],
+      ['hand', 2, 1],
+    ],
+  );
+  assert.equal((await op({ type: 'load', id: 99 })).status, 400);
+});
