@@ -1,7 +1,8 @@
 /** Dice for the table: tap a number, everybody sees the result. An attack also counts hits, shields and body points. */
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { type Face, type Roll, count, outcome, shieldOf, title } from '../shared/quest-dice.ts';
-import { type Fig, type QuestOp, type QuestView, touches } from '../shared/quest.ts';
+import { skillsOf } from '../shared/quest-monsters.ts';
+import { type Fig, type QuestOp, type QuestView, diceOf, strikes } from '../shared/quest.ts';
 
 const SKULL =
   '<path d="M50 18C30 18 20 31 20 47C20 57 25 63 31 67L32 79Q32 84 37 84H63Q68 84 68 79L69 67C75 63 80 57 80 47C80 31 70 18 50 18Z" fill="#17110d"/><circle cx="38" cy="49" r="8.500" fill="#f7eedb"/><circle cx="62" cy="49" r="8.500" fill="#f7eedb"/><path d="M50 57L45 66H55Z" fill="#f7eedb"/><path d="M43 74V84M50 74V84M57 74V84" stroke="#f7eedb" stroke-width="3"/>';
@@ -116,13 +117,14 @@ export function Dicer({
   const act = (op: QuestOp) => (send(op), top());
   const who = q.figs.find((f) => f.id === duel.who && alive(f));
   const others = q.figs.filter((f) => alive(f) && who && f.side !== who.side);
-  const beside = (f: Fig) => !!(who?.at && f.at && touches(q, who.at, f.at));
+  const beside = (f: Fig) => !!(who?.at && f.at && strikes(q, who, who.at, f.at));
   const near = others.filter(beside);
   const foe = others.find((f) => f.id === duel.foe) ?? (near.length === 1 ? near[0] : undefined);
   const [more, setMore] = useState<[key: string, attack: number, defend: number]>(['', 0, 0]);
   const key = `${who?.id}/${foe?.id}`;
   const [, plusA, plusD] = more[0] === key ? more : ['', 0, 0];
-  const attack = Math.max(1, Math.min(12, (who?.attack ?? 1) + plusA));
+  const mine = who ? diceOf(q, who, who.at, foe?.at ?? null) : 1;
+  const attack = Math.max(1, Math.min(12, mine + plusA));
   const defend = Math.max(0, Math.min(12, (foe?.defend ?? 0) + plusD));
   const last = q.rolls.at(-1);
   const sorted = (list: Fig[]) => [...list].sort((a, b) => Number(beside(b)) - Number(beside(a)) || Number(!!b.at) - Number(!!a.at));
@@ -176,8 +178,9 @@ export function Dicer({
       )}
       {who && foe && (
         <div class="duell">
-          <Step label="Angriff" n={attack} min={1} set={(n) => setMore([key, n - who.attack, plusD])} />
+          <Step label="Angriff" n={attack} min={1} set={(n) => setMore([key, n - mine, plusD])} />
           <Step label="Abwehr" n={defend} min={0} set={(n) => setMore([key, plusA, n - foe.defend])} />
+          {skillsOf(who.kind) && <p class="still">{skillsOf(who.kind)}</p>}
           <button
             class="los"
             onClick={() => {

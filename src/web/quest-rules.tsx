@@ -1,9 +1,23 @@
 /** Which rules count: choose a set, see what it changes, make one of your own. */
 import { useState } from 'preact/hooks';
 import { BUILT_IN, FIVE, ORIGINAL, type Rules, STATS, STAT_NAMES, advice, differences } from '../shared/quest-rules.ts';
-import { MONSTERS, type QuestOp, type QuestView, printed } from '../shared/quest.ts';
+import { FIRST_BOX, type QuestOp, type QuestView, printed } from '../shared/quest.ts';
+import { MORE } from '../shared/quest-monsters.ts';
 import { Step } from './quest-dice.tsx';
 
+/** All monsters to choose from, those of the first box on top. */
+export const KindOptions = () => (
+  <>
+    {Object.keys(FIRST_BOX).map((k) => (
+      <option key={k}>{k}</option>
+    ))}
+    <optgroup label="Weitere Monster">
+      {Object.keys(MORE).map((k) => (
+        <option key={k}>{k}</option>
+      ))}
+    </optgroup>
+  </>
+);
 const Changes = ({ list }: { list: string[] }) => (
   <ul class="aenderungen">
     {list.map((c) => (
@@ -16,7 +30,7 @@ export function RuleSets({ q, act }: { q: QuestView; act: (op: QuestOp) => void 
   const [look, setLook] = useState('');
   const [draft, setDraft] = useState<Rules | null>(null);
   const [kind, setKind] = useState('Ork');
-  const five = q.figs.filter((f) => f.side === 'held').length >= 5;
+  const five = q.figs.filter((f) => f.side === 'held' && !f.kind).length >= 5;
   const seen = q.presets.find((r) => r.name === look && r.name !== q.rules.name);
   const built = (r: Rules) => BUILT_IN.some((b) => b.name === r.name);
   const active = seen ?? q.rules;
@@ -49,9 +63,7 @@ export function RuleSets({ q, act }: { q: QuestView; act: (op: QuestOp) => void 
           <label>
             Monster
             <select value={kind} onChange={(e) => setKind(e.currentTarget.value)}>
-              {Object.keys(MONSTERS).map((k) => (
-                <option key={k}>{k}</option>
-              ))}
+              <KindOptions />
             </select>
           </label>
           <div class="stufen">

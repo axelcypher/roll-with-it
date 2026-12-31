@@ -1,1 +1,1 @@
-export function paintBoard(canvas: HTMLCanvasElement, square: number): void;
+export function paintBoard(canvas: HTMLCanvasElement, board: 'vorn' | 'hoehle', square: number): void;

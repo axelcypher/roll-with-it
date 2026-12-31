@@ -1268,3 +1268,38 @@ body {
   flex: 1 0 100%;
   margin: 8px 0 0;
 }
+
+.hq .kuerzel circle {
+  fill: #17110d;
+  stroke: #f0b745;
+  stroke-width: 0.05;
+}
+.hq .kuerzel text {
+  fill: #f7eedb;
+  font-size: 0.29px;
+  font-weight: 800;
+  text-anchor: middle;
+}
+.hq .arten-wahl small {
+  display: block;
+  color: var(--mut);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+.hq .mehr-arten {
+  margin-top: 14px;
+}
+.hq .mehr-arten input {
+  width: 100%;
+  height: 48px;
+  border-bottom: 2px solid var(--mut);
+  font-size: 18px;
+}
+.hq .koennen {
+  flex: 1 0 100%;
+  font-size: 16px;
+}
+.hq .duell p {
+  flex: 1 0 100%;
+}

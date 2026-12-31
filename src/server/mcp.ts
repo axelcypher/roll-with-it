@@ -96,6 +96,7 @@ const TOOLS = [
             ['id', 'nach'],
           ),
         },
+        seite: s('Nur mit Foto: welche Seite des Bretts liegt', { enum: ['Vorderseite', 'Höhle'] }),
         figuren: {
           type: 'array',
           description:
@@ -141,6 +142,7 @@ const TOOLS = [
             ['art', 'feld'],
           ),
         },
+        brett: s('Seite des Bretts, sonst die Vorderseite', { enum: ['vorderseite', 'hoehle'] }),
         dinge: {
           type: 'array',
           items: object(
