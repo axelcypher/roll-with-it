@@ -5,6 +5,7 @@ import { thingOf } from '../shared/quest-objects.ts';
 import { type Fig, type Good, MONSTERS, type QuestView, type Scene, nameOf } from '../shared/quest.ts';
 import { api } from './common.ts';
 import { type Act, Face, called, drawing, faceOf, faceOfKind } from './quest-parts.tsx';
+import { Words } from './quest-words.tsx';
 import './quest-goods.css';
 
 /** Things whose name says that they are gone after one use. */
@@ -151,8 +152,12 @@ export function Bag({ q, f, act }: { q: QuestView; f: Fig; act: Act }) {
 /** For the DM: whoever is tapped gets it. */
 export const GiveCard = ({ q, g, act, close }: { q: QuestView; g: Good; act: Act; close: () => void }) => (
   <div class="viel">
-    {g.text && <p>{g.text}</p>}
-    {g.note && <p class="still">{g.note}</p>}
+    {g.text && (
+      <Words to="alle" says={q.loot.includes(g) ? 'Das lesen alle, sobald es ein Held hat' : 'Das lesen alle'}>
+        {g.text}
+      </Words>
+    )}
+    {g.note && <Words to="gm">{g.note}</Words>}
     <Heroes q={q} to={(to) => (act({ type: 'give', id: g.id, to }), close())} />
     <div class="wahl">
       {q.loot.includes(g) && g.at && (

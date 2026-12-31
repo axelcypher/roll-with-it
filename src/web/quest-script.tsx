@@ -18,6 +18,7 @@ import { labelOf } from '../shared/quest-lay.ts';
 import { type QuestView, USES, nameOf, usesOf } from '../shared/quest.ts';
 import { Loot } from './quest-goods.tsx';
 import { type Act, speak } from './quest-parts.tsx';
+import { Mark, Words } from './quest-words.tsx';
 import './quest-script.css';
 
 const SHAPES: Record<string, string> = {
@@ -131,7 +132,10 @@ export function ScriptBar({
             <Shape s={g.sign} on={n > 0 || !!g.text} />
             <span>
               {g.name}
-              {!g.all && <small> nur du</small>}
+              <small>
+                {' '}
+                <Mark to={g.all ? 'alle' : 'gm'}>{g.all ? 'für alle' : 'nur du'}</Mark>
+              </small>
             </span>
             {g.text ? (
               <b class="satz">{g.text}</b>
@@ -204,10 +208,10 @@ export const UsesList = ({ q, act, look }: { q: QuestView; act: Act; look: (id: 
                     {[
                       i.used ? usesOf(i)![0] : i.kind === 'truhe' ? 'zu' : i.kind === 'falle' ? 'noch nicht ausgelöst' : '',
                       i.hid && 'verdeckt',
-                      i.note,
                     ]
                       .filter(Boolean)
-                      .join(', ')}
+                      .join(', ')}{' '}
+                    {i.note && <Mark to="gm">{i.note}</Mark>}
                   </small>
                 </button>
                 <button class="link" onClick={() => act({ type: 'use', id: i.id, on: !i.used })}>
@@ -285,8 +289,8 @@ export function EventCard({
   useEffect(() => setCounts({}), [e.id, times]);
   const due = isDue(q, e);
   const count = (s: Spawn, i: number) => counts[i] ?? coming(q, e, s);
-  const more = effects(q, e);
-  const acts = e.spawn.length > 0 || more.length > 0;
+  const more = effects(q, { ...e, scene: undefined });
+  const acts = e.spawn.length > 0 || more.length > 0 || !!e.scene;
   // groups that wait for something else stay out of the way, unless somebody asked for them
   const shown = e.spawn.map((s, i) => ({ s, i })).filter(({ s, i }) => count(s, i) > 0 || counts[i] !== undefined || !s.when);
   const fire = () => {
@@ -296,8 +300,14 @@ export function EventCard({
   return (
     <>
       <div class="viel ereignis">
-        {e.text && <p class="tell">{e.text}</p>}
-        {e.hint && <p class="hinw">{e.hint}</p>}
+        {e.text && <Words to="laut">{e.text}</Words>}
+        {e.hint && <Words to="gm">{e.hint}</Words>}
+        {e.scene && (
+          <Words to="alle" says="Das sehen alle, sobald du auslöst">
+            <b>{e.scene.title}</b>
+            {e.scene.text && `\n${e.scene.text}`}
+          </Words>
+        )}
         {shown.map(({ s, i }) => (
           <div class="kommt" key={i}>
             <span>
@@ -326,11 +336,11 @@ export function EventCard({
             </button>
           </div>
         ))}
-        {more.map((m) => (
-          <p class="folge" key={m}>
-            {m}
-          </p>
-        ))}
+        {more.length > 0 && (
+          <Words to="gm" says="Passiert beim Auslösen, nur für dich">
+            {more.join('\n')}
+          </Words>
+        )}
       </div>
       <div class="tasten">
         {back}

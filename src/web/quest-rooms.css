@@ -9,17 +9,6 @@
 .dm .raum h2 {
   width: 100%;
 }
-.dm .raum .tell {
-  margin: 0;
-  white-space: pre-line;
-  font-size: 21px;
-}
-.dm .raum .hinw {
-  margin: 0;
-  color: var(--mut);
-  font-size: 16px;
-  line-height: 1.35;
-}
 .dm .raum .fund {
   display: flex;
   align-items: center;

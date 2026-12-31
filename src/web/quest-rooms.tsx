@@ -6,6 +6,7 @@ import { type QuestView, isOpen, living, nameOf, roomAt, sight } from '../shared
 import { Loot } from './quest-goods.tsx';
 import type { Sq } from './quest-map.tsx';
 import { type Act, speak } from './quest-parts.tsx';
+import { Mark, Words } from './quest-words.tsx';
 import './quest-rooms.css';
 
 export function RoomCard({
@@ -79,7 +80,11 @@ export function RoomCard({
       <i>{not.includes(id) ? '' : '✓'}</i>
       <span>
         {name}
-        {note && <small>{note}</small>}
+        {note && (
+          <small>
+            <Mark to="gm">{note}</Mark>
+          </small>
+        )}
       </span>
     </button>
   );
@@ -106,29 +111,29 @@ export function RoomCard({
         {done ? (
           done.length ? (
             done.map((t) => (
-              <p class="tell" key={t}>
+              <Words to="laut" key={t}>
                 {t}
-              </p>
+              </Words>
             ))
           ) : (
             <p class="still">Aufgedeckt.</p>
           )
         ) : (
           <>
-            {(dark || !what.length) && room.see && <p class="tell">{room.see}</p>}
-            {!what.length && room.hint && <p class="hinw">{room.hint}</p>}
+            {(dark || !what.length) && room.see && <Words to="laut">{room.see}</Words>}
+            {!what.length && room.hint && <Words to="gm">{room.hint}</Words>}
             {picked.map((g) => (
               <section key={g.k}>
                 <h2>{g.name}</h2>
-                {words(g) && <p class="tell">{words(g)}</p>}
+                {words(g) && <Words to="laut">{words(g)}</Words>}
                 {g.said.find && g.said.none && (
                   <button class="link" onClick={() => setTurned(flip(turned, g.k))}>
                     {finds(g) ? 'Text ohne Fund' : 'Text mit Fund'}
                   </button>
                 )}
-                {g.hint && <p class="hinw">{g.hint}</p>}
+                {g.hint && <Words to="gm">{g.hint}</Words>}
                 {g.k === 'schaetze' && foes && (
-                  <p class="hinw">Hier stehen noch Monster. Nach den Regeln sucht dann niemand nach Schätzen.</p>
+                  <Words to="gm">Hier stehen noch Monster. Nach den Regeln sucht dann niemand nach Schätzen.</Words>
                 )}
                 {g.own.map((i) => row(i.id, `${labelOf(i)} ${nameOf(i.at)}`, i.note))}
                 {g.goods.length > 0 && <Loot all={g.goods} pick={hand} />}

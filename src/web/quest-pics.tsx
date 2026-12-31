@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import type { QuestView } from '../shared/quest.ts';
 import { api, sayError, shrink } from './common.ts';
 import type { Act } from './quest-parts.tsx';
+import { Mark } from './quest-words.tsx';
 import './quest-pics.css';
 
 const SIDE = 2560;
@@ -32,7 +33,7 @@ export const PicBar = ({ q, act }: { q: QuestView; act: Act }) =>
             <img src={srcOf(p.id)} loading="lazy" alt="" />
             <span>
               {p.name}
-              <small>{on ? 'Auf dem Fernseher, tippen blendet aus' : 'Auf dem Fernseher zeigen'}</small>
+              <small>{on ? <Mark to="alle">Auf dem Fernseher, tippen blendet aus</Mark> : 'Auf dem Fernseher zeigen'}</small>
             </span>
           </button>
         );
@@ -72,7 +73,12 @@ export function PicList({ q, act }: { q: QuestView; act: Act }) {
         <div class="stand" key={p.id}>
           <div>
             {p.name}
-            {p.note && <small> {p.note}</small>}
+            {p.note && (
+              <small>
+                {' '}
+                <Mark to="gm">{p.note}</Mark>
+              </small>
+            )}
           </div>
           <button
             class="link"
