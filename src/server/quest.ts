@@ -1361,6 +1361,10 @@ export class QuestBoard {
   }
 
   // --- asking for the moves of the monsters ---
+  /** A computer with Claude or Codex is there. */
+  get helped() {
+    return ['claude', 'codex'].some((p) => this.helper(p, false));
+  }
   private helper(provider: string, sees: boolean) {
     return [...this.computers.values()].some((c) => Date.now() - c.at < SEEN_MS && c.can.includes(provider) && (!sees || c.sees));
   }

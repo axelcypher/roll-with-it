@@ -336,6 +336,9 @@ const More = ({ view: { b, busy }, act, open, light, setLight, turned, setTurned
       <li>Es gibt keinen Apotheker und keine Verlängerung. Beide Teams haben gleich viele Fans.</li>
     </ul>
     <p>
+      <a href="/bloodbowl/leitung">Spielleitung: Codes, Rechner und Anmeldung</a>
+    </p>
+    <p>
       <a href="/?spiel">Anderes Spiel</a>
     </p>
   </>

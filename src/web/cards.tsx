@@ -20,6 +20,7 @@ import {
 import { type Side, paint } from './card-art.ts';
 import { printCards } from './card-print.ts';
 import { ApiError, api, sayError, useStored } from './common.ts';
+import { Door } from './door.tsx';
 import { ThemeIcon } from './icons.tsx';
 import './cards.css';
 
@@ -479,33 +480,12 @@ function List({
 }
 
 function Join({ done }: { done: () => void }) {
-  const [code, setCode] = useState('');
-  const [error, setError] = useState('');
   return (
     <>
       <h1>Eigene Karten</h1>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          api('/api/play/join', { code }).then(done, (x) => setError(sayError(x)));
-        }}
-      >
-        <label>
-          Beitrittscode von Roll with It
-          <input
-            value={code}
-            onInput={(e) => setCode(e.currentTarget.value)}
-            autocomplete="off"
-            autocapitalize="characters"
-            maxLength={12}
-            required
-          />
-        </label>
-        {error && <p class="warn">{error}</p>}
-        <button class="link">Öffnen</button>
-      </form>
-      <a class="link" href="/leitung">
-        Als Spielleitung anmelden, danach diese Seite neu öffnen
+      <Door game="heroquest" done={done} warn="warn" open="link" />
+      <a class="link" href="/heroquest/leitung">
+        Ich leite das Spiel
       </a>
     </>
   );

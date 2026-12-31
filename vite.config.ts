@@ -10,6 +10,7 @@ export default defineConfig({
       input: {
         player: resolve(import.meta.dirname, 'index.html'),
         lead: resolve(import.meta.dirname, 'leitung.html'),
+        host: resolve(import.meta.dirname, 'spielleitung.html'),
         quest: resolve(import.meta.dirname, 'heroquest.html'),
         cards: resolve(import.meta.dirname, 'karten.html'),
         kill: resolve(import.meta.dirname, 'killteam.html'),

@@ -640,3 +640,29 @@ test('the code of the first game leads into no other game of the operator', asyn
   for (const r of await racing)
     if (r.ok) assert.equal((await post('/api/lead/pairing', {}, { cookie: (await cookieOf(r)).cookie! })).status, 401);
 });
+
+test('an account leads a board game from its own page, and only the one that owns the app', async (t) => {
+  const { app, db, state, get } = await start(t, ['*'], { operator: 'boss' });
+  const enter = async (claims: Claims, zu: string) => {
+    const res = await get('/api/lead/oidc?zu=' + zu);
+    const to = new URL(res.headers.get('location')!);
+    state.challenge = to.searchParams.get('code_challenge') ?? '';
+    state.nonce = to.searchParams.get('nonce') ?? '';
+    state.claims = claims;
+    const jar = res.headers.getSetCookie().map((c) => c.split(';')[0]!);
+    const back = await get(`/api/lead/oidc/callback?code=good&state=${to.searchParams.get('state')}`, jar.join('; '));
+    const cookie = back.headers.getSetCookie().find((c) => c.startsWith('rwi_lead_')) ?? '';
+    return { at: back.headers.get('location'), cookie: cookie.split(';')[0]! };
+  };
+  const boss = await enter({ sub: 'b', preferred_username: 'boss' }, 'bloodbowl');
+  assert.equal(boss.at, '/bloodbowl/leitung');
+  assert.match(boss.cookie, /^rwi_lead_bloodbowl=/);
+  const view = async (g: string) => ((await (await get(`/api/${g}/leitung`, boss.cookie)).json()) as any).in?.how ?? null;
+  assert.deepEqual([await view('bloodbowl'), await view('killteam')], ['lead', null]);
+  const other = await enter({ sub: 'x', preferred_username: 'other' }, 'killteam');
+  assert.deepEqual([other.at, other.cookie], ['/killteam/leitung?anmeldung=nicht_erlaubt', '']);
+  assert.equal((await enter({ sub: 'b', preferred_username: 'boss' }, '//evil.example')).at, '/leitung');
+  assert.ok(app.auth.owner);
+  db.dropAccounts();
+  assert.equal(await view('bloodbowl'), null);
+});

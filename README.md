@@ -84,6 +84,19 @@ helpers stay with this game alone.
 computers they connected (and helpers from before 0.6.0); the rest stays as it is.
 Setting it anew with the setup code signs everybody out of the first game and lets go of its account.
 
+## A door for every game
+
+Dungeons & Dragons, HeroQuest, Kill Team and Blood Bowl each have their own join code and their own page of the game master:
+`/leitung`, `/heroquest/leitung`, `/killteam/leitung` and `/bloodbowl/leitung`. There you find the QR code of that game, make a new join
+code (which signs out the players of that game only), connect a computer where the game can use one, and sign out. A join code opens
+nothing but its own game; the cards at `/karten` belong to HeroQuest.
+
+The game master code or the account that owns the app leads every game. On the page of a board game you can also set a code that
+leads only this game, for somebody else; it can not connect a computer, because a helper also reads the secrets of the role-playing game.
+
+Until 0.26 one code opened everything. That code, and whoever joined with it, goes on opening each board game until you make a
+new join code there. The code is in `src/server/doors.ts` and `src/web/host.tsx`.
+
 ## Helpers
 
 **On a computer:** "Tisch einrichten", "Rechner verbinden" shows one command for Windows, macOS and Linux. The helper keeps Claude Code warm and
@@ -127,7 +140,7 @@ and nobody says anything while the page is closed. The paid API is never asked d
 ## HeroQuest
 
 `/heroquest` is a page of its own for the board game, made for the phone and independent of the table above. Everybody who
-is signed in as game master or player shares one board: body points, figures on the printed board, open doors
+joined it shares one board: body points, figures on the printed board, open doors
 and blocked squares. Both sides of the board are there, the front and the caves on its back: choose one for the game or for an
 adventure (`brett`). When a photo shows the other side, nothing changes and the page offers to switch and read it again. Either you move the monsters yourselves and take a photo before and after each round, or Claude or
 Codex does it through the helper on your computer. The app works out which squares a monster may reach and replaces
@@ -225,7 +238,7 @@ in `src/shared/cards.ts` and a painter in `src/web/card-art.ts`.
 ## Kill Team
 
 `/killteam` is a page of its own for the Tomb World: a team of five Deathwatch against the tomb, mission "Recover Transponder" on
-map 3. Whoever may use the HeroQuest page may use this one too, and everybody shares one game. The app places the Necrons, moves them by
+map 3. Everybody who joined it shares one game. The app places the Necrons, moves them by
 the fixed list of the mission pack, measures ways in inches, works out sight and cover, rolls on the server and keeps wounds, orders,
 threat and reinforcements. Real dice work as well: tap a die until it shows the number on the table. `/killteam?tv` is the view for a
 big screen.

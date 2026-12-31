@@ -403,6 +403,9 @@ export class BowlBoard {
   }
 
   // --- a photo of the pitch, read by the helper on a computer ---
+  get helped() {
+    return !!this.helper();
+  }
   private helper() {
     const now = [...this.computers.values()].filter((c) => Date.now() - c.at < SEEN_MS && c.sees);
     return (['claude', 'codex'] as const).find((p) => now.some((c) => c.can.includes(p)));

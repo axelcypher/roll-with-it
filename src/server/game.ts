@@ -9,6 +9,7 @@ import type { Config } from './app.ts';
 import { Auth, same } from './auth.ts';
 import { Broker } from './broker.ts';
 import type { Db, TokenRow } from './db.ts';
+import { splitAt } from './doors.ts';
 import { type Ears, MAX_SECONDS, SAMPLE_RATE } from './ears.ts';
 import { Events } from './events.ts';
 import { ACTION_SCHEMA, GUIDE, IDEA_SCHEMA } from './guide.ts';
@@ -285,7 +286,7 @@ export function createGame(db: Db, cfg: Config, ears: Ears, id = '', accounts = 
     'POST /api/lead/join-code': async (c) => {
       need(c, 'lead');
       await fresh(c);
-      auth.newJoinCode();
+      auth.newJoinCode(splitAt(homeDb));
       table.touch();
       json(c.res, 200, {});
     },

@@ -85,6 +85,10 @@ export function Setup(p: { view: KillView; trouble: string; act: (op: Op) => voi
             ))}
           </>
         )}
+        <h2>Spielleitung</h2>
+        <a class="link" href="/killteam/leitung">
+          Codes und Anmeldung
+        </a>
         <details>
           <summary>Was die App rechnet und was nicht</summary>
           <p>

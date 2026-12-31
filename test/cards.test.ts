@@ -81,7 +81,7 @@ async function start(t: TestContext) {
     cookie ||= res.headers.get('set-cookie')?.split(';')[0] ?? '';
     return { status: res.status, body: (await res.json()) as Record<string, any> };
   };
-  return { base, call, join: () => call('/api/play/join', { code: app.auth.joinCode }), cookie: () => cookie };
+  return { base, call, join: () => call('/api/heroquest/join', { code: app.doors.code('heroquest') }), cookie: () => cookie };
 }
 
 test('cards are saved, survive being taken away, and nobody from outside gets in', async (t) => {
