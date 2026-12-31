@@ -27,6 +27,7 @@ export interface Fig {
   used?: string[]; // abilities that are used up
   hid?: boolean; // only the DM knows it
   note?: string; // of the DM, for the DM
+  rank?: Rank; // set by the DM; without it the values decide. The players get what comes out, or nothing
   from?: string; // id of the event that brought it
   states?: string[];
   gold?: number;
@@ -34,6 +35,9 @@ export interface Fig {
   bag?: Good[]; // what can be used up, handed over or put down
   spells?: { name: string; used: boolean }[];
 }
+/** How far a monster stands out: not at all, a ring of gold, or one with a crown. */
+export const RANKS = { '': 'Normal', mini: 'Miniboss', boss: 'Boss' } as const;
+export type Rank = keyof typeof RANKS;
 /** Something a hero carries, or can still find. */
 export interface Good {
   id: string;
@@ -183,6 +187,7 @@ export interface Quest {
   turn: string; // id of the hero whose turn it is, "monster", or nothing if nobody keeps track
   level: Level;
   luck: Luck; // for the DM only
+  plain?: boolean; // the players do not see which monsters stand out; for the DM only
   rules: Rules; // for new monsters; those on the board stay as they are
   rolls: Roll[]; // the last ones, the newest at the end
   blow: Blow | null; // a hero was hit and has not rolled yet
@@ -216,6 +221,20 @@ export const printed = (kind: string, s: Stat) => MONSTERS[kind]![STATS.indexOf(
 /** The values a new monster starts with. */
 export const valuesOf = (kind: string, rules: Rules) =>
   ({ ...Object.fromEntries(STATS.map((s) => [s, printed(kind, s)])), ...rules.values[kind] }) as Record<Stat, number>;
+const BOSS = 3; // that many more body points and dice together make a boss
+/** Values that are neither printed nor of the rules in use stand out. Lost body points do not count. */
+export function rankOf(q: Pick<Quest, 'rules'>, f: Fig): Rank {
+  if (f.side !== 'monster' || !f.kind || !Object.hasOwn(MONSTERS, f.kind)) return '';
+  if (f.rank !== undefined) return f.rank;
+  const usual = valuesOf(f.kind, q.rules);
+  const own = STATS.map((s) => [s, s === 'hp' ? f.max : f[s]] as const).filter(
+    ([s, n]) => n !== undefined && n !== usual[s] && n !== printed(f.kind!, s),
+  );
+  const more = own.reduce((sum, [s, n]) => (s === 'mind' || s === 'move' ? sum : sum + n - usual[s]), 0);
+  return own.length ? (more >= BOSS ? 'boss' : 'mini') : '';
+}
+/** The same for a page everybody looks at: the server has worked it out, only the DM gets the values it comes from. */
+export const shownRank = (q: QuestView, f: Fig): Rank => (q.dm ? (q.plain ? '' : rankOf(q, f)) : (f.rank ?? ''));
 /** Mark on the board, what it is called, whether nobody walks over it, whether it shows by itself when its square is uncovered. */
 export const ITEMS: Record<string, [mark: string, label: string, solid: boolean, shows: boolean]> = {
   falle: ['!', 'Falle', false, false],
@@ -301,7 +320,7 @@ export const freshQuest = (): Quest => ({
 
 export type QuestOp =
   | { type: 'add'; side: Fig['side']; kind: string; at?: [number, number] }
-  | { type: 'set'; id: string; to: Partial<Omit<Fig, 'id' | 'side'>> }
+  | { type: 'set'; id: string; to: Partial<Omit<Fig, 'id' | 'side' | 'rank'>> & { rank?: Rank | null } } // rank: null = the values decide
   | { type: 'ability'; id: string; name: string; used: boolean } // without a name: all of them
   | { type: 'hp' | 'mind'; id: string; by: number }
   | { type: 'drop'; id: string }
@@ -324,6 +343,7 @@ export type QuestOp =
   | { type: 'turn'; to: string } // id of a hero, "monster", "next" or nothing
   | { type: 'level'; to: Level }
   | { type: 'luck'; to: Luck }
+  | { type: 'plain'; on: boolean }
   | { type: 'board'; to: BoardName }
   | { type: 'rules'; to: string } // name of a set
   | { type: 'rulesave'; rules: Rules }
@@ -495,7 +515,13 @@ const plain = ({ note: _, counts: __, at: ___, ...g }: Good): Good => g;
 /** The game as everybody may see it. Whatever leaves the server for somebody else than the DM goes through here. */
 export function pub(q: Quest): Quest {
   const open = (all: Fig[]) =>
-    all.filter((f) => !f.hid).map(({ hid: _, note: __, from: ___, bag, ...f }) => (bag ? { ...f, bag: bag.map(plain) } : f));
+    all
+      .filter((f) => !f.hid)
+      .map(({ hid: _, note: __, from: ___, rank: ____, bag, ...f }, i, some) => ({
+        ...f,
+        ...(bag && { bag: bag.map(plain) }),
+        ...(!q.plain && rankOf(q, some[i]!) && { rank: rankOf(q, some[i]!) }),
+      }));
   const figs = open(q.figs);
   const seen = (id: string | null) => figs.some((f) => f.id === id);
   const items = q.items.filter((i) => !i.hid && i.kind !== 'notiz').map(({ hid: _, note: __, counts: ___, good: ____, ...i }) => i);
@@ -510,6 +536,7 @@ export function pub(q: Quest): Quest {
     plan: q.plan && { ...q.plan, moves: q.plan.moves.filter((m) => seen(m.id)) },
     rolls: q.rolls.filter((r) => !r.hid),
     luck: 'normal',
+    plain: undefined,
     ...{ pics: [], shown: q.shown && { key: q.shown.key } },
     blow: q.blow && seen(q.blow.from) ? q.blow : null,
   };

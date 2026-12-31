@@ -1,10 +1,10 @@
 /** The board under a finger: tap, drag figures and things with a lens above them, push and zoom it. What a gesture means is up to whoever uses it. */
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { type Box, stretch } from '../shared/quest-lay.ts';
-import { type Fig, H, type Item, type Move, type QuestView, W, nameOf, stacked } from '../shared/quest.ts';
+import { type Fig, H, type Item, type Move, type QuestView, W, nameOf, rankOf, stacked } from '../shared/quest.ts';
 import { paintBoard } from './paint/board.js';
 import { RUBBLE, dark, drawing, faceOf, hurt, kopf, mid, ownFace, spotOf } from './quest-parts.tsx';
-import { MapIcon } from './quest-trim.tsx';
+import { Gilt, MapIcon } from './quest-trim.tsx';
 
 export type Sq = [number, number];
 export type Hit = { fig?: Fig; at: Sq; x: number; y: number };
@@ -396,6 +396,7 @@ export function QuestMap({
               <g key={f.id} opacity={f.hid ? 0.6 : held?.id === f.id ? 0.35 : 1}>
                 <ellipse cx={f.at[0] + 0.64} cy={f.at[1] + 0.78} rx="0.55" ry="0.46" fill="#000" opacity="0.55" />
                 <use href={kopf(faceOf(f))} x={f.at[0] - 0.04} y={f.at[1] - 0.04} width="1.08" height="1.08" />
+                {rankOf(q, f) && <Gilt at={f.at} boss={rankOf(q, f) === 'boss'} />}
                 {!ownFace(f) && (
                   <g class="kuerzel">
                     <circle cx={f.at[0] + 0.5} cy={f.at[1] + 0.92} r="0.25" />
