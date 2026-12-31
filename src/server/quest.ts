@@ -56,13 +56,14 @@ import { coming, clock, dueNow, freeNear, goesBy, holds, valueOf } from '../shar
 import { SEARCHES, hiddenAt, searches } from '../shared/quest-rooms.ts';
 import { isDoor, readScript } from './quest-script.ts';
 import { THINGS_FORM, THINGS_GUIDE, THINGS_HOW, goneKey, knownThings, placeThings } from './quest-things.ts';
-import { type Face, MAX_DICE, type Roll, SIDES, count, damage, told } from '../shared/quest-dice.ts';
+import { type Face, MAX_DICE, type Roll, SIDES, count, damage, shieldOf, told } from '../shared/quest-dice.ts';
 import { type Change, diff, takeBack } from './quest-undo.ts';
 import { HEADERS } from './web.ts';
 
 export const ANSWER_MS = 100_000;
 const SEEN_MS = 45_000;
 const MAX_FIGS = 60;
+const LUCK = { normal: 'normal', monster: 'Vorteil Monster', held: 'Vorteil Spieler' };
 const HEROES_ROLL = 'Helden würfeln selbst: mit echten Würfeln oder auf der Spielerseite.';
 const AGAIN_MS = 60_000; // two photos after the same round
 const FIX_MS = 5 * 60_000; // a figure moved by hand so soon after a photo was read wrongly
@@ -599,7 +600,7 @@ export class QuestBoard {
         const skulls = fig.side === 'held' && op.skulls !== undefined ? num(op.skulls, 0, MAX_DICE) : undefined;
         if (skulls === null) return false;
         if (fig.side === 'held' && skulls === undefined && a.dm) return HEROES_ROLL;
-        const white = skulls === undefined ? this.white(attack) : Array<Face>(skulls).fill('kopf');
+        const white = skulls === undefined ? this.white(attack, 'kopf', fig.side) : Array<Face>(skulls).fill('kopf');
         if (foe.side === 'held' && defend && count(white, 'kopf')) {
           const move = this.planned(fig, foe, plan);
           const moved = move?.first === 'ziehen' ? this.walk([move]) : {};
@@ -607,7 +608,7 @@ export class QuestBoard {
           this.step(a, `${fig.name} greift ${foe.name} an: ${count(white, 'kopf')} Treffer`, { ...moved, blow });
           return true;
         }
-        this.strike(a, fig, foe, white, count(white, 'kopf') ? this.white(defend) : [], plan);
+        this.strike(a, fig, foe, white, count(white, 'kopf') ? this.white(defend, shieldOf(foe.side), foe.side) : [], plan);
         return true;
       }
       case 'guard': {
@@ -618,7 +619,7 @@ export class QuestBoard {
         const shields = op.shields === undefined ? undefined : num(op.shields, 0, MAX_DICE);
         if (shields === null) return false;
         if (shields === undefined && a.dm) return HEROES_ROLL;
-        const dice = shields === undefined ? this.white(blow.defend) : Array<Face>(shields).fill('weiss');
+        const dice = shields === undefined ? this.white(blow.defend, 'weiss', 'held') : Array<Face>(shields).fill('weiss');
         this.strike(a, by ?? { id: blow.from, name: blow.who }, hero, blow.white, dice, blow.plan);
         return true;
       }
@@ -681,6 +682,10 @@ export class QuestBoard {
       case 'level':
         if (guarded || !['gnädig', 'normal', 'gemein'].includes(op.to)) return false;
         this.step(a, `Schwierigkeit: ${op.to}`, { level: op.to as Level });
+        return true;
+      case 'luck':
+        if (!a.dm || !Object.hasOwn(LUCK, op.to)) return false;
+        this.step(a, `Würfel: ${LUCK[op.to]}`, { luck: op.to });
         return true;
       case 'board': {
         if (!isBoard(op.to)) return false;
@@ -778,7 +783,7 @@ export class QuestBoard {
         )
           return 'Das macht der DM.';
         // which rules count is up to the DM, also in an older game
-        if (guarded) Object.assign(state, { rules: q.rules, level: q.level });
+        if (guarded) Object.assign(state, { rules: q.rules, level: q.level, luck: q.luck });
         this.store('laden');
         this.drop();
         this.other = null;
@@ -852,6 +857,7 @@ export class QuestBoard {
       board: q.board,
       want: q.want,
       level: q.level,
+      luck: q.luck,
       rules: q.rules,
       figs: q.figs.filter((f) => f.side === 'held').map(rested),
       away: q.away.map(rested),
@@ -1242,8 +1248,14 @@ export class QuestBoard {
   }
   /** 0 to 5; a test puts its own dice here. */
   die = () => randomInt(6);
-  private white(n: number) {
-    return Array.from({ length: n }, () => SIDES[this.die()]!);
+  /** `good` is the side that helps whoever rolls. If the DM favours a side, half of its misses and half of the hits of the other are rolled again. */
+  private white(n: number, good?: Face, side?: Fig['side']) {
+    const { luck } = this.q;
+    return Array.from({ length: n }, () => {
+      const face = SIDES[this.die()]!;
+      if (!good || luck === 'normal' || (face === good) === (luck === side)) return face;
+      return this.die() < 3 ? SIDES[this.die()]! : face;
+    });
   }
   private planned(fig: { id: string }, foe: Fig, plan?: string) {
     const p = this.q.plan;

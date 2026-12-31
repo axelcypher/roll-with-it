@@ -19,6 +19,7 @@ const PLAIN = [
   'fog',
   'board',
   'level',
+  'luck',
   'rules',
   'plan',
   'log',

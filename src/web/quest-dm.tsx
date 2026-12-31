@@ -41,6 +41,7 @@ import {
   History,
   Kinds,
   Levels,
+  Lucks,
   News,
   Pieces,
   RUBBLE,
@@ -538,6 +539,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
         </div>
         <Wants q={q} act={act} />
         <Levels q={q} act={act} />
+        <Lucks q={q} act={act} />
         <h2>Helden und Söldner dazu</h2>
         <Away away={q.away} act={act} />
         <div class="wahl">

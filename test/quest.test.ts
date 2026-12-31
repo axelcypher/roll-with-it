@@ -862,6 +862,39 @@ test('monsters block with one side of six, over many real rolls', (t) => {
   assert.ok(Math.abs(black / dice - 1 / 6) < 0.025);
 });
 
+test('the DM may favour one side with the dice of the app, and nobody else learns of it', (t) => {
+  const { quest } = table(t);
+  quest.setPin('x:y');
+  assert.equal(quest.apply({ type: 'luck', to: 'held' }, ANNA), false);
+  assert.equal(quest.apply({ type: 'luck', to: 'toString' }, DM), false);
+  const rate = (good: string, side: string) => {
+    const dice: string[] = (quest as any).white(60_000, good, side);
+    return dice.filter((d) => d === good).length / dice.length;
+  };
+  const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 0.015, `${a} is not ${b}`);
+  const all = () => [rate('kopf', 'held'), rate('weiss', 'held'), rate('kopf', 'monster'), rate('schwarz', 'monster')];
+  for (const [luck, want] of [
+    ['normal', [1 / 2, 1 / 3, 1 / 2, 1 / 6]],
+    ['monster', [3 / 8, 2 / 9, 5 / 8, 17 / 72]],
+    ['held', [5 / 8, 4 / 9, 3 / 8, 7 / 72]],
+  ] as const) {
+    if (luck !== 'normal') assert.equal(quest.apply({ type: 'luck', to: luck }, DM), true);
+    all().forEach((r, i) => near(r, want[i]!));
+  }
+  // real dice stay as they are typed in, and free dice stay fair
+  quest.apply({ type: 'add', side: 'monster', kind: 'Gargoyle', at: [2, 1] }, DM);
+  const m = quest.state.figs.at(-1)!.id;
+  quest.apply({ type: 'fight', id: 'h1', to: m, attack: 3, defend: 2, skulls: 1 }, DM);
+  assert.deepEqual(quest.state.rolls.at(-1)!.white, ['kopf']);
+  near((quest as any).white(60_000).filter((d: string) => d === 'kopf').length / 60_000, 1 / 2);
+  // the players see neither the setting nor the step
+  assert.equal(view(quest, DM).luck, 'held');
+  assert.equal(view(quest, ANNA).luck, 'normal');
+  assert.doesNotMatch(JSON.stringify([view(quest, ANNA), pub(quest.state), quest.view()]), /Vorteil|"luck":"held"/);
+  quest.apply({ type: 'reset' }, DM);
+  assert.equal(quest.state.luck, 'held');
+});
+
 test('dice without a fight touch nothing, and what the DM rolls for hidden monsters stays with the DM', (t) => {
   const { quest } = table(t);
   quest.setPin('x:y');
