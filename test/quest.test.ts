@@ -815,3 +815,115 @@ test('the other side of the board: its own rooms, one step back brings everythin
   assert.equal(readMap({ name: 'K', brett: 'hoehle', tueren: ['v:18,6'] }) instanceof Object, true);
   assert.equal(typeof readMap({ name: 'K', tueren: ['v:18,6'] }), 'string');
 });
+
+const TOBI = { who: 'dm:x', name: 'DM', dm: true, lead: false };
+/** What the page of somebody shows. */
+const view = (quest: QuestBoard, a: object): QuestView => (quest as any).page(a);
+
+test('an unsure photo or something else beside it uncovers nothing the DM has ready', (t) => {
+  const { quest } = table(t);
+  quest.setPin('x');
+  quest.apply({ type: 'fog', on: true }, TOBI);
+  quest.apply({ type: 'item', kind: 'falle', at: [3, 2], name: 'Grube' }, TOBI);
+  quest.apply({ type: 'item', kind: 'schatz', at: [3, 4] }, TOBI);
+  quest.apply({ type: 'add', side: 'monster', kind: 'Goblin', at: [2, 2] }, TOBI);
+  quest.take('pc', ['claude'], true);
+  quest.read('photo');
+  quest.answer('Claude', quest.state.ask!.id, {
+    seite: 'Vorderseite',
+    figuren: [{ id: 'neu', art: 'Goblin', feld: 'C2', raum: 'R1', sicher: false }],
+  });
+  quest.answer('Claude', quest.state.ask!.id, {
+    dinge: [
+      { art: 'unbekannt', von: 'C3', bis: 'C3', sicher: true },
+      { art: 'truhe', von: 'D5', bis: 'D5', sicher: true },
+    ],
+  });
+  assert.ok(quest.state.items.filter((i) => i.kind === 'falle' || i.kind === 'schatz').every((i) => i.hid));
+  assert.equal(quest.state.figs.filter((f) => f.kind === 'Goblin' && f.hid).length, 1);
+});
+
+test('whoever is covered leaves the plan, and nobody else sees or takes back a step of the DM', (t) => {
+  const { quest } = table(t);
+  quest.setPin('x');
+  quest.apply({ type: 'add', side: 'monster', kind: 'Goblin', at: [3, 2] }, TOBI);
+  const id = quest.state.figs.at(-1)!.id;
+  (quest as any).save({
+    plan: { id: 'p', by: 'x', moves: [{ id, from: [3, 2], to: [2, 2], first: 'ziehen', target: null, say: '' }], note: '', tell: '' },
+  });
+  quest.apply({ type: 'show', id, on: false }, TOBI);
+  assert.deepEqual(quest.state.plan?.moves, []);
+  quest.apply({ type: 'accept' }, ANNA);
+  assert.ok(!JSON.stringify(quest.state.log).includes('Goblin'));
+  assert.deepEqual(quest.state.figs.at(-1)!.at, [3, 2]);
+  assert.ok(!view(quest, { ...TOBI, who: 'x', dm: false }).undo?.text.includes('Goblin'));
+});
+
+test('a thing the DM moves under cover is covered, and a new monster does not tell secret rules', (t) => {
+  const { quest } = table(t);
+  quest.apply({ type: 'rulesave', rules: { ...quest.state.rules, name: 'Geheim', values: { Goblin: { hp: 9 } } } }, TOBI);
+  quest.apply({ type: 'rules', to: 'Geheim' }, TOBI);
+  quest.setPin('x');
+  quest.apply({ type: 'fog', on: true }, TOBI);
+  quest.apply({ type: 'reveal', at: [2, 2], on: true }, TOBI);
+  quest.apply({ type: 'item', kind: 'truhe', at: [2, 2] }, TOBI);
+  assert.equal(pub(quest.state).items.length, 1);
+  quest.apply({ type: 'itemset', id: quest.state.items[0]!.id, to: { at: [12, 9] } }, TOBI);
+  assert.equal(pub(quest.state).items.length, 0);
+  quest.apply({ type: 'add', side: 'monster', kind: 'Goblin' }, ANNA);
+  assert.equal(quest.state.figs.at(-1)!.max, MONSTERS.Goblin![1]);
+  quest.apply({ type: 'add', side: 'monster', kind: 'Goblin' }, TOBI);
+  assert.equal(quest.state.figs.at(-1)!.max, 9);
+  assert.equal(quest.apply({ type: 'add', side: 'monster', kind: ['Goblin'] }, TOBI), false);
+  assert.equal(quest.apply({ type: 'block', key: '09,9' }, TOBI), false);
+});
+
+test('a new game keeps nothing the photos of the old one taught, and an old one no other rules', (t) => {
+  const { quest } = table(t);
+  (quest as any).save({ gone: ['truhe:2,2'], flip: 'hoehle', maybe: { h1: [1, 1] } });
+  quest.apply({ type: 'save' }, ANNA);
+  quest.apply({ type: 'reset' }, ANNA);
+  assert.deepEqual([quest.state.gone, quest.state.flip, quest.state.maybe], [[], undefined, {}]);
+  quest.apply({ type: 'rules', to: 'Fünf Helden' }, TOBI);
+  quest.setPin('x');
+  assert.equal(quest.apply({ type: 'load', id: 1 }, ANNA), true);
+  assert.equal(quest.state.rules.name, 'Fünf Helden');
+});
+
+test('steps of one side of the board are not taken back on the other', (t) => {
+  const { quest, fig } = table(t);
+  const undo = (a: object) => quest.apply({ type: 'undo', id: view(quest, a).undo?.id ?? 0 } as any, a as any);
+  const BEN = { who: 'ben', name: 'Ben', dm: false, lead: false };
+  quest.apply({ type: 'door', key: 'v:4,2' }, ANNA);
+  quest.apply({ type: 'set', id: 'h1', to: { at: [2, 1] } }, ANNA);
+  quest.apply({ type: 'board', to: 'hoehle' }, BEN);
+  assert.equal(view(quest, ANNA).undo, null);
+  quest.apply({ type: 'door', key: 'v:18,6' }, ANNA);
+  quest.apply({ type: 'set', id: 'h1', to: { at: [20, 8] } }, ANNA);
+  assert.equal(undo(BEN), true);
+  assert.deepEqual([quest.state.board, quest.state.doors, fig('h1').at], ['vorn', ['v:4,2'], [2, 1]]);
+  assert.equal(undo(ANNA), true); // her step from before, not the one in the caves
+  assert.equal(fig('h1').at, null);
+});
+
+test('taking back a lower maximum brings the points back', (t) => {
+  const { quest, fig } = table(t);
+  const { hp } = fig('h1');
+  quest.apply({ type: 'set', id: 'h1', to: { max: 5 } }, ANNA);
+  quest.apply({ type: 'undo', id: view(quest, ANNA).undo!.id }, ANNA);
+  assert.deepEqual([fig('h1').hp, fig('h1').max], [hp, hp]);
+});
+
+test('a monster that attacks twice ends its move after the second attack', (t) => {
+  const { quest } = table(t);
+  quest.apply({ type: 'add', side: 'monster', kind: 'Polarkriegsbär', at: [3, 2] }, ANNA);
+  const id = quest.state.figs.at(-1)!.id;
+  quest.die = () => 5;
+  const move = { id, from: [3, 2], to: [3, 2], first: 'angreifen', target: 'h1', say: '' };
+  (quest as any).save({ plan: { id: 'p', by: 'x', moves: [move], note: '', tell: '' } });
+  const fight = () => quest.apply({ type: 'fight', id, to: 'h1', attack: 2, defend: 0, plan: 'p' }, ANNA);
+  fight();
+  assert.deepEqual([quest.state.round, quest.state.plan?.moves[0]!.hit], [1, true]);
+  fight();
+  assert.deepEqual([quest.state.round, quest.state.plan], [2, null]);
+});

@@ -131,9 +131,17 @@ const spot = (v: unknown): [number, number] | null => {
   const [x, y] = Array.isArray(v) ? [num(v[0], 0, W - 1), num(v[1], 0, H - 1)] : [null, null];
   return x == null || y == null ? null : [x, y];
 };
-const DOOR = /^[vh]:\d{1,2},\d{1,2}$/;
+const DOOR = /^[vh]:(0|[1-9]\d?),(0|[1-9]\d?)$/;
+const SQUARE = /^(0|[1-9]\d?),(0|[1-9]\d?)$/;
+/** The moves of a plan without those of monsters that are covered by now. */
+const visible = (plan: Quest['plan'], figs: Fig[]): Quest['plan'] =>
+  plan?.moves.some((m) => figs.some((f) => f.id === m.id && f.hid))
+    ? { ...plan, moves: plan.moves.filter((m) => !figs.some((f) => f.id === m.id && f.hid)) }
+    : plan;
 const isDoor = (board: BoardName, v: unknown): v is string =>
   typeof v === 'string' && DOOR.test(v) && sides(v).every(([x, y]) => x < W && y < H) && isWall(board, ...sides(v));
+/** Whether a step switched to the other side of the board. */
+const turned = (changes: string) => changes.includes('"k":"board"');
 const plus = (n: number) => (n > 0 ? '+' : '−') + Math.abs(n);
 const VALUES = { max: 'Körperkraft', mind: 'Intelligenz', move: 'Bewegung', attack: 'Angriff', defend: 'Abwehr' } as const;
 
@@ -277,7 +285,7 @@ export class QuestBoard {
   }
   /** Keeps the game as it is; the same game twice in a row is kept once. */
   private store(why: Save['why']) {
-    const state = JSON.stringify({ ...this.q, ask: null, trouble: '', seen: '' });
+    const state = JSON.stringify({ ...this.q, ask: null, trouble: '', seen: '', flip: undefined });
     if (this.db.saves()[0]?.state !== state) this.db.addSave(why, state);
     this.saves = this.listSaves();
   }
@@ -357,12 +365,15 @@ export class QuestBoard {
   private undoable(a: Actor) {
     for (const s of this.db.steps(60)) {
       if (s.changes === null) return null;
-      if (!s.undone && s.changes !== '[]' && (a.dm || (a.who && s.who === a.who) || s.who === EVERYBODY)) return s;
+      const mine = a.dm || (a.who && s.who === a.who) || s.who === EVERYBODY;
+      if (!s.undone && s.changes !== '[]' && mine) return s;
+      if (!s.undone && turned(s.changes)) return null; // from before is about the other side of the board
     }
     return null;
   }
   /** Keeps what a step changed. `what` empty: nothing worth remembering. */
   private step(a: Actor, what: string, next: Partial<Quest>) {
+    if (next.figs) next = { ...next, plan: visible(next.plan === undefined ? this.q.plan : next.plan, next.figs) };
     const to = { ...this.q, ...next };
     const changes = diff(this.q, to);
     if (what && changes.length) this.db.addStep(a.who, a.name || 'Jemand', what, JSON.stringify(changes));
@@ -377,14 +388,16 @@ export class QuestBoard {
     const change = (what: string, to: Partial<Fig>, more: Partial<Quest> = {}) =>
       this.step(a, what, { figs: q.figs.map((f) => (f === fig ? { ...f, ...to } : f)), ...more });
     const guarded = this.hasDm && !a.dm;
+    // a new monster would tell the values of a set of the DM's own
+    const rules = guarded && !BUILT_IN.some((r) => r.name === q.rules.name) ? ORIGINAL : q.rules;
     switch (op?.type) {
       case 'add': {
         if (q.figs.filter((f) => !f.hid).length >= MAX_FIGS || q.figs.length >= 2 * MAX_FIGS) return false;
-        if (op.side === 'monster' && !Object.hasOwn(MONSTERS, op.kind)) return false;
+        if (op.side === 'monster' && (typeof op.kind !== 'string' || !Object.hasOwn(MONSTERS, op.kind))) return false;
         const at = op.at === undefined ? null : spot(op.at);
         if (op.at !== undefined && !at) return false;
         const hid = a.dm && q.fog && op.side === 'monster' && (!at || !isOpen(q, at));
-        const f = { ...(op.side === 'monster' ? this.monster(op.kind, q.figs, hid) : this.hero(op.kind)), at };
+        const f = { ...(op.side === 'monster' ? this.monster(op.kind, q.figs, hid, rules) : this.hero(op.kind)), at };
         this.step(a, `${f.name} dazu${at ? ` auf ${nameOf(at)}` : ''}`, { figs: [...q.figs, f] });
         return true;
       }
@@ -416,7 +429,7 @@ export class QuestBoard {
         // another kind of monster brings its own values, damage stays
         if (fig.side === 'monster' && t.kind !== fig.kind && typeof t.kind === 'string' && Object.hasOwn(MONSTERS, t.kind)) {
           const others = q.figs.filter((f) => f !== fig);
-          const { id: _, at: __, hp, ...rest } = this.monster(t.kind, others, fig.hid);
+          const { id: _, at: __, hp, ...rest } = this.monster(t.kind, others, fig.hid, rules);
           Object.assign(to, rest, { hp: Math.max(fig.hp && 1, hp - (fig.max - fig.hp)) });
           said.push(`ist ${rest.name}`);
         }
@@ -474,11 +487,7 @@ export class QuestBoard {
       case 'door':
       case 'block': {
         const door = op.type === 'door';
-        if (
-          door
-            ? !isDoor(q.board, op.key)
-            : typeof op.key !== 'string' || !/^\d{1,2},\d{1,2}$/.test(op.key) || !spot(op.key.split(',').map(Number))
-        )
+        if (door ? !isDoor(q.board, op.key) : typeof op.key !== 'string' || !SQUARE.test(op.key) || !spot(op.key.split(',').map(Number)))
           return false;
         const near = door ? sides(op.key) : [op.key.split(',').map(Number) as [number, number]];
         if (!a.dm && !near.some((s) => isOpen(q, s))) return DARK;
@@ -520,7 +529,8 @@ export class QuestBoard {
         let next: Partial<Quest> = {};
         const move = q.plan?.id === op.plan ? q.plan?.moves.find((m) => m.id === fig.id && m.target === foe.id && !m.done) : undefined;
         if (move) {
-          const moves = q.plan!.moves.map((m) => (m === move ? { ...m, done: true } : m));
+          const again = SKILLS[fig.kind ?? '']?.twice && !move.hit && lost < foe.hp;
+          const moves = q.plan!.moves.map((m) => (m === move ? { ...m, ...(again ? { hit: true } : { done: true }) } : m));
           const { figs, unsure } = this.walk([move]);
           next = moves.every((m) => m.done) ? this.finish(moves, figs, unsure) : { plan: { ...q.plan!, moves }, figs, unsure };
         }
@@ -607,7 +617,11 @@ export class QuestBoard {
         if (!s || s.id !== op.id) return 'Das ist nicht mehr der letzte Schritt.';
         const changes = JSON.parse(s.changes!) as Change[];
         const secret = !a.dm && changes.some((c) => c.k === 'figs' && q.figs.some((f) => f.id === c.id && f.hid));
-        const next = secret ? null : takeBack(q, changes);
+        const back = secret ? null : takeBack(q, changes);
+        const next = back && { ...back, plan: visible(back.plan, back.figs) };
+        // whatever was done on the other side goes with it
+        if (next && turned(s.changes!))
+          for (const later of this.db.steps(200)) if (later.id > s.id && later.changes) this.db.undoStep(later.id);
         this.db.undoStep(s.id); // also if it does not go, so that the one before can be taken back
         if (!next) {
           this.tell();
@@ -625,8 +639,11 @@ export class QuestBoard {
         if (!found) return false;
         const state = this.whole(JSON.parse(found));
         if (guarded && (q.fog || state.fog || [...state.figs, ...state.items].some((x) => x.hid))) return 'Das macht der DM.';
+        // which rules count is up to the DM, also in an older game
+        if (guarded) Object.assign(state, { rules: q.rules, level: q.level });
         this.store('laden');
         this.drop();
+        this.other = null;
         this.db.addStep(a.who, a.name || 'Jemand', `Stand aus Runde ${state.round} geladen`, null);
         this.save(state);
         return true;
@@ -651,7 +668,7 @@ export class QuestBoard {
           unsure,
           doors: q.doors.filter((k) => k !== op.id),
           items: q.items.some((i) => i.edge === op.id)
-            ? q.items
+            ? q.items.map((i) => (i.edge === op.id ? { ...i, hid: undefined } : i))
             : [...q.items, { ...this.thing('tuer', sides(op.id)[0], op.id), foto: true }],
         });
       else if (op.ok === true) this.save({ unsure });
@@ -677,6 +694,7 @@ export class QuestBoard {
     const { q } = this;
     this.store('neu');
     this.drop();
+    this.other = null;
     this.db.addStep(a.who, a.name || 'Jemand', what, null);
     const rested = (f: Fig): Fig => ({
       ...f,
@@ -752,6 +770,11 @@ export class QuestBoard {
         if (a.dm && typeof t.note === 'string') to.note = t.note.trim().slice(0, 300);
         for (const key of ['w', 'h'] as const) to[key] = num(t[key], 1, 6) ?? item[key];
         if (t.at !== undefined && !item.edge) to.at = spot(t.at) ?? item.at;
+        if (a.dm && q.fog && to.at && item.kind !== 'notiz') {
+          const now = { ...item, ...to };
+          if (!squares(now).some((s) => isOpen(q, s))) to.hid = true;
+          else if (ITEMS[now.kind]![3]) to.hid = undefined;
+        }
         this.step(a, `${label({ ...item, ...to })} geändert`, {
           items: q.items.map((i) => (i === item ? { ...i, ...to } : i)),
           unsure: q.unsure.filter((u) => u !== item.id),
@@ -893,9 +916,9 @@ export class QuestBoard {
     while (figs.some((f) => f.id === prefix + n)) n++;
     return prefix + n;
   }
-  private monster(kind: string, figs: Fig[], hid = false): Fig {
+  private monster(kind: string, figs: Fig[], hid = false, rules = this.q.rules): Fig {
     const [short] = MONSTERS[kind]!;
-    const { hp, ...values } = valuesOf(kind, this.q.rules);
+    const { hp, ...values } = valuesOf(kind, rules);
     const f: Fig = {
       ...{ id: this.free('m', figs), side: 'monster', name: kind, short, kind, at: null },
       ...{ hp, max: hp, ...values },
@@ -1224,7 +1247,9 @@ export class QuestBoard {
         }
         // one the DM had prepared close by: now it stands on the table
         const far = (f: Fig) => Math.abs(f.at![0] - at[0]) + Math.abs(f.at![1] - at[1]);
-        const ready = figs.filter((f) => f.hid && f.kind === art && f.at && f.hp > 0 && far(f) <= 3).sort((a, b) => far(a) - far(b))[0];
+        const here = (f: Fig) => far(f) <= 3 && roomAt(this.q.board, ...f.at!) === roomAt(this.q.board, ...at);
+        const sure = r.sicher !== false && fits;
+        const ready = figs.filter((f) => sure && f.hid && f.kind === art && f.at && f.hp > 0 && here(f)).sort((a, b) => far(a) - far(b))[0];
         if (!ready && figs.filter((f) => !f.hid).length >= MAX_FIGS) continue;
         const m = ready ? { ...shown(ready, figs), at } : { ...this.monster(art, figs), at };
         fresh[nth] = id = m.id;

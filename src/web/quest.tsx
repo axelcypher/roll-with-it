@@ -893,7 +893,7 @@ function MoveRow({ q, m, act, roll }: { q: QuestView; m: Move; act?: Act; roll?:
   const twice = SKILLS[f?.kind ?? '']?.twice;
   const hit = m.target && (
     <span class="hit">
-      greift {nameIn(q, m.target)} {twice && 'zweimal '}an ({dice} Würfel)
+      greift {nameIn(q, m.target)} {twice && (m.hit ? 'noch einmal ' : 'zweimal ')}an ({dice} Würfel)
     </span>
   );
   const what = (

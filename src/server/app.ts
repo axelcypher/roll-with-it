@@ -254,7 +254,8 @@ export function createApp(db: Db, cfg: Config) {
         if (row?.role !== role) return null;
         const isDm = !!dm && quest.isDm(dm);
         const name = isDm ? 'DM' : role === 'lead' ? 'Spielleitung' : row.name || 'Spieler';
-        return { who: row.hash, name, dm: isDm, lead: role === 'lead' };
+        // steps of the DM are nobody else's, not even on the big screen of the same person
+        return { who: (isDm ? 'dm:' : '') + row.hash, name, dm: isDm, lead: role === 'lead' };
       };
       if (may()) return may;
     }
