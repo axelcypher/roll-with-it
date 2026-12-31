@@ -997,3 +997,27 @@ test('furniture lies at a wall, stays in its room and grows only where there is 
   assert.equal(fit(quest.state, i, { at: [12, 17], w: 6, h: 6 }), null);
   assert.deepEqual(wallsAt(q, 9.9, 9.5)[0]!.key, 'v:9,9');
 });
+
+test('what the DM hid by hand stays hidden while it is turned, and nothing sticks out of the board', (t) => {
+  const { quest } = table(t);
+  quest.apply({ type: 'fog', on: true }, TOBI);
+  quest.apply({ type: 'reveal', at: [2, 2], on: true }, TOBI);
+  quest.apply({ type: 'item', kind: 'moebel', name: 'Tisch', at: [1, 1], w: 2, h: 1 }, TOBI);
+  const id = quest.state.items[0]!.id;
+  assert.equal(pub(quest.state).items.length, 1);
+  quest.apply({ type: 'show', id, on: false }, TOBI);
+  quest.apply({ type: 'itemset', id, to: { at: [1, 1], w: 1, h: 2 } }, TOBI);
+  assert.equal(pub(quest.state).items.length, 0);
+  assert.equal(quest.apply({ type: 'item', kind: 'moebel', at: [25, 3], w: 2, h: 1 }, TOBI), false);
+  quest.apply({ type: 'itemset', id, to: { at: [25, 18], w: 3, h: 2 } }, TOBI);
+  assert.deepEqual(quest.state.items[0]!.at, [23, 17]);
+});
+
+test('the turn goes on to the next hero when the one before fell', (t) => {
+  const { quest } = table(t);
+  const [a, b] = quest.state.figs.filter((f) => f.side === 'held').map((f) => f.id) as [string, string];
+  quest.apply({ type: 'turn', to: a }, TOBI);
+  quest.apply({ type: 'hp', id: a, by: -20 }, TOBI);
+  quest.apply({ type: 'turn', to: 'next' }, TOBI);
+  assert.equal(quest.state.turn, b);
+});

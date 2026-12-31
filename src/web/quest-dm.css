@@ -732,8 +732,18 @@ body:has(.dm) {
     max-height: 78dvh;
     gap: 4px;
   }
-  .dm .wen small {
+  .dm .wen:has(.kraft):not(:has(.wichtig)) small,
+  .dm .wen:has(.wichtig) .kraft {
     display: none;
+  }
+  .dm .wen small:not(:has(.wichtig)) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .dm .tasten:has(> button:nth-child(5)) {
+    flex-wrap: wrap;
+    gap: 5px;
   }
   .dm .zust button {
     font-size: 14px;
@@ -747,7 +757,7 @@ body:has(.dm) {
   padding-inline: 4px;
   min-width: 0;
 }
-@media (max-width: 420px) {
+@media (max-width: 420px), (max-height: 500px) and (orientation: landscape) {
   .dm .tasten:has(> button:nth-child(5)) > button {
     font-size: 14px;
     flex: 1 1 auto;
@@ -842,4 +852,20 @@ body:has(.dm) {
 .dm .arten5 span {
   hyphens: auto;
   overflow-wrap: anywhere;
+}
+.dm > header .zurueck {
+  flex: none;
+  width: 44px;
+}
+.dm ::placeholder {
+  color: var(--mut);
+  opacity: 1;
+}
+@media (max-width: 599px), (max-height: 500px) {
+  .dm .reihe {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .dm .reihe > span {
+    grid-column: 1 / -1;
+  }
 }

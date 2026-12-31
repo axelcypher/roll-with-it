@@ -16,6 +16,7 @@ import {
   diceOf,
   isOpen,
   movesLeft,
+  nextTurn,
   nameOf,
   roomAt,
   sides,
@@ -154,25 +155,37 @@ const Count = ({
   min?: number;
   max?: number;
   step?: number;
-  set: (n: number) => void;
-}) => (
-  <div class="zahl">
-    <span>{label}</span>
-    <button aria-label={`${label}: weniger`} disabled={n <= min} onClick={() => set(Math.max(min, n - step))}>
-      −
-    </button>
-    <Field
-      aria-label={label}
-      type="number"
-      inputMode="numeric"
-      value={String(n)}
-      send={(v) => v !== '' && Number.isInteger(Number(v)) && set(Math.max(min, Math.min(max, Number(v))))}
-    />
-    <button aria-label={`${label}: mehr`} disabled={n >= max} onClick={() => set(Math.min(max, n + step))}>
-      +
-    </button>
-  </div>
-);
+  set: (n: number, was: number) => void;
+}) => {
+  // taps that are faster than the server count from what is shown, not from what it knows
+  const [ahead, setAhead] = useState<number | null>(null);
+  const now = ahead ?? n;
+  useEffect(() => {
+    if (ahead === null) return;
+    if (ahead === n) return setAhead(null);
+    const t = setTimeout(() => setAhead(null), 1500);
+    return () => clearTimeout(t);
+  }, [ahead, n]);
+  const to = (next: number) => next !== now && (setAhead(next), set(next, now));
+  return (
+    <div class="zahl">
+      <span>{label}</span>
+      <button aria-label={`${label}: weniger`} data-oft disabled={now <= min} onClick={() => to(Math.max(min, now - step))}>
+        −
+      </button>
+      <Field
+        aria-label={label}
+        type="number"
+        inputMode="numeric"
+        value={String(now)}
+        send={(v) => v !== '' && Number.isInteger(Number(v)) && to(Math.max(min, Math.min(max, Number(v))))}
+      />
+      <button aria-label={`${label}: mehr`} data-oft disabled={now >= max} onClick={() => to(Math.min(max, now + step))}>
+        +
+      </button>
+    </div>
+  );
+};
 const Line = ({ label, ...field }: { label: string; value: string; send: (v: string) => void; [key: string]: unknown }) => (
   <label class="text">
     <span>{label}</span>
@@ -264,8 +277,11 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
   const set = (f: Fig, to: Partial<Fig>) => act({ type: 'set', id: f.id, to });
   const points = (f: Fig, by: number) => act({ type: 'hp', id: f.id, by });
   const alter = (i: Item, to: Partial<Item>) => act({ type: 'itemset', id: i.id, to });
+  const undone = useRef({ id: 0, until: 0 });
   const undo = () => {
-    if (!q.undo) return;
+    // a second tap before the answer would ask for the same step
+    if (!q.undo || (undone.current.id === q.undo.id && performance.now() < undone.current.until)) return;
+    undone.current = { id: q.undo.id, until: performance.now() + 1500 };
     act({ type: 'undo', id: q.undo.id });
     tell(`Zurück: ${q.undo.text}`);
   };
@@ -305,9 +321,11 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
         by: !!f.at && strikes(q, f, f.at, o.at!),
       }))
       .sort((a, b) => Number(b.by) - Number(a.by) || a.d - b.d);
-  const fight = (f: Fig, foe: Fig, move?: Move) => {
+  const fight = (f: Fig, foe: Fig) => {
+    // attacked by hand, but as planned: that is this move
+    const move = left.find((m) => m.id === f.id && m.target === foe.id && [m.from.join(), m.to.join()].includes(f.at?.join() ?? ''));
     const from = move?.first === 'ziehen' ? move.to : f.at;
-    const [a, d] = move ? [0, 0] : plus;
+    const [a, d] = plus;
     act({
       ...{ type: 'fight', id: f.id, to: foe.id, plan: move && q.plan?.id },
       attack: Math.max(1, Math.min(12, diceOf(q, f, from, foe.at) + a)),
@@ -338,8 +356,8 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
     if (known && (!fig || known.d < 0.3)) {
       const open = q.doors.includes(known.key);
       setPick({ wall: known.key });
-      // an unsure door is looked at first
-      if (q.unsure.includes(known.key) || q.unsure.includes(doorAt(known.key)?.id ?? '')) return;
+      // an unsure door is looked at first, and one that only the DM knows never opens by a slip
+      if (doorAt(known.key)?.hid || q.unsure.includes(known.key) || q.unsure.includes(doorAt(known.key)?.id ?? '')) return;
       return act({ type: 'door', key: known.key, to: open ? 'zu' : 'offen' });
     }
     const thing = [...q.items].reverse().find((i) => !i.edge && squares(i).some((s) => s.join() === at.join()));
@@ -374,8 +392,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
   const done = (m: Move, stay = false) => act({ type: 'done', id: m.id, plan: q.plan!.id, stay });
   const standing = heroes.filter(alive);
   const turning = q.figs.find((f) => f.id === q.turn && alive(f));
-  const after = turning && q.figs.filter((f) => f.side === 'held' && alive(f) && f.at);
-  const following = after?.[after.findIndex((f) => f.id === turning!.id) + 1];
+  const following = q.figs.find((f) => f.id === nextTurn(q));
 
   const seen = q.figs.filter((f) => !f.hid && f.side === 'monster');
   const monsters = seen.filter((f) => f.hp || !folded.includes(f.id));
@@ -448,7 +465,10 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
       <div class="viel">
         <h2>Runde und Zug</h2>
         <div class="wahl">
-          <button aria-pressed={!!q.turn} onClick={() => act({ type: 'turn', to: q.turn ? '' : (standing[0]?.id ?? '') })}>
+          <button
+            aria-pressed={!!q.turn}
+            onClick={() => act({ type: 'turn', to: q.turn ? '' : (q.figs.find((f) => f.side === 'held' && alive(f))?.id ?? '') })}
+          >
             Zeigen, wer dran ist
           </button>
           {q.fog ? (
@@ -601,13 +621,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
           {f.side === 'monster' && value('Bewegung', 'move')}
           {f.side === 'held' && (
             <>
-              <Count
-                label="Gold"
-                n={f.gold ?? 0}
-                max={9999}
-                step={25}
-                set={(n) => act({ type: 'gold', id: f.id, by: n - (f.gold ?? 0) })}
-              />
+              <Count label="Gold" n={f.gold ?? 0} max={9999} step={25} set={(n, was) => act({ type: 'gold', id: f.id, by: n - was })} />
               {spells.map((s, i) => (
                 <div class="zauber" key={s.name}>
                   <button
@@ -701,14 +715,14 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
         {top(
           called(f),
           doubt ? (
-            f.at ? (
-              `Vom Foto: ${nameOf(f.at)}${other ? ` oder ${nameOf(other)}` : ''}? Sonst tipp aufs Feld.`
-            ) : (
-              'Wo steht die Figur? Tipp aufs Feld.'
-            )
+            <span class="wichtig">
+              {f.at
+                ? `Vom Foto: ${nameOf(f.at)}${other ? ` oder ${nameOf(other)}` : ''}? Sonst tipp aufs Feld.`
+                : 'Wo steht die Figur? Tipp aufs Feld.'}
+            </span>
           ) : (
             <>
-              Angriff {f.attack}, Abwehr {f.defend}
+              Angriff&nbsp;{f.attack}, Abwehr&nbsp;{f.defend}
               <br />
               {[f.at ? nameOf(f.at) : 'nicht auf dem Brett', f.hid && 'verdeckt', f.note].filter(Boolean).join(', ')}
             </>
@@ -792,7 +806,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
         {top(
           labelOf(i),
           <>
-            {doubt && 'Vom Foto, nicht sicher. '}
+            {doubt && <span class="wichtig">Vom Foto, nicht sicher. </span>}
             {i.hid && 'Nur du siehst es. '}
             {i.note ? `${i.note} ` : ''}
             {grows(i) ? 'Ziehen versetzt, an der Ecke ziehen ändert die Größe.' : 'Zum Versetzen ziehen.'}
@@ -876,7 +890,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
         {top(
           known ? `${name}, ${open ? 'offen' : 'zu'}` : 'Wand',
           <>
-            {doubt && 'Vom Foto, nicht sicher. '}
+            {doubt && <span class="wichtig">Vom Foto, nicht sicher. </span>}
             {i?.hid && 'Nur du siehst es. '}
             {i?.note ? `${i.note} ` : ''}
             {known ? sides(key).map(nameOf).join(' und ') : `Zwischen ${sides(key).map(nameOf).join(' und ')}. Was ist hier?`}
@@ -1061,6 +1075,9 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
           <button aria-pressed={loud} onClick={() => setLoud(!loud)}>
             Immer vorlesen
           </button>
+          <button class="link" disabled={photos.busy} onClick={() => photo('zwischendurch')}>
+            Foto vom Brett
+          </button>
         </div>
       </div>
       <div class="tasten">
@@ -1093,7 +1110,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
           {back}
           <button onClick={() => setPanel('zuege')}>Liste</button>
           <button onClick={() => done(m, !(foe && go))}>{foe && go ? 'Nur ziehen' : 'Auslassen'}</button>
-          <button class="los breit" onClick={() => (foe ? fight(f, foe, m) : done(m))}>
+          <button class="los breit" onClick={() => (foe ? fight(f, foe) : done(m))}>
             {foe ? (go ? 'Ziehen, würfeln' : 'Würfeln') : 'Ziehen'}
           </button>
         </div>
@@ -1113,8 +1130,9 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
         {label}
       </button>
     );
-    if (following) return next(`Weiter: ${following.name}`);
-    if (turning) return q.want === 'hand' ? next('Monster sind dran') : monsters;
+    const heroic = q.turn && q.turn !== 'monster';
+    if (heroic && following) return next(`Weiter: ${following.name}`);
+    if (heroic) return q.want === 'hand' ? next('Monster sind dran') : monsters;
     if (q.turn === 'monster')
       return q.want === 'hand' ? (
         next('Nächste Runde')

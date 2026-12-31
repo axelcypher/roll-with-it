@@ -631,3 +631,52 @@
     display: none;
   }
 }
+/* stays in reach while the rest of the row or the panel scrolls */
+.dm .ziele:not(.viele) > .ziel {
+  flex: 0 1 auto;
+  min-width: 92px;
+}
+.dm .ziele:not(.viele) > .ziel span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dm .ziele:not(.viele) > .ziel ~ .anderes {
+  position: sticky;
+  right: 0;
+  background: #2f1c0e;
+  border-radius: 8px;
+}
+.dm.light .ziele:not(.viele) > .ziel ~ .anderes {
+  background: #d3ad77;
+}
+.dm .dock > .viel ~ .tasten:last-child {
+  position: sticky;
+  z-index: 1;
+  bottom: calc(-10px - env(safe-area-inset-bottom));
+  margin: 0 -12px;
+  padding: 6px 12px 10px;
+  background: #2f1c0e;
+}
+.dm.light .dock > .viel ~ .tasten:last-child {
+  background: #d3ad77;
+}
+@media (max-width: 599px) {
+  .dm .naeher span {
+    display: none;
+  }
+}
+@media (max-width: 380px) {
+  .dm > header h1 {
+    font-size: 0;
+  }
+}
+@media (max-width: 350px) {
+  .dm > header h1 {
+    font-size: 24px;
+  }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .dm .wen:has(.kraft) strong {
+    font-size: 19px;
+  }
+}

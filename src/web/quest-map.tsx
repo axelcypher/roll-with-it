@@ -22,6 +22,8 @@ const Ring = ({ at: [x, y], color }: { at: Sq; color: string }) => (
   </g>
 );
 
+const CLOSE = 24; // pixels of a square that a finger still hits
+
 export function QuestMap({
   q,
   picked,
@@ -98,11 +100,29 @@ export function QuestMap({
   useLayoutEffect(() => {
     const on = q.figs.filter((f) => f.at && f.hp > 0 && !f.hid).map((f) => f.at!);
     if (whole || !on.length) return setView(clamp({ s: all, x: 0, y: 0 }));
-    const [x0, x1] = [Math.min(...on.map((a) => a[0])) - 1.3, Math.max(...on.map((a) => a[0])) + 2.4];
-    const [y0, y1] = [Math.min(...on.map((a) => a[1])) - 0.8, Math.max(...on.map((a) => a[1])) + 1.8];
-    const s = Math.min(size[0] / (x1 - x0), size[1] / (y1 - y0), 60);
-    setView(clamp({ s, x: (x0 + x1) / 2 - size[0] / s / 2, y: (y0 + y1) / 2 - size[1] / s / 2 }));
-  }, [whole, refit, q.board, size[0], size[1]]);
+    const [bw, bh] = [size[0] < 600 && innerWidth < 600 ? 66 : 170, 62]; // the button at the top right
+    const around = (list: Sq[], room: number, least = 0): View => {
+      const [x0, x1] = [Math.min(...list.map((a) => a[0])) - 1.3, Math.max(...list.map((a) => a[0])) + 2.4];
+      const [y0, y1] = [Math.min(...list.map((a) => a[1])) - 0.8, Math.max(...list.map((a) => a[1])) + 1.8];
+      const s = Math.max(least, Math.min(room / (x1 - x0), size[1] / (y1 - y0), 60));
+      return clamp({ s, x: (x0 + x1) / 2 - room / s / 2, y: (y0 + y1) / 2 - size[1] / s / 2 }, room < size[0]);
+    };
+    const under = (v: View) => on.some(([x, y]) => (x + 1 - v.x) * v.s > size[0] - bw && (x - v.x) * v.s < size[0] && (y - v.y) * v.s < bh);
+    const every = around(on, size[0]);
+    if (every.s >= CLOSE) return setView(under(every) ? around(on, size[0] - bw) : every);
+    // somebody is far away: rather squares a finger can hit, around whoever acts or the heroes
+    const acts = q.figs.find((f) => f.id === (now?.id ?? q.turn))?.at;
+    const heroes = q.figs.filter((f) => f.side === 'held' && f.at && f.hp > 0).map((f) => f.at!);
+    setView(around(acts ? [acts] : heroes.length ? heroes : on, size[0], CLOSE));
+  }, [whole, refit, q.board, size[0], size[1], now?.id]);
+  // picked in the overview, but not in sight
+  useLayoutEffect(() => {
+    const at = q.figs.find((f) => f.id === picked)?.at;
+    if (!at) return;
+    const [x, y] = [(at[0] + 0.5 - view.x) * view.s, (at[1] + 0.5 - view.y) * view.s];
+    if (x < 16 || y < 16 || x > size[0] - 16 || y > size[1] - 16)
+      setView(clamp({ s: view.s, x: at[0] + 0.5 - size[0] / view.s / 2, y: at[1] + 0.5 - size[1] / view.s / 2 }));
+  }, [picked]);
 
   const place = (cx: number, cy: number) => {
     const r = box.current!.getBoundingClientRect();
@@ -131,8 +151,9 @@ export function QuestMap({
       [false, true].map((east) => ({
         east,
         south,
-        x: b.at[0] + (east ? b.w + 7 / view.s : -7 / view.s),
-        y: b.at[1] + (south ? b.h + 7 / view.s : -7 / view.s),
+        // never under the frame
+        x: Math.max(view.x + 17 / view.s, Math.min(view.x + (size[0] - 17) / view.s, b.at[0] + (east ? b.w + 7 / view.s : -7 / view.s))),
+        y: Math.max(view.y + 17 / view.s, Math.min(view.y + (size[1] - 17) / view.s, b.at[1] + (south ? b.h + 7 / view.s : -7 / view.s))),
       })),
     );
   const cornerAt = (cx: number, cy: number) => {
@@ -182,16 +203,17 @@ export function QuestMap({
       return setGrow({ at: sized.at, w: sized.w, h: sized.h });
     }
     // with a picked figure: holding still shows the lens
-    const timer = aim
-      ? window.setTimeout(
-          () =>
-            start.current &&
-            !start.current.what &&
-            !start.current.fig &&
-            ((start.current.what = 'drag'), setHeld({ id: picked, at: squareAt(x, y), x, y })),
-          260,
-        )
-      : 0;
+    const timer =
+      aim && picked
+        ? window.setTimeout(
+            () =>
+              start.current &&
+              !start.current.what &&
+              !start.current.fig &&
+              ((start.current.what = 'drag'), setHeld({ id: picked, at: squareAt(x, y), x, y })),
+            260,
+          )
+        : 0;
     const fig = figAt(x, y, aim);
     const [sx, sy] = squareAt(x, y);
     const item =
@@ -458,7 +480,7 @@ export function QuestMap({
       </div>
       <button class="naeher" aria-label={whole ? 'Zum Kampf' : 'Ganzes Brett'} aria-pressed={!whole} onClick={() => setWhole(!whole)}>
         <MapIcon />
-        {!whole && 'Ganzes Brett'}
+        {!whole && <span>Ganzes Brett</span>}
       </button>
       {children}
       {held && (

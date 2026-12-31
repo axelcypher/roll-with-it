@@ -292,7 +292,13 @@ export const diceOf = (q: Quest, f: Fig, from: [number, number] | null, to: [num
 export const living = (q: Quest, side: Fig['side']) =>
   q.figs.filter((f): f is Fig & { at: [number, number] } => f.side === side && !!f.at && f.hp > 0);
 
-export const isOpen = (q: Quest, [x, y]: [number, number]) => !q.fog || q.open[y * W + x] === '1';
+/** Whose turn comes next: the heroes in their order, whoever fell is passed over, then the monsters. */
+export function nextTurn(q: Pick<Quest, 'turn' | 'figs'>): string {
+  const at = q.figs.findIndex((f) => f.id === q.turn);
+  return q.figs.find((f, i) => i > at && f.side === 'held' && f.hp > 0)?.id ?? 'monster';
+}
+
+export const isOpen = (q: Quest, [x, y]: [number, number]) => !q.fog || (x < W && q.open[y * W + x] === '1');
 /** The two squares beside an edge. */
 export function sides(key: string): [[number, number], [number, number]] {
   const [x, y] = key.slice(2).split(',').map(Number) as [number, number];
@@ -443,7 +449,10 @@ export function movesLeft(moves: Move[], figs: Fig[]): Move[] {
   return moves
     .filter((m) => !m.done && alive(m.id))
     .map((m) => (alive(m.target) ? m : { ...m, target: null }))
-    .filter((m) => m.target || alive(m.id)!.at?.join() !== m.to.join());
+    .filter((m) => {
+      const at = alive(m.id)!.at?.join();
+      return m.target || (at !== m.to.join() && at === m.from.join()); // moved by hand: nothing left to do
+    });
 }
 
 /** Takes what somebody proposed as far as the rules allow it; what is missing or not allowed is replaced. */

@@ -23,6 +23,7 @@ import {
   isWall,
   living,
   movesLeft,
+  nextTurn,
   nameOf,
   numbered,
   planMoves,
@@ -497,7 +498,8 @@ export class QuestBoard {
         const on = !list.includes(op.key);
         const next = on ? [...list, op.key].slice(-200) : list.filter((k) => k !== op.key);
         const where = near.map(nameOf).join('/');
-        const more = { unsure: q.unsure.filter((u) => u !== op.key), gone: this.goneWith(op.key, !on) };
+        const hung = door ? q.items.find((i) => i.edge === op.key)?.id : undefined;
+        const more = { unsure: q.unsure.filter((u) => u !== op.key && u !== hung), gone: this.goneWith(op.key, !on) };
         if (door) this.step(a, `Tür ${where} ${on ? 'offen' : 'zu'}`, { doors: next, ...more });
         else this.step(a, `Feld ${where} ${on ? 'gesperrt' : 'frei'}`, { blocks: next, ...more });
         return true;
@@ -542,13 +544,12 @@ export class QuestBoard {
         return true;
       }
       case 'turn': {
-        const order = [...living({ ...q, figs: q.figs.map((f) => ({ ...f, at: f.at ?? [0, 0] })) }, 'held').map((f) => f.id), 'monster'];
-        if (op.to !== '' && op.to !== 'next' && !order.includes(op.to)) return false;
-        const at = order.indexOf(q.turn);
+        const hero = (id: string) => q.figs.some((f) => f.id === id && f.side === 'held' && f.hp > 0);
+        if (!['', 'next', 'monster'].includes(op.to) && !hero(op.to)) return false;
         const name = (id: string) => (id === 'monster' ? 'Monster' : q.figs.find((f) => f.id === id)?.name);
         if (op.to === 'next' && q.turn === 'monster') this.step(a, `Runde ${q.round + 1}`, this.nextRound());
         else {
-          const turn = op.to === 'next' ? order[at + 1]! : op.to;
+          const turn = op.to === 'next' ? nextTurn(q) : op.to;
           this.step(a, turn ? `Am Zug: ${name(turn)}` : 'Zugfolge aus', { turn });
         }
         return true;
@@ -665,17 +666,18 @@ export class QuestBoard {
     if (op.type === 'check') {
       if (typeof op.id !== 'string' || !(a.dm ? q : pub(q)).unsure.includes(op.id)) return true; // somebody was faster
       const unsure = q.unsure.filter((u) => u !== op.id);
+      const key = item?.edge ?? op.id; // a door goes by its wall, open or closed
       const where = item
         ? nameOf(item.at)
         : (DOOR.test(op.id) ? sides(op.id) : [op.id.split(',').map(Number) as [number, number]]).map(nameOf).join('/');
       const what = item ? item.name || ITEMS[item.kind]![1] : DOOR.test(op.id) ? 'Tür' : 'Geröll';
-      if (op.ok === true && op.shut === true && q.doors.includes(op.id))
+      if (op.ok === true && op.shut === true && q.doors.includes(key))
         this.step(a, `${what} ${where} zu`, {
           unsure,
-          doors: q.doors.filter((k) => k !== op.id),
-          items: q.items.some((i) => i.edge === op.id)
-            ? q.items.map((i) => (i.edge === op.id ? { ...i, hid: undefined } : i))
-            : [...q.items, { ...this.thing('tuer', sides(op.id)[0], op.id), foto: true }],
+          doors: q.doors.filter((k) => k !== key),
+          items: q.items.some((i) => i.edge === key)
+            ? q.items.map((i) => (i.edge === key ? { ...i, hid: undefined } : i))
+            : [...q.items, { ...this.thing('tuer', sides(key)[0], key), foto: true }],
         });
       else if (op.ok === true) this.save({ unsure });
       else
@@ -683,7 +685,7 @@ export class QuestBoard {
           ...{ unsure, gone: this.goneWith(item ? goneKey(item) : op.id, true) },
           ...{
             items: q.items.filter((i) => i !== item),
-            doors: q.doors.filter((k) => k !== op.id),
+            doors: q.doors.filter((k) => k !== key),
             blocks: q.blocks.filter((k) => k !== op.id),
           },
         });
@@ -763,6 +765,7 @@ export class QuestBoard {
         if (!at) return false;
         const size = door ? {} : { w: num(op.w, 1, 6) ?? 1, h: num(op.h, 1, 6) ?? 1 };
         const i = { ...this.thing(op.kind, at, door ? op.edge : undefined, op.name), ...size };
+        if (!door && (at[0] + i.w > W || at[1] + i.h > H)) return false;
         const seen = !q.fog || squares(i).some((s) => isOpen(q, s));
         const put = { ...i, hid: ITEMS[op.kind]![3] && seen ? undefined : true };
         this.step(a, `${label(i)} auf ${nameOf(at)}`, { items: [...q.items, put] });
@@ -777,10 +780,16 @@ export class QuestBoard {
         if (a.dm && typeof t.note === 'string') to.note = t.note.trim().slice(0, 300);
         for (const key of ['w', 'h'] as const) to[key] = num(t[key], 1, 6) ?? item[key];
         if (t.at !== undefined && !item.edge) to.at = spot(t.at) ?? item.at;
+        if (!item.edge) {
+          const [x, y] = to.at ?? item.at;
+          const inside: [number, number] = [Math.min(x, W - to.w!), Math.min(y, H - to.h!)];
+          if (to.at || inside.join() !== item.at.join()) to.at = inside;
+        }
         if (a.dm && q.fog && to.at && item.kind !== 'notiz') {
           const now = { ...item, ...to };
           if (!squares(now).some((s) => isOpen(q, s))) to.hid = true;
-          else if (ITEMS[now.kind]![3]) to.hid = undefined;
+          // out of the dark it shows; what was hidden by hand in the open stays hidden
+          else if (ITEMS[now.kind]![3] && !squares(item).some((s) => isOpen(q, s))) to.hid = undefined;
         }
         this.step(a, `${label({ ...item, ...to })} geändert`, {
           items: q.items.map((i) => (i === item ? { ...i, ...to } : i)),
