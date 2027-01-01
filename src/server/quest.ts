@@ -63,6 +63,7 @@ import { isDoor, readScript } from './quest-script.ts';
 import { THINGS_FORM, THINGS_GUIDE, THINGS_HOW, goneKey, knownThings, placeThings } from './quest-things.ts';
 import { type Face, MAX_DICE, type Roll, SIDES, count, damage, shieldOf, told } from '../shared/quest-dice.ts';
 import { MAX_PICS, joinPics, keepPicture, readPics, storePics } from './quest-pics.ts';
+import { story } from './quest-story.ts';
 import { type Change, diff, takeBack } from './quest-undo.ts';
 import { HEADERS } from './web.ts';
 
@@ -1681,6 +1682,10 @@ export class QuestBoard {
       gesperrt: q.blocks.map((k) => nameOf(k.split(',').map(Number) as [number, number])),
       ...(this.photo ? this.misread() : {}),
     };
+  }
+  /** The whole course of a game, with everything only the DM may know. */
+  story(a: { spiel?: unknown; ab?: unknown }) {
+    return story(this.db, this.q, a);
   }
   image() {
     return this.photo;
