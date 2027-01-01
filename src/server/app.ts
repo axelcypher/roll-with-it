@@ -12,6 +12,7 @@ import { cardRoutes } from './cards.ts';
 import { Doors, doorRoutes, splitDoors } from './doors.ts';
 import { type Db, OnlineDb } from './db.ts';
 import { Ears } from './ears.ts';
+import { Guests } from './guests.ts';
 import type { post } from './events.ts';
 import { type Game, createGame } from './game.ts';
 import { BowlBoard, bowlRoutes } from './bowl.ts';
@@ -38,6 +39,7 @@ export interface Config {
   paid?: PaidConfig; // missing = no paid API
   oidc?: OidcConfig; // missing = sign-in with the code only
   onlineFile?: string; // HeroQuest online; without one it is gone with the process
+  guestUrl?: string; // where friends reach HeroQuest online from outside; empty = nobody does
   gamesDir: string; // where the games of the accounts lie; used with `oidc` only
   send?: typeof post;
 }
@@ -122,6 +124,7 @@ export function createApp(db: Db, cfg: Config) {
   const quest = new QuestBoard(db);
   const onlineDb = new OnlineDb(cfg.onlineFile ?? ':memory:', db);
   const online = new OnlineBoard(onlineDb);
+  const guests = new Guests(onlineDb, online, cfg.guestUrl ?? '');
   const kill = new KillTable(db);
   const bowl = new BowlBoard(db);
   const main = createGame(db, cfg, ears, '', !!accounts, { mcp, helpElsewhere: helpElsewhere(''), quest, bowl });
@@ -437,6 +440,7 @@ export function createApp(db: Db, cfg: Config) {
     ...boardRoutes('/api/heroquest', quest),
     // the game that is played online; who the DM is counts for both
     ...boardRoutes('/api/heroquest/online', online),
+    ...guests.routes(needQuester),
     // the cards of the game online: a player only gets those that lie open
     'GET /api/heroquest/online/karten': (c) => json(c.res, 200, online.hand(needQuester(c)()!)),
     'GET /api/heroquest/online/karten/picture': (c) => {
@@ -697,6 +701,10 @@ export function createApp(db: Db, cfg: Config) {
             : BOARDS.some((g) => c.url.pathname.replace(/\/$/, '') === `/${g}/leitung`)
               ? '/spielleitung.html'
               : c.url.pathname;
+    await send(c, path);
+  };
+  const assets = new Map<string, Buffer>();
+  const send = async (c: Ctx, path: string) => {
     let name: string;
     try {
       name = decodeURIComponent(path);
@@ -706,8 +714,11 @@ export function createApp(db: Db, cfg: Config) {
     const full = normalize(join(cfg.dist, name));
     const type = TYPES[extname(full)];
     if (!full.startsWith(cfg.dist + sep) || !type || !existsSync(full)) throw new Refused(404, 'Nicht gefunden');
-    const content = await readFile(full);
-    const cache = path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache';
+    // these never change, and all answers share one copy
+    const lasts = path.startsWith('/assets/');
+    const content = assets.get(full) ?? (await readFile(full));
+    if (lasts) assets.set(full, content);
+    const cache = lasts ? 'public, max-age=31536000, immutable' : 'no-cache';
     c.res.writeHead(200, { ...HEADERS, 'content-type': type, 'cache-control': cache });
     c.res.end(c.req.method === 'HEAD' ? undefined : content);
   };
@@ -744,6 +755,9 @@ export function createApp(db: Db, cfg: Config) {
 
   return {
     server,
+    guests,
+    /** For friends from outside, on a port of its own. */
+    guestServer: guests.server(send),
     ...main, // most of the time there is only this one
     games,
     doors,
@@ -752,6 +766,7 @@ export function createApp(db: Db, cfg: Config) {
     close() {
       if (!games.size) return;
       quest.close();
+      guests.close();
       online.close();
       onlineDb.close();
       kill.close();

@@ -1040,9 +1040,23 @@ function App() {
   const [q, setQ] = useState<QuestView | null>(null);
   const [up, setUp] = useState(true);
   const [problem, setProblem] = useState('');
+  const [guest, setGuest] = useState(false);
   const check = () => {
-    api<{ in: boolean }>('/api/heroquest/status').then(
-      (v) => setInside(v.in),
+    api<{ in: boolean; guest?: boolean }>(QUEST_API + '/status').then(
+      async (v) => {
+        setGuest(!!v.guest);
+        const secret = v.guest && location.hash.slice(1);
+        if (secret) {
+          try {
+            await api(QUEST_API + '/kommen', { secret });
+            v = { ...v, in: true };
+            history.replaceState(null, '', location.pathname);
+          } catch (e) {
+            setProblem(sayError(e));
+          }
+        }
+        setInside(v.in);
+      },
       () => setTimeout(check, 2500),
     );
   };
@@ -1060,6 +1074,14 @@ function App() {
         else setProblem(sayError(e));
         return e instanceof ApiError && e.own && e.status < 500 && e.status !== 401;
       },
+    );
+  if (inside === false && guest)
+    return (
+      <div class="hq">
+        <h1>HeroQuest online</h1>
+        <p>{problem || 'Öffne den Link, den du vom DM bekommen hast.'}</p>
+        <button onClick={check}>Noch einmal versuchen</button>
+      </div>
     );
   if (inside === false) return <Join done={check} />;
   if (!inside || !q) return <p class="hq">Einen Moment …</p>;

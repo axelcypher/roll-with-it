@@ -39,6 +39,8 @@ open `/`. Browsers allow the microphone only over https (or on localhost), so pu
 | `PAID_MEMORY`          | `1`: a paid API also gets what happened before on this evening, which makes every question dearer                                                                                                               |
 | `PAID_ANTHROPIC_MODEL` | `claude-opus-5-6` (default) or `claude-sonnet-5-6`                                                                                                                                                              |
 | `PAID_OPENAI_MODEL`    | `gpt-6.3-astra` (default, no other one is accepted)                                                                                                                                                             |
+| `GUEST_URL`            | address under which friends reach HeroQuest online from outside, with https; empty = nobody does                                                                                                                |
+| `GUEST_PORT`           | port of the listener for them, 8081                                                                                                                                                                             |
 | `OIDC_ISSUER`          | issuer of an OpenID Connect provider, for example `https://auth.example.org/application/o/roll-with-it/`; switches on the sign-in with an account. Needs `PUBLIC_URL` with https                                |
 | `OIDC_CLIENT_ID`       | client at this provider, callback `PUBLIC_URL/api/lead/oidc/callback`                                                                                                                                           |
 | `OIDC_CLIENT_SECRET`   | its secret; empty for a public client                                                                                                                                                                           |
@@ -258,6 +260,20 @@ the price on the card. Weapons and armour change the dice while they are worn. T
 For every card the DM says once what it does (gold, damage, a potion, a weapon and so on); the app proposes that from the words on the
 card, and until the DM has agreed a card is only read out. Nobody is sent what lies in the pile, and a player only gets the cards that
 lie open. What the cards do is kept in `online.db` (`heroquest_card_rules`); the words and pictures stay with the cards.
+
+#### Friends from outside
+
+With `GUEST_URL` set, a second listener on `GUEST_PORT` serves the page of the players and nothing else: no page of the DM, no editor of
+cards, no helpers, no other game. Point the public address at this port only, never at 8080, with TLS in front and the `Host` header
+left as it is. The live view is a stream that must not be buffered.
+
+- The DM opens the evening (Zugfolge, "Freunde von außen"). It closes by itself after twelve hours; until then and afterwards there is
+  only a page that says so.
+- Every friend gets a link for one hero. Whoever has the link plays this hero and no other; the DM can end every link by itself, and a new
+  one for the same hero ends the old one.
+- The secret in the link has 256 bits and comes after the `#`, so it is in no log of a server. It is shown once; only its hash is kept. The
+  browser then holds it in a cookie that no script can read.
+- Nothing counts addresses, because behind a proxy all friends may have the same one.
 
 ### Cards of your own
 

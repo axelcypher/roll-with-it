@@ -209,5 +209,12 @@ export interface Seats {
   mine: string[];
   cards?: string; // another one whenever somebody has to look again at the cards
   pile?: { left: number; all: number }; // the treasures
+  only?: string; // a guest plays this hero and no other
+  guests?: GuestList; // for the DM, where there is an address from outside
+}
+/** Who may come in from outside, and until when. */
+export interface GuestList {
+  until: number; // 0 = nobody
+  invites: { id: string; hero: string; name: string; at: number; here: boolean }[];
 }
 export const seatsOf = (q: QuestView): Seats => q.table ?? { seats: {}, mine: [] };

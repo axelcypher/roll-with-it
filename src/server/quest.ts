@@ -139,6 +139,7 @@ export interface Actor {
   name: string;
   dm: boolean;
   lead: boolean;
+  hero?: string; // a guest plays this one and no other
 }
 const NOBODY: Actor = { who: '', name: '', dm: false, lead: false };
 const EVERYBODY = '*'; // steps of a helper: whoever sees that it is wrong takes it back
@@ -173,6 +174,7 @@ const seated = (figs: Fig[], { later, ...f }: Fig): Fig[] => {
 /** Put in by hand: they stay with the table, whatever is played. */
 const own = (pics: Pic[]) => pics.filter((p) => p.own);
 /** Whether a step switched to the other side of the board. */
+const MAX_UNREAD = 1_000_000; // bytes that wait for one page
 const turned = (changes: string) => changes.includes('"k":"board"');
 /** One less, or none left. */
 const taken = (bag: Good[], id: string, one: boolean) =>
@@ -391,10 +393,15 @@ export class QuestBoard {
   protected each(tell: (r: ServerResponse, a: Actor) => void) {
     for (const [res, who] of [...this.streams]) {
       const a = who();
-      if (a) tell(res, a);
+      // whoever does not read what comes must not fill the memory; a page that is still there connects again
+      if (a && res.writableLength > MAX_UNREAD) {
+        this.streams.delete(res);
+        res.destroy();
+      } else if (a) tell(res, a);
       else {
         this.streams.delete(res);
         res.end('event: bye\ndata: {}\n\n');
+        setTimeout(() => res.destroy(), 2000).unref();
       }
     }
   }
@@ -402,7 +409,12 @@ export class QuestBoard {
   stream(res: ServerResponse, who: () => Actor | null) {
     const a = who();
     if (!a) return;
-    res.writeHead(200, { ...HEADERS, 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
+    res.writeHead(200, {
+      ...HEADERS,
+      'content-type': 'text/event-stream',
+      'cache-control': 'no-store, no-transform',
+      'x-accel-buffering': 'no',
+    });
     for (const old of [...this.streams.keys()].slice(0, Math.max(0, this.streams.size - 39))) old.destroy();
     this.streams.set(res, who);
     const off = () => this.streams.delete(res);
@@ -448,11 +460,11 @@ export class QuestBoard {
   // --- what people do ---
   /** The last thing somebody may take back: their own, or what a helper read from a photo. The DM takes back anything. */
   private undoable(a: Actor) {
-    for (const s of this.db.steps(60)) {
+    for (const s of this.db.openSteps(60)) {
       if (s.changes === null) return null;
       const mine = a.dm || (a.who && s.who === a.who) || s.who === EVERYBODY;
-      if (!s.undone && s.changes !== '[]' && mine) return s;
-      if (!s.undone && turned(s.changes)) return null; // from before is about the other side of the board
+      if (s.changes !== '[]' && mine) return s;
+      if (turned(s.changes)) return null; // from before is about the other side of the board
     }
     return null;
   }

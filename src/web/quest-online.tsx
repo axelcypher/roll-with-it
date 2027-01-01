@@ -4,7 +4,7 @@ import { goals, doorsAt, onlineOf, seatsOf, stepsOf, targets, trapsAt, wayTo, wa
 import { SEARCHES, searches } from '../shared/quest-rooms.ts';
 import { type Fig, type QuestView, acts, lastAttack, nameOf, openBlow, roomAt } from '../shared/quest.ts';
 import { outcome, title } from '../shared/quest-dice.ts';
-import { useStored } from './common.ts';
+import { QUEST_API, api, sayError, useStored } from './common.ts';
 import { type Hand, nameOfCard } from '../shared/quest-cards.ts';
 import { Board } from './quest-board.tsx';
 import { Drawn, PlayCard, Shop, Spells, useHand } from './quest-cards.tsx';
@@ -213,7 +213,7 @@ export function Table({ q, up, act, problem }: { q: QuestView; up: boolean; act:
   const [to, setTo] = useState<Sq | null>(null);
   const now = onlineOf(q);
   const hand = useHand(q);
-  const { seats, mine } = seatsOf(q);
+  const { seats, mine, only } = seatsOf(q);
   const blow = openBlow(q);
   const fresh = useFresh(q, 9000);
   const own = q.figs.filter((f) => mine.includes(f.id));
@@ -242,9 +242,11 @@ export function Table({ q, up, act, problem }: { q: QuestView; up: boolean; act:
       <TrimDefs />
       <SceneShow q={q} />
       <header>
-        <a class="zurueck" href="/?spiel" aria-label="Zur Auswahl der Spiele">
-          ‹
-        </a>
+        {!only && (
+          <a class="zurueck" href="/?spiel" aria-label="Zur Auswahl der Spiele">
+            ‹
+          </a>
+        )}
         <h1>
           <Crest />
           HeroQuest<span>&nbsp;online</span>
@@ -292,7 +294,8 @@ export function Table({ q, up, act, problem }: { q: QuestView; up: boolean; act:
           </p>
         )}
         {now.pause && <p class="jetzt">Der DM macht gerade Pause.</p>}
-        {!mine.length && (
+        {only && !mine.length && <p class="jetzt">Gerade spielst du keinen Helden. Der DM kann dir deinen wieder geben.</p>}
+        {!only && !mine.length && (
           <section class="platz">
             <h2>Welchen Helden spielst du?</h2>
             <label>
@@ -431,13 +434,14 @@ export function Table({ q, up, act, problem }: { q: QuestView; up: boolean; act:
         <details>
           <summary>Mehr</summary>
           <div class="wahl">
-            {mine.length > 0 &&
+            {!only &&
+              mine.length > 0 &&
               free.map((f) => (
                 <button key={f.id} class="link" onClick={() => act({ type: 'seat', id: f.id, on: true, name })}>
                   {called(f)} auch spielen
                 </button>
               ))}
-            {own.map((f) => (
+            {(only ? [] : own).map((f) => (
               <button
                 key={f.id}
                 class="link"
@@ -450,7 +454,7 @@ export function Table({ q, up, act, problem }: { q: QuestView; up: boolean; act:
               {light ? 'Dunkle Ansicht' : 'Helle Ansicht'}
             </button>
           </div>
-          <Access q={q} />
+          {!only && <Access q={q} />}
         </details>
       </main>
     </div>
@@ -500,6 +504,89 @@ export const leftOf = (q: QuestView) => {
   const steps = now.rolled ? `${now.left} Felder` : now.walked ? 'Bewegung vorbei' : `noch nicht gewürfelt${extra}`;
   return `${steps}, ${now.acts === 1 ? 'eine Aktion' : now.acts ? `${now.acts} Aktionen` : 'keine Aktion mehr'}`;
 };
+/** Friends who are not at home: the door from outside, and a link for everybody. */
+function Friends({ q }: { q: QuestView }) {
+  const { guests } = seatsOf(q);
+  const [link, setLink] = useState<{ hero: string; url: string } | null>(null);
+  const [names, setNames] = useState<Record<string, string>>({});
+  const [problem, setProblem] = useState('');
+  if (!guests) return null;
+  const ask = (path: string, body: object) =>
+    api<{ link?: string }>(`${QUEST_API}/${path}`, body).then(
+      (v) => (setProblem(''), v),
+      (e) => (setProblem(sayError(e)), null),
+    );
+  const heroes = [...q.figs, ...q.away].filter((f) => f.side === 'held');
+  return (
+    <>
+      <h2>Freunde von außen</h2>
+      <div class="wahl">
+        <button aria-pressed={!guests.until} onClick={() => ask('abend', { on: false })}>
+          Zu
+        </button>
+        <button aria-pressed={!!guests.until} onClick={() => ask('abend', { on: true })}>
+          {guests.until
+            ? `Offen bis ${new Date(guests.until).toLocaleTimeString('de', { hour: '2-digit', minute: '2-digit' })}`
+            : 'Für zwölf Stunden öffnen'}
+        </button>
+      </div>
+      <p class="still">
+        Jeder Link gehört zu einem Helden. Wer ihn hat, spielt diesen Helden, solange offen ist. Schick ihn deshalb nur dieser Person.
+      </p>
+      {problem && (
+        <p class="warn" role="alert">
+          {problem}
+        </p>
+      )}
+      {heroes.map((f) => {
+        const i = guests.invites.find((o) => o.hero === f.id);
+        const name = (names[f.id] ?? i?.name ?? '').trim();
+        const make = async () => {
+          if (i && !confirm(`Der alte Link von ${i.name} gilt dann nicht mehr. Neuen Link machen?`)) return;
+          const v = await ask('einladen', { hero: f.id, name });
+          if (v?.link) setLink({ hero: f.id, url: v.link });
+        };
+        return (
+          <div key={f.id} class="gast">
+            <strong>{called(f)}</strong>
+            {i && (
+              <span>
+                {i.name}, {i.here ? 'ist da' : 'gerade nicht da'}
+              </span>
+            )}
+            <input
+              aria-label={`Wer spielt ${called(f)}?`}
+              placeholder="Name der Person"
+              maxLength={20}
+              value={names[f.id] ?? i?.name ?? ''}
+              onInput={(e) => setNames({ ...names, [f.id]: e.currentTarget.value })}
+            />
+            <button class="link" disabled={!name} onClick={make}>
+              {i ? 'Neuer Link' : 'Einladen'}
+            </button>
+            {i && (
+              <button
+                class="link"
+                onClick={() => confirm(`${i.name} ausladen? Der Link gilt dann nicht mehr.`) && ask('ausladen', { id: i.id })}
+              >
+                Ausladen
+              </button>
+            )}
+            {link?.hero === f.id && i && (
+              <label>
+                Der Link wird nur jetzt gezeigt
+                <input readOnly value={link.url} onFocus={(e) => e.currentTarget.select()} />
+                <button class="link" onClick={() => navigator.clipboard?.writeText(link.url)}>
+                  Kopieren
+                </button>
+              </label>
+            )}
+          </div>
+        );
+      })}
+    </>
+  );
+}
 /** The order of this round and everything the DM may change about the turns. */
 export function Turns({ q, act }: { q: QuestView; act: Act }) {
   const now = onlineOf(q);
@@ -579,6 +666,7 @@ export function Turns({ q, act }: { q: QuestView; act: Act }) {
           Alle dürfen ohne Reihenfolge ziehen
         </button>
       </div>
+      <Friends q={q} />
       <h2>Wer spielt wen?</h2>
       {heroes.map((f) => (
         <div key={f.id} class="sitz">
