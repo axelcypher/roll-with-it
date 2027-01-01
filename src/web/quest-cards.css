@@ -162,3 +162,7 @@
   overflow-y: auto;
   font-weight: 500;
 }
+.dm .stueck.an {
+  outline: 1px solid currentColor;
+  outline-offset: 2px;
+}

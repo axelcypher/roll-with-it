@@ -446,7 +446,7 @@ export function createApp(db: Db, cfg: Config) {
     },
 
     // cards of one's own, for the same people as the board
-    ...cardRoutes(db, needQuester),
+    ...cardRoutes(db, needQuester, () => online.tell()),
     ...killRoutes(kill, quester('killteam'), needer('killteam')),
     ...bowlRoutes(bowl, quester('bloodbowl'), needer('bloodbowl')),
     ...doorRoutes({

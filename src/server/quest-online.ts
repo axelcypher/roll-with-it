@@ -1,5 +1,5 @@
 /** HeroQuest online: a board of its own where the app keeps the turns. Players only move their heroes, the DM may do everything. */
-import { randomInt, randomUUID } from 'node:crypto';
+import { createHash, randomInt, randomUUID } from 'node:crypto';
 import {
   type Fig,
   type Good,
@@ -109,7 +109,11 @@ export class OnlineBoard extends QuestBoard {
     return {
       ...view,
       // nobody learns what lies in the pile, not even the DM
-      online: { ...onlineOf(this.q), deck: undefined },
+      online: {
+        ...onlineOf(this.q),
+        ...{ deck: undefined, sought: undefined },
+        wishes: onlineOf(this.q).wishes.map(({ sought: _, ...w }) => w),
+      },
       // what the monsters are about to do is for the DM
       plan: a.dm ? view.plan : null,
       dms: super.hasDm,
@@ -119,7 +123,7 @@ export class OnlineBoard extends QuestBoard {
       table: {
         seats: Object.fromEntries(all.map(([id, s]) => [id, s.name])),
         mine: a.dm ? [] : all.filter(([, s]) => s.who === a.who).map(([id]) => id),
-        cards: this.looks,
+        cards: this.cardsNow(),
         pile: { left: this.pile().length, all: this.treasures().length },
       },
     };
@@ -138,6 +142,15 @@ export class OnlineBoard extends QuestBoard {
           .filter((c) => (GAME_CARDS as readonly string[]).includes(c.kind)),
       };
     return this.deckOf.cards;
+  }
+  /** Changes with everything that a page shows of the cards, and says nothing about them. */
+  private cardsNow() {
+    const all = [
+      this.looks,
+      this.cards.map((c) => [c.id, c.rev]),
+      ...(['card_size', 'card_backs'] as const).map((k) => this.table.cardSetting(k)),
+    ];
+    return createHash('sha256').update(JSON.stringify(all)).digest('hex').slice(0, 12);
   }
   private card(id: unknown) {
     return this.cards.find((c) => c.id === id);
@@ -166,7 +179,10 @@ export class OnlineBoard extends QuestBoard {
   }
   private pile(): string[] {
     const { deck } = onlineOf(this.q);
-    return deck ? deck.filter((id) => this.card(id)) : this.unheld();
+    if (!deck) return this.unheld();
+    // the DM may have taken some of them out since it was shuffled
+    const may = this.unheld();
+    return deck.filter((id) => may.includes(id) && may.splice(may.indexOf(id), 1));
   }
   /** What somebody may look at: the DM everything, a player what lies open. */
   hand(a: Actor): Hand {
@@ -197,6 +213,36 @@ export class OnlineBoard extends QuestBoard {
       ...(e?.do === 'keep' && e.use ? { use: true } : {}),
       ...(e?.do === 'keep' && e.heal ? { heal: e.heal } : {}),
     };
+  }
+  /** After the DM has said what cards do: the same goes for those that somebody has already, and for a pile that is in play. */
+  private ruled(a: Actor, ids: string[], before: string[]) {
+    const { q } = this;
+    let touched = false;
+    const good = <T extends Good>(g: T): T => {
+      if (!g.card || !ids.includes(g.card)) return g;
+      const e = this.does[g.card]?.effect;
+      const [use, heal] = e?.do === 'keep' ? [e.use || undefined, e.heal] : [];
+      if (g.use === use && g.heal === heal) return g;
+      touched = true;
+      return { ...g, use, heal };
+    };
+    const figs = (all: Fig[]) => all.map((f) => (f.bag?.some((g) => good(g) !== g) ? { ...f, bag: f.bag.map(good) } : f));
+    const to: Partial<Quest> = {
+      ...{ figs: figs(q.figs), away: figs(q.away), loot: q.loot.map(good) },
+      items: q.items.map((i) => (i.good && good(i.good) !== i.good ? { ...i, good: good(i.good) } : i)),
+    };
+    const now = onlineOf(q);
+    if (now.deck) {
+      const more = this.treasures();
+      for (const id of before) if (more.includes(id)) more.splice(more.indexOf(id), 1);
+      const deck = [...this.pile()];
+      for (const id of more) deck.splice(this.pick(deck.length + 1), 0, id);
+      if (deck.join() !== now.deck.join()) {
+        touched = true;
+        to.online = { ...now, deck };
+      }
+    }
+    if (touched) this.step(a, 'Karten angepasst', to);
   }
   /** The next treasure for a hero; null: there is none. What the DM has not said anything about goes to the DM. */
   private draw(a: Actor, hero: Fig, more: Partial<Online>, took: Partial<Wish>): true | null {
@@ -254,8 +300,8 @@ export class OnlineBoard extends QuestBoard {
       return true;
     }
     const effect = g.card ? this.does[g.card]?.effect : undefined;
-    // one weapon at a time
-    const free = effect?.do === 'weapon' ? doffed([hero], [bare(hero, (o) => !!o.worn!.hand)])[0]! : hero;
+    // one weapon at a time, and the same card only once
+    const free = doffed([hero], [bare(hero, (o) => o.card === g.card || (effect?.do === 'weapon' && !!o.worn!.hand))])[0]!;
     const next = effect && donned(free, g, effect);
     if (!next) return 'Was das kann, hat der DM noch nicht festgelegt.';
     this.dressed = true;
@@ -433,7 +479,10 @@ export class OnlineBoard extends QuestBoard {
       case 'cardset': {
         if (!Array.isArray(op.cards) || op.cards.length > 500) return false;
         const { does } = this;
-        for (const { id, effect, n } of op.cards) {
+        const before = this.treasures();
+        for (const entry of op.cards) {
+          if (!entry || typeof entry !== 'object') return false;
+          const { id, effect, n } = entry;
           const card = this.card(id);
           if (!card) return 'Diese Karte gibt es nicht.';
           const e = effect === undefined ? does[card.id]?.effect : readEffect(card.kind, effect);
@@ -444,6 +493,11 @@ export class OnlineBoard extends QuestBoard {
         }
         this.db.set('heroquest_card_rules', JSON.stringify(does));
         this.looks++;
+        this.ruled(
+          a,
+          op.cards.filter((c) => c.effect !== undefined).map((c) => c.id),
+          before,
+        );
         this.tell();
         return true;
       }
@@ -465,7 +519,7 @@ export class OnlineBoard extends QuestBoard {
             ...now,
             wishes,
             ...(back && wish.act ? { acts: now.acts + 1, left: now.left + (wish.left ?? 0) } : {}),
-            ...(back && wish.sought ? { sought: now.sought?.filter((s) => s !== wish.sought) } : {}),
+            ...(back && wish.sought ? { sought: now.sought?.filter((s) => !wish.sought!.includes(s)) } : {}),
           },
           ...(back && wish.spell !== undefined ? { figs: q.figs.map((f) => (f.id === wish.hero ? { ...f, spells: spells(f) } : f)) } : {}),
         });
@@ -494,6 +548,7 @@ export class OnlineBoard extends QuestBoard {
       if (!own(hero.id)) return NOT_YOURS;
       if (op.type === 'spend') {
         const g = hero.bag!.find((o) => o.id === op.id)!;
+        if (!g.use) return 'Das wird nicht verbraucht.';
         // the app only knows how to heal
         if (g.card && g.text && !g.heal) this.cost = { wishes: this.wish(hero, `benutzt: ${g.name}`, { card: g.card }) };
         const done = super.apply({ type: 'spend', id: op.id }, a);
@@ -588,26 +643,28 @@ export class OnlineBoard extends QuestBoard {
       const [name, , said] = SEARCHES[op.what];
       if (op.what === 'schaetze') {
         if (!room) return 'Schätze sucht ihr nur in Räumen.';
-        const nth = `@${roomAt(q.board, ...at)}`;
+        const nth = `@${q.board}.${roomAt(q.board, ...at)}`;
         const key = hero.id + nth;
         const done = now.sought ?? [];
         if (this.treasures().length) {
-          if (done.includes(key) && !now.free) return 'In diesem Raum hast du schon nach Schätzen gesucht.';
+          if (done.includes(key)) return 'In diesem Raum hast du schon nach Schätzen gesucht.';
           const hidden = hiddenAt(q, at);
-          // what the adventure has put here comes first, and only once
+          // what the adventure has put here comes first, and the DM hears of everything only once
+          const found = [...hidden.goods, ...hidden.items.filter((i) => i.of === 'schaetze')].map((i) => `#${i.id}`);
+          const fresh = found.filter((s) => !done.includes(s));
           const own =
-            !done.some((s) => s.endsWith(nth)) &&
-            (hidden.goods.length > 0 ||
-              hidden.items.some((i) => i.of === 'schaetze') ||
-              q.rooms.some((r) => r.at && `@${roomAt(q.board, ...r.at)}` === nth && r.search.schaetze));
-          const sought = { sought: [...done, key].slice(-200) };
+            fresh.length > 0 ||
+            (!done.some((s) => s.endsWith(nth)) &&
+              q.rooms.some((r) => r.at && roomAt(q.board, ...r.at) === roomAt(q.board, ...at) && r.search.schaetze));
+          const marks = own ? [key, ...fresh] : [key];
+          const sought = { sought: [...done, ...marks].slice(-400) };
           if (!own) {
-            const drew = this.draw(a, hero, { ...spent, ...sought }, { ...took, sought: key });
+            const drew = this.draw(a, hero, { ...spent, ...sought }, { ...took, sought: marks });
             if (drew) return drew;
           }
           return this.online(a, `${hero.name} sucht nach Schätzen`, {
             ...{ ...spent, ...sought },
-            wishes: this.wish(hero, own ? 'sucht nach Schätzen' : 'sucht nach Schätzen, der Stapel ist leer', { ...took, sought: key }),
+            wishes: this.wish(hero, own ? 'sucht nach Schätzen' : 'sucht nach Schätzen, der Stapel ist leer', { ...took, sought: marks }),
           });
         }
         return this.online(a, `${hero.name} sucht nach Schätzen`, {

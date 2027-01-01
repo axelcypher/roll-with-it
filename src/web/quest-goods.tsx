@@ -106,7 +106,7 @@ export function Bag({ q, f, act }: { q: QuestView; f: Fig; act: Act }) {
   return (
     <div class="beutel">
       {(f.bag ?? []).map((g) => (
-        <div key={g.id} class="stueck">
+        <div key={g.id} class={'stueck' + (g.worn ? ' an' : '')}>
           <div>
             <button aria-expanded={open === g.id} onClick={() => setOpen(open === g.id ? '' : g.id)}>
               <Pic name={g.name} />
@@ -118,6 +118,11 @@ export function Bag({ q, f, act }: { q: QuestView; f: Fig; act: Act }) {
                 {g.text && <small>{g.text}</small>}
               </span>
             </button>
+            {g.worn && (
+              <button class="benutzen" onClick={() => act({ type: 'wear', id: f.id, good: g.id, on: false })}>
+                Ausziehen
+              </button>
+            )}
             {g.use && (
               <button class="benutzen" onClick={() => act({ type: 'spend', id: g.id })}>
                 Benutzen

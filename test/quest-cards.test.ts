@@ -82,11 +82,12 @@ test('a search for treasure draws a card, once per hero and room', (t) => {
   assert.equal(on().acts, 1);
 
   dm({ type: 'free', on: true });
+  assert.match(String(anna(seek)), /schon nach Schätzen gesucht/, 'gold does not grow in a room');
   const { hp, max } = fig('h1');
-  anna(seek);
+  dm({ type: 'deal', id: 'h1' });
   assert.equal(fig('h1').hp, hp - 2);
   assert.deepEqual(on().deck, ['trank', 'hurt'], 'it goes back into the pile');
-  anna(seek);
+  dm({ type: 'deal', id: 'h1' });
   const bag = fig('h1').bag!;
   assert.deepEqual([bag.at(-1)!.card, bag.at(-1)!.heal], ['trank', 4]);
   assert.deepEqual(view(DM).table!.pile, { left: 1, all: 3 });
@@ -114,7 +115,7 @@ test('what the DM has said nothing about is only read out, and an empty pile is 
 });
 
 test('what the adventure hides in a room comes before the pile, and only once', (t) => {
-  const { dm, anna, ben, on } = table(t, { x: card('schatz', { name: 'Beutel' }) });
+  const { dm, anna, ben, on, view } = table(t, { x: card('schatz', { name: 'Beutel' }) });
   dm({ type: 'fog', on: true });
   dm({ type: 'reveal', at: [11, 9], on: true });
   dm({ type: 'item', kind: 'schatz', at: [13, 10] });
@@ -124,6 +125,50 @@ test('what the adventure hides in a room comes before the pile, and only once', 
   dm({ type: 'turn', to: 'h2' });
   ben({ ...seek, id: 'h2' });
   assert.equal(on().wishes[0]!.text, 'zieht Beutel');
+  dm({ type: 'wishdone', id: on().wishes[0]!.id });
+  // hidden only now: it comes first again, and says nothing to the players
+  dm({ type: 'item', kind: 'schatz', at: [13, 9] });
+  dm({ type: 'away', id: 'h3', on: false });
+  dm({ type: 'set', id: 'h3', to: { at: [11, 10] } });
+  ben({ type: 'seat', id: 'h3', on: true });
+  dm({ type: 'turn', to: 'h3' });
+  ben({ ...seek, id: 'h3' });
+  assert.equal(on().wishes[0]!.text, 'sucht nach Schätzen');
+  for (const a of [ANNA, DM]) assert.equal(JSON.stringify(view(a)).includes('"sought"'), false);
+  dm({ type: 'wishdone', id: on().wishes[0]!.id, back: true });
+  assert.equal(ben({ ...seek, id: 'h3' }), true, 'it did not work, so once more');
+});
+
+test('what the DM says about a card counts for the pile in play and for what somebody has already', (t) => {
+  const { dm, anna, on, fig, view, main } = table(t, {
+    a: card('schatz', { name: 'Eins' }),
+    b: card('schatz', { name: 'Zwei' }),
+    trank: card('ausruestung', { name: 'Trank', price: '10', text: 'Hilft.' }),
+  });
+  dm({ type: 'cardset', cards: [{ id: 'a', effect: { do: 'gold', n: 5 } }] });
+  anna(seek);
+  assert.deepEqual(on().deck, ['b']);
+  dm({ type: 'cardset', cards: [{ id: 'b', n: 3 }] });
+  assert.deepEqual(on().deck, ['b', 'b', 'b']);
+  dm({ type: 'cardset', cards: [{ id: 'b', n: 0 }] });
+  assert.deepEqual([on().deck, view(DM).table!.pile], [[], { left: 0, all: 1 }]);
+  for (const cards of [[null], ['x'], [{}]]) assert.notEqual(dm({ type: 'cardset', cards }), true);
+
+  dm({ type: 'shop', on: true });
+  dm({ type: 'gold', id: 'h1', by: 100 });
+  anna({ type: 'buy', id: 'h1', card: 'trank' });
+  const id = fig('h1').bag!.at(-1)!.id;
+  assert.match(String(anna({ type: 'spend', id })), /nicht verbraucht/);
+  assert.equal(on().wishes.length, 0);
+  dm({ type: 'cardset', cards: [{ id: 'trank', effect: { do: 'keep', use: true, heal: 2 } }] });
+  const { hp } = fig('h1');
+  dm({ type: 'hp', id: 'h1', by: -3 });
+  assert.equal(anna({ type: 'spend', id }), true);
+  assert.equal(fig('h1').hp, hp - 1);
+
+  const seen = view(ANNA).table!.cards;
+  main.saveCard('trank', 1, JSON.stringify(card('ausruestung', { name: 'Trank', price: '20' })));
+  assert.notEqual(view(ANNA).table!.cards, seen, 'the page has to look again');
 });
 
 test('the shop sells for gold, and what is worn counts until it is put off or handed on', (t) => {
@@ -171,6 +216,24 @@ test('the shop sells for gold, and what is worn counts until it is put off or ha
   assert.deepEqual(values(), [attack, defend, undefined]);
   dm({ type: 'deal', id: 'h1', card: 'ring' });
   assert.match(String(wear('ring')), /noch nicht festgelegt/);
+
+  // the same thing twice counts once
+  dm({ type: 'gold', id: 'h1', by: 500 });
+  for (let i = 0; i < 2; i++) buy('helm');
+  for (const g of fig('h1').bag!.filter((o) => o.card === 'helm')) anna({ type: 'wear', id: 'h1', good: g.id, on: true });
+  assert.equal(fig('h1').defend, defend + 1);
+  // what the DM changes while a weapon is in hand belongs to the weapon
+  wear('axt');
+  dm({ type: 'set', id: 'h1', to: { attack: 1 } });
+  assert.equal(fig('h1').attack, 1);
+  const last = view(DM).undo!.id;
+  wear('axt', false);
+  assert.equal(fig('h1').attack, attack);
+  dm({ type: 'undo', id: view(DM).undo!.id });
+  dm({ type: 'undo', id: last });
+  assert.equal(fig('h1').attack, 4);
+  wear('axt', false);
+  assert.equal(fig('h1').attack, attack);
 });
 
 test('a player only gets the cards that lie open', (t) => {

@@ -30,7 +30,7 @@ export interface Wish {
   act?: boolean; // it took the action of the turn that is still going on
   left?: number; // and with it these squares
   spell?: number; // it used up this one of the spells
-  sought?: string; // as in `Online`; when it did not work, the room can be searched again
+  sought?: string[]; // as in `Online`; when it did not work, the room can be searched again. Stays on the server
   card?: string; // id of the card it is about
 }
 /** The turn of the hero in `turn`, and who comes after. */
@@ -47,7 +47,7 @@ export interface Online {
   extra?: number; // squares from the DM that come on top of the dice
   order?: string[]; // the order of every round, when the DM changed it
   deck?: string[]; // the treasures still in the pile, the next one first; stays on the server
-  sought?: string[]; // who searched which room for treasure: id of the hero, @, number of the room
+  sought?: string[]; // who searched which room for treasure (id of the hero, @, side of the board, number of the room), and # with what the DM was told of; stays on the server
   drawn?: { card: string; hero: string }; // the last card somebody drew, until the next turn
   shop?: boolean; // the heroes may buy equipment
 }
@@ -207,7 +207,7 @@ export function watchers(q: Quest, at: Sq) {
 export interface Seats {
   seats: Record<string, string>; // id of a hero: name of whoever plays it
   mine: string[];
-  cards?: number; // goes up whenever somebody has to look again what the cards do
+  cards?: string; // another one whenever somebody has to look again at the cards
   pile?: { left: number; all: number }; // the treasures
 }
 export const seatsOf = (q: QuestView): Seats => q.table ?? { seats: {}, mine: [] };

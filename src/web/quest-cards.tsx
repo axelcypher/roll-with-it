@@ -284,7 +284,7 @@ export function Piles({ q, hand, act }: { q: QuestView; hand: Hand; act: Act }) 
       <h2>Schatzkarten</h2>
       <p class="still">
         {pile.all ? `${pile.left} von ${pile.all} liegen im Stapel.` : 'Es gibt keine.'} Wer nach Schätzen sucht, zieht von selbst. Was das
-        Abenteuer in einem Raum versteckt hat, kommt zuerst.
+        Abenteuer in einem Raum versteckt hat, kommt zuerst. Neue Karten kommen beim nächsten Mischen dazu.
       </p>
       {pile.all > 0 && (
         <button class="link" onClick={() => act({ type: 'shuffle' })}>

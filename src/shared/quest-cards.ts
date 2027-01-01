@@ -128,11 +128,22 @@ export function donned(f: Fig, g: Good, e: Effect): Fig | null {
     bag: f.bag!.map((o) => (o.id === g.id ? { ...o, worn } : o)),
   };
 }
-/** What was put off, handed on or used up since `before` does no longer count. */
+/**
+ * What was put off, handed on or used up since `before` does no longer count. What the DM changes about the attack while a weapon is in
+ * hand belongs to that weapon: without it everything is as it was before.
+ */
 export function doffed(before: Fig[], after: Fig[]): Fig[] {
   let changed = false;
-  const figs = after.map((f) => {
-    const was = before.find((o) => o.id === f.id)?.bag?.filter((g) => g.worn && !f.bag?.some((o) => o.id === g.id && o.worn));
+  const figs = after.map((now) => {
+    let f = now;
+    const old = before.find((o) => o.id === f.id);
+    const by = f.attack - (old?.attack ?? f.attack);
+    const held = by ? old!.bag?.find((g) => g.worn?.hand) : undefined;
+    if (held && f.bag?.some((g) => g.id === held.id && g.worn?.attack === held.worn!.attack)) {
+      changed = true;
+      f = { ...f, bag: f.bag.map((g) => (g.id === held.id ? { ...g, worn: { ...g.worn!, attack: g.worn!.attack + by } } : g)) };
+    }
+    const was = old?.bag?.filter((g) => g.worn && !f.bag?.some((o) => o.id === g.id && o.worn));
     if (!was?.length) return f;
     changed = true;
     return was.reduce(
