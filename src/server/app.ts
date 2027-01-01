@@ -753,11 +753,13 @@ export function createApp(db: Db, cfg: Config) {
   });
   server.keepAliveTimeout = 65_000;
 
+  const guestServer = guests.server(send);
+
   return {
     server,
     guests,
     /** For friends from outside, on a port of its own. */
-    guestServer: guests.server(send),
+    guestServer,
     ...main, // most of the time there is only this one
     games,
     doors,
@@ -775,6 +777,8 @@ export function createApp(db: Db, cfg: Config) {
       ears.stop();
       server.close();
       server.closeAllConnections();
+      guestServer.close();
+      guestServer.closeAllConnections();
       for (const g of games.values()) if (g !== main) g.db.close();
       accounts?.close();
       games.clear();

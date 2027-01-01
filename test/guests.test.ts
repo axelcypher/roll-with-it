@@ -226,3 +226,34 @@ test('whoever does not read what comes is let go', async (t) => {
   }
   assert.ok(n < 5000 && res!.destroyed);
 });
+
+test('pictures are counted before they are read, and a changed one is sent anew', async (t) => {
+  const { app, out, come } = await home(t);
+  app.guests.evening(true);
+  const { jar } = await come(app.guests.invite('h1', 'Anna'));
+  const board = app.guests['board'];
+  let read = 0;
+  let data = Buffer.from('one');
+  board.pic = () => (read++, { type: 'image/png', data });
+  const look = () => out('GET', '/api/heroquest/online/bild?key=k', { cookie: jar });
+  assert.equal((await look()).text, 'one');
+  data = Buffer.from('two');
+  assert.equal((await look()).text, 'two');
+  let last = 200;
+  for (let i = 0; i < 210 && last === 200; i++) last = (await look()).status;
+  assert.equal(last, 429);
+  assert.equal(read, 200);
+  app.guests.evening(false);
+  assert.equal(app.guests['kept'].size, 0);
+  assert.equal(app.guests['ops'].looks.size, 0);
+});
+
+test('wrong links leave one line in the log, without the link', async (t) => {
+  const { app, out } = await home(t);
+  app.guests.evening(true);
+  const said = t.mock.method(console, 'warn', () => {});
+  const secret = 'x'.repeat(43);
+  for (let i = 0; i < 5; i++) assert.equal((await out('POST', '/api/heroquest/online/kommen', { body: { secret } })).status, 403);
+  assert.equal(said.mock.callCount(), 1);
+  assert.ok(!String(said.mock.calls[0]!.arguments[0]).includes(secret));
+});

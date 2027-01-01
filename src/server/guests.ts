@@ -18,6 +18,10 @@ interface Invite {
   name: string;
   at: number;
 }
+interface Spent {
+  from: number;
+  n: number;
+}
 const COOKIE = '__Host-rwi_gast';
 const EVENING_MS = 12 * 3_600_000; // it closes by itself, in case nobody thinks of it
 const MAX_INVITES = 12;
@@ -26,7 +30,7 @@ const CLOSED = `<!doctype html><html lang="de"><meta charset="utf-8"><meta name=
 const MAX_OPEN = 24; // pictures on the way to one guest
 const KEPT = 40; // pictures that all answers share
 /** So many of them in so many ms. What changes the game also goes into its history, so there is less of it. */
-const OPS = { all: { many: 40, ms: 10_000 }, steps: { many: 60, ms: 60_000 } };
+const OPS = { all: { many: 40, ms: 10_000 }, steps: { many: 60, ms: 60_000 }, looks: { many: 200, ms: 10_000 } };
 /** What a player sends. `seat` is missing: the link says who plays whom. */
 const MAY = [
   'ping',
@@ -53,9 +57,10 @@ export class Guests {
   private url: string;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private streams = new Map<string, Set<ServerResponse>>();
-  private ops = new Map<string, { from: number; n: number }>();
+  private ops = { all: new Map<string, Spent>(), steps: new Map<string, Spent>(), looks: new Map<string, Spent>() };
   private loads = new Map<string, Set<ServerResponse>>();
   private kept = new Map<string, { type: string; data: Uint8Array }>();
+  private wrong = { told: 0, n: 0 };
 
   /** `url`: where the listener is reached from outside; empty = there is none. */
   constructor(db: Db, board: OnlineBoard, url: string) {
@@ -91,6 +96,9 @@ export class Guests {
     const all = this.until ? this.invites.map((i) => i.id) : [];
     for (const [id, open] of this.loads) if (!all.includes(id)) for (const res of open) res.destroy();
     this.board.tell();
+    if (!this.until) this.kept.clear();
+    for (const was of [this.loads, this.streams, ...Object.values(this.ops)])
+      for (const id of [...was.keys()]) if (!all.includes(id)) was.delete(id);
   }
   private list(): GuestList | undefined {
     if (!this.url) return undefined;
@@ -152,7 +160,7 @@ export class Guests {
 
   // --- from outside ---
   private who(secret: string | undefined): Invite | null {
-    if (!this.until || !secret || secret.length > 100) return null;
+    if (!secret || !/^[\w-]{43}$/.test(secret) || !this.until) return null;
     const hash = sha(secret);
     return this.invites.find((i) => same(i.hash, hash)) ?? null;
   }
@@ -169,10 +177,10 @@ export class Guests {
   private busy(id: string, what: keyof typeof OPS) {
     const now = Date.now();
     const { many, ms } = OPS[what];
-    const was = this.ops.get(what + id);
+    const was = this.ops[what].get(id);
     const row = was && now - was.from < ms ? was : { from: now, n: 0 };
     row.n++;
-    this.ops.set(what + id, row);
+    this.ops[what].set(id, row);
     if (row.n > many) throw new Refused(429, 'Das ging zu schnell. Warte kurz.');
   }
   private stream(c: Ctx) {
@@ -187,15 +195,25 @@ export class Guests {
     c.res.on('close', () => mine.delete(c.res));
     this.board.stream(c.res, may);
   }
+  /** Somebody tries links: one line a minute at most, and never the link. */
+  private refused() {
+    this.wrong.n++;
+    if (Date.now() - this.wrong.told < 60_000) return;
+    console.warn(`guest: ${this.wrong.n} wrong or ended link(s) since the last line`);
+    this.wrong = { told: Date.now(), n: 0 };
+  }
   /** `key` says which one it is; the same one is in the memory only once, however many are waiting for it. */
-  private picture(c: Ctx, id: string, key: string, found: { type: string; data: Uint8Array } | null) {
-    if (!found) throw new Refused(404, 'Dieses Bild gibt es nicht.');
+  private picture(c: Ctx, id: string, key: string, find: () => { type: string; data: Uint8Array } | null) {
+    this.busy(id, 'looks');
     const open = this.loads.get(id) ?? new Set();
     this.loads.set(id, open);
     if (open.size >= MAX_OPEN) throw new Refused(429, 'Das ging zu schnell. Warte kurz.');
+    const found = find();
+    if (!found) throw new Refused(404, 'Dieses Bild gibt es nicht.');
     open.add(c.res);
     c.res.on('close', () => open.delete(c.res));
-    const p = this.kept.get(key) ?? found;
+    const had = this.kept.get(key);
+    const p = had && had.type === found.type && Buffer.compare(had.data, found.data) === 0 ? had : found; // it may have been changed since
     this.kept.set(key, p);
     for (const old of [...this.kept.keys()].slice(0, Math.max(0, this.kept.size - KEPT))) this.kept.delete(old);
     c.res.writeHead(200, { ...HEADERS, 'content-type': p.type, 'cache-control': 'private, no-store' }).end(p.data);
@@ -204,8 +222,10 @@ export class Guests {
     'GET /api/heroquest/online/status': (c) => json(c.res, 200, { in: !!this.who(cookies(c.req)[COOKIE]), guest: true }),
     'POST /api/heroquest/online/kommen': async (c) => {
       const { secret } = await readJson(c.req, 1024);
-      if (typeof secret !== 'string' || !this.who(secret))
+      if (typeof secret !== 'string' || !this.who(secret)) {
+        this.refused();
         throw new Refused(403, 'Dieser Link gilt nicht mehr. Der DM kann dir einen neuen geben.');
+      }
       json(c.res, 200, {}, { 'set-cookie': `${COOKIE}=${secret}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${60 * 86_400}` });
     },
     'GET /api/heroquest/online/live': (c) => this.stream(c),
@@ -225,13 +245,17 @@ export class Guests {
     'GET /api/heroquest/online/bild': (c) => {
       const { id } = this.guest(c);
       const key = c.url.searchParams.get('key');
-      this.picture(c, id, 'bild:' + key, key ? this.board.pic({ key }) : null);
+      this.picture(c, id, 'bild:' + key, () => (key ? this.board.pic({ key }) : null));
     },
-    'GET /api/heroquest/online/karten': (c) => json(c.res, 200, this.board.hand(this.guest(c)()!)),
+    'GET /api/heroquest/online/karten': (c) => {
+      const may = this.guest(c);
+      this.busy(may.id, 'looks');
+      json(c.res, 200, this.board.hand(may()!));
+    },
     'GET /api/heroquest/online/karten/picture': (c) => {
       const may = this.guest(c);
       const id = c.url.searchParams.get('id');
-      this.picture(c, may.id, 'karte:' + id, this.board.cardPicture(may()!, id));
+      this.picture(c, may.id, 'karte:' + id, () => this.board.cardPicture(may()!, id));
     },
   };
   /** `page` sends a file of the built app. */
