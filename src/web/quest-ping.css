@@ -1,0 +1,130 @@
+/* pointing has a colour of its own: orange is an attack, gold what is picked, cream a move */
+.hq .pings {
+  --zeig: #35e6d6;
+  pointer-events: none;
+}
+.hq .pings rect {
+  fill: #35e6d633;
+  stroke: var(--zeig);
+  stroke-width: 0.1;
+}
+.hq .pings .grund {
+  fill: none;
+  stroke: #062523;
+  stroke-width: 0.24;
+}
+.hq .pings .welle {
+  fill: none;
+  stroke: var(--zeig);
+  stroke-width: 0.14;
+  opacity: 0;
+}
+.hq .pings .nadel {
+  fill: var(--zeig);
+  stroke: #062523;
+  stroke-width: 0.1;
+  stroke-linejoin: round;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hq .pings .welle {
+    animation: ping-welle 1.5s ease-out 4;
+  }
+  .hq .pings .zwei {
+    animation-delay: 0.45s;
+  }
+  .hq .pings .nadel {
+    animation: ping-nadel 0.75s ease-in-out infinite alternate;
+  }
+}
+@keyframes ping-welle {
+  from {
+    transform: scale(0.3);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+@keyframes ping-nadel {
+  to {
+    transform: translateY(-0.3px);
+  }
+}
+
+.hq .pingtext {
+  position: absolute;
+  z-index: 3;
+  left: 12px;
+  top: 12px;
+  max-width: calc(100% - 136px);
+  display: grid;
+  justify-items: start;
+  gap: 5px;
+  pointer-events: none;
+}
+.hq .pingtext p {
+  margin: 0;
+  padding: 5px 11px;
+  border: 2px solid #35e6d6;
+  border-radius: 7px;
+  background: #062523ee;
+  color: #e2fffc;
+  font-size: 16px;
+  line-height: 1.25;
+}
+.hq .pingtext small {
+  display: block;
+  color: #a9dcd7;
+  font-size: 14px;
+}
+.hq.tv .pingtext {
+  position: fixed;
+  left: 3.5vw;
+  top: 4vh;
+  max-width: 50vw;
+}
+.hq.tv .pingtext p {
+  padding: 0.5vw 1.1vw;
+  font-size: max(20px, 1.9vw);
+}
+
+.hq .zeigen svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.hq .zeigen[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 2px #35e6d6;
+  background: #0b4a45;
+  color: #7ffbef;
+}
+.hq .brett {
+  -webkit-tap-highlight-color: transparent;
+}
+.hq .zeigt {
+  cursor: crosshair;
+}
+
+/* beside the button for the whole board */
+.dm .obenrechts {
+  position: absolute;
+  z-index: 2;
+  right: 12px;
+  top: 12px;
+  display: flex;
+  gap: 8px;
+}
+.dm .obenrechts .naeher {
+  position: static;
+}
+.dm .brett.neu .obenrechts .zeigen svg {
+  position: static;
+  aspect-ratio: auto;
+  width: 24px;
+  height: 24px;
+}

@@ -73,6 +73,7 @@ import {
   useStory,
 } from './quest-parts.tsx';
 import { BackIcon, Crest, DiceIcon, Divider, Gilt, Setting, Sign, Torch, TrimDefs } from './quest-trim.tsx';
+import { PingButton, PingMarks, PingText, pinged, usePointing } from './quest-ping.tsx';
 import { BigPicture } from './quest-pics.tsx';
 import './quest.css';
 import './quest-play.css';
@@ -330,6 +331,7 @@ function Board({
   act,
   pick,
   placed,
+  point,
 }: {
   q: QuestView;
   picked: string;
@@ -340,6 +342,7 @@ function Board({
   act: Act;
   pick: (id: string) => void;
   placed: () => void;
+  point?: (at: [number, number]) => void; // the next tap only points at a square
 }) {
   const box = useRef<HTMLDivElement>(null);
   const ground = useRef<HTMLCanvasElement>(null);
@@ -376,7 +379,7 @@ function Board({
     const [px, py] = [at.x / W, at.y / H];
     if (px < 0 || py < 0 || px >= 1 || py >= 1) return;
     const width = m.a * W;
-    if (tool === 'wahl') {
+    if (tool === 'wahl' && !point) {
       const reach = Math.max(0.75, 22 / m.a); // a finger is wider than a square
       const hit = q.figs
         .filter((f) => f.at && f.hp > 0)
@@ -397,6 +400,7 @@ function Board({
     }
     const [fx, fy] = [px * W, py * H];
     const [x, y] = [Math.min(W - 1, Math.floor(fx)), Math.min(H - 1, Math.floor(fy))];
+    if (point) return point([x, y]);
     if (tool === 'block') return act({ type: 'block', key: `${x},${y}` });
     if (tool === 'monster') return act({ type: 'add', side: 'monster', kind, at: [x, y] });
     if (tool === 'door') {
@@ -426,7 +430,7 @@ function Board({
   const lights = standing.filter((f) => f.side === 'held').map((f) => f.at);
   const maybe = q.unsure.includes(picked) ? q.maybe?.[picked] : undefined;
   return (
-    <div class={'brett' + (near ? ' nah' : '')} ref={box}>
+    <div class={'brett' + (near ? ' nah' : '') + (point ? ' zeigt' : '')} ref={box}>
       <canvas ref={ground} />
       <svg viewBox={`0 0 ${W} ${H}`} onClick={tap} role="img" aria-label="Das Spielbrett mit allen Figuren">
         <defs>
@@ -614,6 +618,7 @@ function Board({
             </g>
           );
         })}
+        <PingMarks grown={grown ? 1.45 : 1} />
       </svg>
     </div>
   );
@@ -635,6 +640,7 @@ function Screen({ q, up }: { q: QuestView; up: boolean }) {
         pick={() => {}}
         placed={() => {}}
       />
+      <PingText />
       <BigPicture q={q} />
       <SceneShow q={q} ms={7000} />
       <aside>
@@ -737,6 +743,7 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
   const [duel, setDuel] = useState<Duel>({ who: mine, foe: '' });
   const fresh = useFresh(q, 9000);
   const blow = openBlow(q);
+  const pointing = usePointing(act, mine || undefined);
   useStory(q, loud);
   const done = useDone(q.undo);
   const photos = usePhotos(q, send, fixed);
@@ -834,16 +841,19 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
       <Photo label={label} main={main} busy={moment ? busy : waiting} take={(p) => photos.take(p, moment)} />
     );
   const lens = (
-    <button class="lupe" aria-label={near ? 'Ganzes Brett' : 'Näher heran'} aria-pressed={near} onClick={() => setNear(!near)}>
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path
-          d={
-            'M10.500 17A6.500 6.500 0 1 0 10.500 4A6.500 6.500 0 0 0 10.500 17ZM15.500 15.500L21 21M7.500 10.500H13.500' +
-            (near ? '' : 'M10.500 7.500V13.500')
-          }
-        />
-      </svg>
-    </button>
+    <>
+      <PingButton on={pointing.on} flip={pointing.flip} kind="lupe" />
+      <button class="lupe" aria-label={near ? 'Ganzes Brett' : 'Näher heran'} aria-pressed={near} onClick={() => setNear(!near)}>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d={
+              'M10.500 17A6.500 6.500 0 1 0 10.500 4A6.500 6.500 0 0 0 10.500 17ZM15.500 15.500L21 21M7.500 10.500H13.500' +
+              (near ? '' : 'M10.500 7.500V13.500')
+            }
+          />
+        </svg>
+      </button>
+    </>
   );
   const help: Record<Tool, string> = {
     wahl: chosen || (thing ? thing.name || ITEMS[thing.kind]![1] : 'Tipp eine Figur an.'),
@@ -983,8 +993,10 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
               act,
             }}
             pick={select}
+            point={pointing.on ? pointing.point : undefined}
             placed={() => (thing && q.unsure.includes(picked) ? clear() : setTool('wahl'))}
           />
+          <PingText on={pointing.ask} />
           {calm ? (
             <div class="ruhig">
               <p>{help.wahl}</p>
@@ -1363,7 +1375,7 @@ function App() {
   useEffect(check, []);
   useEffect(() => {
     if (!inside) return;
-    return live<QuestView>('/api/heroquest/live' + (TV ? '?tv' : ''), { data: setQ, up: setUp, bye: () => setInside(false) });
+    return live<QuestView>('/api/heroquest/live' + (TV ? '?tv' : ''), { data: setQ, up: setUp, ping: pinged, bye: () => setInside(false) });
   }, [inside]);
   /** False: it did not get there, so it is worth trying again. */
   const send = (path: string, body: object, ms: number) =>

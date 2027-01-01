@@ -36,6 +36,7 @@ import {
 import { useStored } from './common.ts';
 
 import { BlowDice, Result, Tally, hits, useFresh } from './quest-dice.tsx';
+import { PingButton, PingText, usePointing } from './quest-ping.tsx';
 import { type Hit, QuestMap, type Sq } from './quest-map.tsx';
 import {
   Access,
@@ -269,6 +270,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
   const [lens, setLens] = useState<'' | 'zwischendurch' | 'zug'>(''); // the camera is open, and for what
   const photos = usePhotos(q, send, fixed);
   const fresh = useFresh(q, 5000);
+  const pointing = usePointing(act);
   const blow = openBlow(q);
   useStory(q, loud);
 
@@ -1724,7 +1726,10 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
         refit={String(refit)}
         sized={item && grows(item) ? item : undefined}
         resize={alter}
+        point={pointing.on ? pointing.point : undefined}
+        corner={<PingButton on={pointing.on} flip={pointing.flip} kind="naeher" />}
       >
+        <PingText on={pointing.ask} />
         <div class="melder" aria-live="polite">
           {say ? (
             <p key={say.n}>{say.text}</p>

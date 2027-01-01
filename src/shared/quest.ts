@@ -86,6 +86,13 @@ export interface Pic {
   note?: string;
   own?: boolean; // put in by hand, so it stays when another adventure begins
 }
+/** Somebody points at a square. It goes past everybody once and is kept nowhere. */
+export interface Ping {
+  id: number;
+  at: [number, number];
+  by: string;
+  covered?: boolean; // the DM pointed at what nobody else may know of: only the DM gets it
+}
 /** Whom the dice of the app favour. Only the DM ever learns of it. */
 export type Luck = 'normal' | Fig['side'];
 export type Level = 'gnädig' | 'normal' | 'gemein';
@@ -331,6 +338,7 @@ export type QuestOp =
   | { type: 'want'; want: Mind }
   | { type: 'round'; by: number }
   | { type: 'save' }
+  | { type: 'ping'; at: [number, number]; as?: string } // as: id of the player's own hero, for the name at the mark
   | { type: 'load'; id: number }
   | { type: 'dismiss' | 'reset' }
   | { type: 'accept'; plan?: string }
