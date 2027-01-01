@@ -27,6 +27,8 @@ import {
   isOpen,
   living,
   movesLeft,
+  firstTurn,
+  lastAttack,
   nextTurn,
   nameOf,
   numbered,
@@ -46,6 +48,7 @@ import {
   strikes,
   uncover,
   printed,
+  retarget,
   valuesOf,
 } from '../shared/quest.ts';
 import { SIDES_OF_BOARD, type BoardName, boardOf, isBoard } from '../shared/quest-boards.ts';
@@ -153,6 +156,17 @@ const visible = (plan: Quest['plan'], figs: Fig[]): Quest['plan'] =>
   plan?.moves.some((m) => figs.some((f) => f.id === m.id && f.hid))
     ? { ...plan, moves: plan.moves.filter((m) => !figs.some((f) => f.id === m.id && f.hid)) }
     : plan;
+/** The heroes whose turn comes after somebody, also those who sit out. */
+const later = (q: Quest, f: Fig) =>
+  [
+    ...q.figs.slice(q.figs.indexOf(f) + 1).filter((o) => o.side === 'held'),
+    ...q.away.filter((o) => o.later && !o.later.includes(f.id)),
+  ].map((o) => o.id);
+/** Back in the same place of the order. */
+const seated = (figs: Fig[], { later, ...f }: Fig): Fig[] => {
+  const at = figs.findIndex((o) => later?.includes(o.id));
+  return at < 0 ? [...figs, f] : figs.toSpliced(at, 0, f);
+};
 /** Put in by hand: they stay with the table, whatever is played. */
 const own = (pics: Pic[]) => pics.filter((p) => p.own);
 /** Whether a step switched to the other side of the board. */
@@ -438,7 +452,10 @@ export class QuestBoard {
   }
   /** Keeps what a step changed. `what` empty: nothing worth remembering. */
   private step(a: Actor, what: string, next: Partial<Quest>) {
-    if (next.figs) next = { ...next, plan: visible(next.plan === undefined ? this.q.plan : next.plan, next.figs) };
+    if (next.figs) {
+      const plan = next.plan === undefined ? this.q.plan : next.plan;
+      next = { ...next, plan: visible(plan && { ...plan, moves: this.aimed(plan.moves, next.figs) }, next.figs) };
+    }
     const to = { ...this.q, ...next };
     const changes = diff(this.q, to);
     if (what && changes.length) this.db.addStep(a.who, a.name || 'Jemand', what, JSON.stringify(changes));
@@ -565,7 +582,7 @@ export class QuestBoard {
         if (op.on !== true) {
           const back = q.away.find((f) => f.id === op.id);
           if (!back) return !!fig; // somebody was faster
-          this.step(a, `${back.name} ist wieder dabei`, { figs: [...q.figs, back], away: q.away.filter((f) => f !== back) });
+          this.step(a, `${back.name} ist wieder dabei`, { figs: seated(q.figs, back), away: q.away.filter((f) => f !== back) });
           return true;
         }
         if (!fig) return q.away.some((f) => f.id === op.id);
@@ -573,8 +590,7 @@ export class QuestBoard {
         const next = q.turn === fig.id ? nextTurn(q) : q.turn;
         this.step(a, `${fig.name} setzt aus`, {
           figs: q.figs.filter((f) => f !== fig),
-          away: [...q.away, { ...fig, at: null }],
-          plan: q.plan && { ...q.plan, moves: q.plan.moves.filter((m) => m.target !== fig.id) },
+          away: [...q.away, { ...fig, at: null, later: later(q, fig) }],
           unsure: q.unsure.filter((id) => id !== fig.id),
           turn: next,
         });
@@ -619,16 +635,28 @@ export class QuestBoard {
         const [attack, defend] = [num(op.attack, 1, MAX_DICE), num(op.defend, 0, MAX_DICE)];
         if (!fig?.hp || !foe?.hp || foe === fig || attack == null || defend == null) return false;
         const waits = openBlow(q);
+        // a second tap, or somebody else was faster: the page did not know of the last attack yet
+        if (typeof op.after === 'string') {
+          const known = lastAttack(a.dm ? q.rolls : q.rolls.filter((r) => !r.hid), fig.id);
+          if (waits?.from === fig.id || known !== op.after) return true;
+        }
         if (waits) return `Erst wehrt ${waits.name} ab.`;
         const plan = typeof op.plan === 'string' ? op.plan : undefined;
+        const planned = this.planned(fig, foe, plan);
+        if (plan !== undefined && plan === q.plan?.id && !planned) return 'Dieser Zug ist schon gemacht.';
+        // a square that is taken: the monster stays where it is, and from there it may not reach anybody
+        if (planned?.first === 'ziehen' && fig.at && fig.at.join() !== planned.to.join()) {
+          const at = this.walk([planned]).figs.find((f) => f.id === fig.id)!.at!;
+          if (at.join() !== planned.to.join() && foe.at && !strikes(q, fig, at, foe.at))
+            return `${fig.name} kommt nicht auf ${nameOf(planned.to)} und reicht von ${nameOf(at)} nicht heran. Stell die Figur um oder lass den Zug aus.`;
+        }
         // nobody but the players rolls for a hero: real dice are typed in, or somebody taps on the page of the players
         const skulls = fig.side === 'held' && op.skulls !== undefined ? num(op.skulls, 0, MAX_DICE) : undefined;
         if (skulls === null) return false;
         if (fig.side === 'held' && skulls === undefined && a.dm) return HEROES_ROLL;
         const white = skulls === undefined ? this.white(attack, 'kopf', fig.side) : Array<Face>(skulls).fill('kopf');
         if (foe.side === 'held' && defend && count(white, 'kopf')) {
-          const move = this.planned(fig, foe, plan);
-          const moved = move?.first === 'ziehen' ? this.walk([move]) : {};
+          const moved = planned?.first === 'ziehen' ? this.walk([planned]) : {};
           const blow = { id: randomUUID().slice(0, 8), from: fig.id, to: foe.id, who: fig.name, name: foe.name, white, defend, plan };
           this.step(a, `${fig.name} greift ${foe.name} an: ${count(white, 'kopf')} Treffer`, { ...moved, blow });
           return true;
@@ -1333,21 +1361,32 @@ export class QuestBoard {
     const p = this.q.plan;
     return p && p.id === plan ? p.moves.find((m) => m.id === fig.id && m.target === foe.id && !m.done) : undefined;
   }
+  /** The move a monster has used up by attacking without the plan: somebody moved it by hand, or chose another hero. */
+  private spent(fig: { id: string }, plan?: string) {
+    return plan === undefined ? this.q.plan?.moves.find((m) => m.id === fig.id && m.target && !m.done) : undefined;
+  }
+  /** Nobody aims at somebody who just fell or left. */
+  private aimed(moves: Move[], figs: Fig[]) {
+    const there = (all: Fig[], id: string) => all.some((f) => f.id === id && f.hp > 0);
+    return retarget(pub({ ...this.q, figs }), moves, (id) => there(this.q.figs, id) && !there(figs, id));
+  }
   /** Both sides have rolled: points go, and a planned move is done with it. */
   private strike(a: Actor, fig: Pick<Fig, 'id' | 'name' | 'kind' | 'hid'>, foe: Fig, white: Face[], dice: Face[], plan?: string) {
     const { q } = this;
     const lost = Math.min(foe.hp, damage(white, dice, foe.side));
     const rolls = this.rolled(a, {
-      ...{ who: fig.name, white, hid: fig.hid || foe.hid },
+      ...{ who: fig.name, from: fig.id, white, hid: fig.hid || foe.hid },
       foe: { name: foe.name, side: foe.side, dice, lost, dead: lost === foe.hp },
     });
     const hurt = (figs: Fig[]) => figs.map((f) => (f.id === foe.id ? { ...f, hp: f.hp - lost } : f));
     let next: Partial<Quest> = {};
-    const move = this.planned(fig, foe, plan);
+    const planned = this.planned(fig, foe, plan);
+    const move = planned ?? this.spent(fig, plan);
     if (move) {
       const again = SKILLS[fig.kind ?? '']?.twice && !move.hit && lost < foe.hp;
-      const moves = q.plan!.moves.map((m) => (m === move ? { ...m, ...(again ? { hit: true } : { done: true }) } : m));
-      const { figs, unsure } = this.walk([move]);
+      const marked = q.plan!.moves.map((m) => (m === move ? { ...m, ...(again ? { hit: true } : { done: true }) } : m));
+      const { figs, unsure } = planned ? this.walk([move]) : q;
+      const moves = this.aimed(marked, hurt(figs));
       next = this.over(a, moves, hurt(figs)) ? this.finish(moves, figs, unsure) : { plan: { ...q.plan!, moves }, figs, unsure };
     }
     this.step(a, told(rolls.at(-1)!), { ...next, figs: hurt(next.figs ?? q.figs), rolls, blow: null });
@@ -1358,7 +1397,7 @@ export class QuestBoard {
   }
   private nextRound(): Partial<Quest> {
     const { q } = this;
-    return { round: q.round + 1, turn: q.turn && (q.figs.find((f) => f.side === 'held' && f.hp > 0)?.id ?? '') };
+    return { round: q.round + 1, turn: q.turn && firstTurn(q.figs) };
   }
   /** Moves the figures of a plan. Whoever was moved by hand since, or finds the square taken, stays and is to be looked at. */
   private walk(moves: Move[]) {
@@ -1390,7 +1429,14 @@ export class QuestBoard {
     };
     const kraft = living(q, 'held').reduce((sum, h) => sum + h.hp, 0);
     this.db.learn('zug', q.run, { ...turn, kraft, level: q.level });
-    return { figs, unsure, plan: null, trouble: '', log: [...q.log, turn].slice(-6), ...this.nextRound() };
+    return {
+      figs,
+      unsure,
+      plan: null,
+      trouble: '',
+      log: [...q.log, turn].slice(-6),
+      ...(q.round > (q.plan?.round ?? q.round) ? {} : this.nextRound()),
+    };
   }
   /** Turns of older games after which the heroes had lost most, for the monsters to learn from. */
   private lessons() {
@@ -1580,7 +1626,7 @@ export class QuestBoard {
     this.parts = [];
   }
   private plan(by: string, moves: Move[], note = '', tell = ''): Quest['plan'] {
-    return { id: randomUUID().slice(0, 8), by, moves, note, tell };
+    return { id: randomUUID().slice(0, 8), by, moves, note, tell, round: this.q.round };
   }
   /** Nobody helps: without a photo the simple rules move the monsters, and the page says so. */
   private alone(why: string) {

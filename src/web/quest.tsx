@@ -16,6 +16,7 @@ import {
   isWall,
   nameOf,
   squareOf,
+  firstTurn,
   openBlow,
   RANKS,
   shownRank,
@@ -24,7 +25,7 @@ import { ApiError, api, live, sayError, useStored } from './common.ts';
 import { Door } from './door.tsx';
 import { paintBoard } from './paint/board.js';
 import { FACES } from './paint/faces.js';
-import { BlowDice, Dicer, type Duel, Result, hits, useFresh } from './quest-dice.tsx';
+import { BlowDice, Dicer, type Duel, Result, hits, useFresh, usual } from './quest-dice.tsx';
 import { RuleSets } from './quest-rules.tsx';
 import { NOW, topicsOf } from '../shared/quest-topics.ts';
 import { Settings, askedTopic } from './settings.tsx';
@@ -786,7 +787,7 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
   const rows = (side: Fig['side']) =>
     q.figs
       .filter((f) => f.side === side)
-      .sort((a, b) => Number(b.id === mine) - Number(a.id === mine))
+      .sort((a, b) => (q.turn ? 0 : Number(b.id === mine) - Number(a.id === mine))) // while turns are kept, the list shows their order
       .map((f) => (
         <Row
           key={f.id}
@@ -1146,7 +1147,7 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
       </div>
 
       <main>
-        {now === 'wurf' && <Dicer {...{ q, duel, setDuel, act }} top={() => show('wurf')} face={(f) => <Face name={faceOf(f)} />} />}
+        {now === 'wurf' && <Dicer {...{ q, mine, duel, setDuel, act }} top={() => show('wurf')} face={(f) => <Face name={faceOf(f)} />} />}
         {q.seen && now !== 'zug' && now !== 'wurf' && <p class="still gelesen">{q.seen}</p>}
 
         {now === 'held' && (
@@ -1154,10 +1155,7 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
             {rows('held')}
             <Away away={q.away} act={act} />
             <div class="wahl">
-              <button
-                class="link"
-                onClick={() => act({ type: 'turn', to: q.turn ? '' : (q.figs.find((f) => f.side === 'held' && f.hp > 0)?.id ?? '') })}
-              >
+              <button class="link" onClick={() => act({ type: 'turn', to: q.turn ? '' : firstTurn(q.figs) })}>
                 {q.turn ? 'Zugfolge ausblenden' : 'Zeigen, wer dran ist'}
               </button>
               <button class="link" onClick={() => act({ type: 'add', side: 'held', kind: 'Held' })}>
@@ -1287,7 +1285,10 @@ function Game({ q, up, act, send, problem }: { q: QuestView; up: boolean; act: A
             onClick={() => {
               if (now === 'wurf') return show(q.plan ? 'zug' : 'held');
               const f = q.figs.find((o) => o.id === picked && o.hp > 0);
-              dice(f ? { who: f.id, foe: '' } : { who: duel.who || mine, foe: '' });
+              const own = usual(q, mine);
+              const heroic = !!q.turn && q.turn !== 'monster';
+              // while the heroes are on, a monster somebody looked at is rather the target
+              dice(!f ? { who: own, foe: '' } : f.side === 'monster' && heroic && own ? { who: own, foe: f.id } : { who: f.id, foe: '' });
             }}
           >
             <DiceIcon />
