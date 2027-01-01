@@ -1789,3 +1789,112 @@ test('the heroes keep their order over a break, and who misses a turn is passed 
   quest.apply({ type: 'turn', to: 'next' }, ANNA);
   assert.equal(quest.state.turn, 'h3');
 });
+
+test('the whole course of a game comes over MCP, in parts, and only there', async (t) => {
+  const { post, base, cookie, op, place, state } = await start(t);
+  const call = async (args: object, key = 'Bearer key') =>
+    await post(
+      '/mcp',
+      { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'heroquest_verlauf', arguments: args } },
+      { authorization: key },
+    );
+  const ask = async (args: object) => (await call(args)).body.result.structuredContent as Json;
+  assert.equal((await call({}, 'Bearer wrong')).status, 401);
+  assert.deepEqual(await ask({}), { spiele: [] });
+
+  await place();
+  await op({ type: 'hp', id: 'h1', by: -3 });
+  await op({ type: 'round', by: 1 });
+  await op({ type: 'hp', id: 'm1', by: -1 });
+  const live = await (await fetch(base + '/api/heroquest/live', { headers: { cookie } })).body!.getReader().read();
+  const undo = JSON.parse(/^data: (.*)$/m.exec(new TextDecoder().decode(live.value))![1]!).undo.id;
+  await op({ type: 'undo', id: undo });
+  const before = state();
+  await op({ type: 'reset' });
+  await op({ type: 'hp', id: 'h1', by: -1 });
+  assert.deepEqual(before.figs.at(-1)!.hp, 1);
+
+  const { spiele } = await ask({});
+  assert.deepEqual(
+    spiele.map((s: Json) => [s.titel, s.schritte]),
+    [
+      ['Vor dem ersten Abenteuer', 7],
+      ['Neues Abenteuer', 2],
+    ],
+  );
+  const old = await ask({ spiel: spiele[0].spiel });
+  const said = old.schritte.map((s: Json) => [s.runde, ...s.aenderungen, ...(s.zurueckgenommen ? ['zurück'] : [])]);
+  // the goblin is gone from the board by now, its name is not
+  assert.deepEqual(said, [
+    [1, 'Barbar: Feld nichts → J10'],
+    [1, 'Goblin 1 dazu'],
+    [1, 'Goblin 1: Feld nichts → M10'],
+    [1, 'Tür J10/K10 offen'],
+    [1, 'Barbar: Kraft 8 → 5'],
+    [1, 'Runde 1 → 2'],
+    [2, 'Goblin 1: Kraft 1 → 0', 'zurück'],
+  ]);
+  assert.equal(old.weiter, null);
+  assert.equal(old.endstand.runde, 2);
+  assert.deepEqual(
+    old.endstand.figuren.filter((f: Json) => f.feld).map((f: Json) => [f.name, f.feld, f.kraft]),
+    [
+      ['Barbar', 'J10', 5],
+      ['Goblin 1', 'M10', 1],
+    ],
+  );
+  const now = await ask({ spiel: spiele[1].spiel });
+  assert.deepEqual([now.endstand.runde, now.endstand.figuren[0].kraft], [1, 7]);
+  assert.equal((await ask({ spiel: 999 })).status, 'unbekannt');
+});
+
+test('a long game comes in parts that fit together, with events, displays and covered figures', (t) => {
+  const { quest: board } = table(t);
+  board.apply({ type: 'mapadd', map: SCRIPT }, DM);
+  board.apply({ type: 'map', id: 1 }, DM);
+  board.apply({ type: 'event', id: 'riss' }, DM);
+  for (let i = 0; i < 400; i++) board.apply({ type: 'hp', id: 'h1', by: i % 2 ? 1 : -1 }, DM);
+  const [{ spiel, schritte }] = (board.story({}) as Json).spiele;
+  const all: Json[] = [];
+  let parts = 0;
+  for (let ab: number | null = 0; ab !== null; parts++) {
+    const part = board.story({ spiel, ab }) as Json;
+    assert.ok(JSON.stringify(part).length < 50_000);
+    assert.equal('endstand' in part, part.weiter === null);
+    all.push(...part.schritte);
+    ab = part.weiter;
+  }
+  assert.ok(parts > 1);
+  assert.equal(new Set(all.map((s) => s.id)).size, schritte);
+  assert.equal(all.length, schritte);
+  const { aenderungen } = all[1]!;
+  for (const c of [
+    'Goblin: Kraft 4 → 6',
+    'Tür J10/K10 zu',
+    'A3 gesperrt',
+    'Anzeige GEHEIM Gift: 0 → 2',
+    'Ereignis „GEHEIM Riss“ ausgelöst (1. Mal)',
+  ])
+    assert.ok(aenderungen.includes(c), c);
+  const goblin = (figs: Json[]) => figs.filter((f) => f.name === 'Goblin').map((f) => [f.feld, f.kraft, f.verteidigung, f.verdeckt]);
+  assert.deepEqual(goblin((board.story({ spiel }) as Json).anfang.figuren), [['C3', 4, 1, true]]);
+  const last = board.story({ spiel, ab: all.at(-1)!.id }) as Json;
+  assert.equal('anfang' in last, false);
+  assert.deepEqual(goblin(last.endstand.figuren), [['C3', 6, 0, true]]);
+});
+
+test('a monster that takes the number of one who is gone keeps its own name', (t) => {
+  const { quest: board } = table(t);
+  board.apply({ type: 'add', side: 'monster', kind: 'Goblin' }, DM);
+  const id = board.state.figs.at(-1)!.id;
+  board.apply({ type: 'drop', id }, DM);
+  board.apply({ type: 'add', side: 'monster', kind: 'Ork' }, DM);
+  assert.equal(board.state.figs.at(-1)!.id, id);
+  board.apply({ type: 'set', id, to: { name: 'Häuptling' } }, DM);
+  const { anfang, schritte } = board.story({ spiel: 0 }) as Json;
+  assert.equal(anfang.figuren.filter((f: Json) => f.seite === 'monster').length, 0);
+  assert.deepEqual(
+    schritte.map((s: Json) => s.aenderungen),
+    [['Goblin 1 dazu'], ['Goblin 1 weg'], ['Ork 1 dazu'], ['Ork 1: Name Ork 1 → Häuptling']],
+  );
+});

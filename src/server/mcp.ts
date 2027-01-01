@@ -85,6 +85,16 @@ const TOOLS = [
     annotations: { readOnlyHint: true },
   },
   {
+    name: 'heroquest_verlauf',
+    description:
+      'Gibt den gespeicherten Verlauf der HeroQuest-Spiele aus, zum Auswerten nach dem Spiel: jeden Schritt mit Zeit (UTC), Runde, wer ihn eingab, Text und geänderten Werten. Ändert nichts. Ohne spiel kommt die Liste der Spiele. Ein neues beginnt mit jedem aufgebauten Abenteuer und jedem geladenen Stand. Ein langer Verlauf kommt in Teilen: Steht in weiter eine Zahl, noch einmal mit ab aufrufen. Enthält alle Geheimnisse des DM, auch Verdecktes und Kommendes: nicht für die Züge der Monster benutzen und niemandem zeigen, der noch mitspielt.',
+    inputSchema: object({
+      spiel: { type: 'integer', minimum: 0, description: 'Nummer aus der Liste der Spiele' },
+      ab: { type: 'integer', minimum: 0, description: 'Ab diesem Schritt, die Zahl aus weiter' },
+    }),
+    annotations: { readOnlyHint: true },
+  },
+  {
     name: 'heroquest_antworte',
     description: `Sagt die Züge der Monster an, wenn heroquest_lies eine anfrage nennt.\n\n${QUEST_GUIDE}`,
     inputSchema: object(
@@ -471,6 +481,8 @@ export class Mcp {
       case 'heroquest_lies':
         if (a.warten === true) await this.quest?.wait(WAIT_MS, signal);
         return this.quest?.view() ?? {};
+      case 'heroquest_verlauf':
+        return this.quest?.story(a) ?? {};
       case 'heroquest_antworte':
         return this.quest?.answer(helper, a.anfrage, a) ?? {};
       case 'heroquest_abenteuer': {

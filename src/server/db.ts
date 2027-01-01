@@ -194,6 +194,25 @@ export class Db {
   steps(limit: number): StepRow[] {
     return this.db.prepare('SELECT * FROM quest_step ORDER BY id DESC LIMIT ?').all(limit) as unknown as StepRow[];
   }
+  /** Steps nothing can be taken back over: a quest was set up or an older state loaded. Oldest first. */
+  stepStarts(): { id: number; text: string }[] {
+    return this.db.prepare('SELECT id, text FROM quest_step WHERE changes IS NULL ORDER BY id').all() as ReturnType<Db['stepStarts']>;
+  }
+  /** From the step `from` on, without `to`, oldest first. */
+  stepsOf(from: number, to: number): StepRow[] {
+    return this.db.prepare('SELECT * FROM quest_step WHERE id >= ? AND id < ? ORDER BY id').all(from, to) as unknown as StepRow[];
+  }
+  stepSpan(from: number, to: number): { n: number; first: number; last: number } {
+    const get = this.db.prepare('SELECT count(*) AS n, min(at) AS first, max(at) AS last FROM quest_step WHERE id >= ? AND id < ?');
+    return get.get(from, to) as ReturnType<Db['stepSpan']>;
+  }
+  /** The state that was kept just before this step. */
+  savedBefore(step: number): string | null {
+    const get = this.db.prepare(
+      'SELECT state FROM quest_save WHERE at <= (SELECT at FROM quest_step WHERE id = ?) ORDER BY id DESC LIMIT 1',
+    );
+    return (get.get(step) as { state: string } | undefined)?.state ?? null;
+  }
   undoStep(id: number) {
     this.db.prepare('UPDATE quest_step SET undone = 1 WHERE id = ?').run(id);
   }

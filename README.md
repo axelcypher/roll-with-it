@@ -175,7 +175,9 @@ uncovers rooms and corridors, prepares monsters, doors, furniture, traps and not
 what happened. Their page shows the board, every figure and the buttons at once: tap a heart to take a point away, drag a figure to
 move it or onto an enemy to attack, tap a square, a wall or a thing to change it, pull at a corner to resize furniture, and step
 through the turn of the monsters with one button. Undo replaces questions. What is rarely needed is under "Mehr". The drawings
-around it come from `scripts/trim.py`. The server sends covered things to nobody else: not to players, not to a helper, not over MCP. An adventure
+around it come from `scripts/trim.py`. The server sends covered things to nobody else: not to players, not to a helper. The one exception is
+`heroquest_verlauf` over MCP: for looking at a game afterwards it gives every step with its time, round and changed values, secrets included, and
+needs the `API_KEY` like every tool there. An adventure
 comes in as JSON on the page of the DM or with `heroquest_abenteuer` over MCP. No quest is part of this repository.
 
 A monster whose values are not the usual ones gets a ring of gold on the page of the DM, and a crown as a boss: with three or more
