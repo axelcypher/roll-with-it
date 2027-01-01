@@ -549,7 +549,7 @@ export function Access({ q }: { q: QuestView }) {
           DM-Zugang zurücksetzen
         </button>
       )}
-      {(q.lead || q.dm) && (
+      {(q.lead || q.dm) && !q.online && (
         <>
           <h2>Feste Kamera</h2>
           <p class="still">

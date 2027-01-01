@@ -1,6 +1,10 @@
 import { useState } from 'preact/hooks';
 import './fonts.css';
 
+/** HeroQuest is played at a table or online; the pages are the same, the games are two. */
+export const ONLINE = /^\/heroquest\/online\/?$/.test(location.pathname);
+export const QUEST_PAGE = '/heroquest' + (ONLINE ? '/online' : '');
+export const QUEST_API = '/api' + QUEST_PAGE;
 export const uid = () =>
   crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
 export class ApiError extends Error {

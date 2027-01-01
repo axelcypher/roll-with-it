@@ -237,6 +237,21 @@ A camera above the board can send its pictures itself: create a key under "Mehr"
 `POST /api/heroquest/cam` with `Authorization: Bearer <key>`. With `?wann=zwischendurch`, `vorher`, `nachher` (ends the round) or `zug` it is used at once,
 otherwise it waits for the button on the phone.
 
+### HeroQuest online
+
+`/heroquest/online` is a second board for people who talk over Discord or the like and have no real board in front of them. It keeps a
+game of its own in `online.db`, beside `DATABASE_PATH`, so the board in the room and the one online never touch. Adventures, pictures,
+rule sets of your own and the code of the DM are the same for both.
+
+Everybody takes a hero and gives a name; only that person, and the DM, moves it. Turns are kept: the heroes in order, then the monsters. In a
+turn the player rolls the red dice, walks, opens doors and has one action, which is an attack, a search, a spell or disarming a trap.
+Whoever has walked and then acts has finished walking. Players roll their own defence, nothing is ever rolled for them. What the page
+cannot decide, like the effect of a spell or what a treasure is, goes to the DM as a short line to tick off.
+
+The DM can change all of it at any time: whose turn it is, the order for this round or for all, an extra turn, action or square,
+skipping somebody, a pause, or no order at all. The DM also plays the monsters, by hand or from a suggestion of the simple rules.
+Photos, the camera and the helpers belong to the board in the room.
+
 ### Cards of your own
 
 `/karten` makes cards in the look of the game, for the same people as the board: heroes with front and

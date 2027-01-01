@@ -3,6 +3,7 @@ import { type BoardName, boardOf } from './quest-boards.ts';
 import type { Face, Roll } from './quest-dice.ts';
 import { HEROES } from './quest-heroes.ts';
 import { HIRED, MORE, type Printed, SKILLS } from './quest-monsters.ts';
+import type { Online, OnlineOp, Seats } from './quest-online.ts';
 import type { RoomText, Search } from './quest-rooms.ts';
 import type { Fired, Gauge, QuestEvent } from './quest-script.ts';
 import { type State, thingOf } from './quest-objects.ts';
@@ -34,6 +35,7 @@ export interface Fig {
   gear?: string;
   bag?: Good[]; // what can be used up, handed over or put down
   spells?: { name: string; used: boolean }[];
+  reach?: 'schraeg' | 'fern' | 'beides'; // of a hero whose weapon hits more than the squares beside it; set by the DM
   later?: string[]; // ids of the heroes whose turn comes after; only of one who sits out
 }
 /** How far a monster stands out: not at all, a ring of gold, or one with a crown. */
@@ -154,6 +156,7 @@ export type QuestView = Quest & {
   maps: Adventure[]; // for the DM only
   presets: Rules[]; // for whoever may choose
   cam: number; // when the fixed camera sent its last picture
+  table?: Seats; // online only
 };
 /** An attack on a hero, waiting for the shields. Nobody but the players rolls for a hero. */
 export interface Blow {
@@ -207,6 +210,7 @@ export interface Quest {
   scene: Scene | null;
   pics: Pic[]; // for the DM only
   shown: { key: string; id?: string } | null; // on the big screen; `key` opens just this picture, just as long, `id` is for the DM only
+  online?: Online; // of a game that is played online, apart from the one at the table
   aim: string; // what the monsters are up to; for the next answer only, the page never gets it
 }
 
@@ -324,11 +328,17 @@ export const freshQuest = (): Quest => ({
   gone: [],
   flip: undefined,
   maybe: {},
+  online: undefined,
 });
 
 export type QuestOp =
+  | OnlineOp
   | { type: 'add'; side: Fig['side']; kind: string; at?: [number, number] }
-  | { type: 'set'; id: string; to: Partial<Omit<Fig, 'id' | 'side' | 'rank'>> & { rank?: Rank | null } } // rank: null = the values decide
+  | {
+      type: 'set';
+      id: string;
+      to: Partial<Omit<Fig, 'id' | 'side' | 'rank' | 'reach'>> & { rank?: Rank | null; reach?: Fig['reach'] | null };
+    } // rank: null = the values decide
   | { type: 'ability'; id: string; name: string; used: boolean } // without a name: all of them
   | { type: 'hp' | 'mind'; id: string; by: number }
   | { type: 'drop'; id: string }
@@ -395,7 +405,7 @@ export const edge = ([ax, ay]: [number, number], [bx, by]: [number, number]) =>
   ax === bx ? `h:${ax},${Math.min(ay, by)}` : `v:${Math.min(ax, bx)},${ay}`;
 export const isWall = (board: BoardName, a: [number, number], b: [number, number]) => roomAt(board, ...a) !== roomAt(board, ...b);
 const same = (a: [number, number] | null, b: [number, number] | null) => !!a && !!b && a[0] === b[0] && a[1] === b[1];
-const around = ([x, y]: [number, number]): [number, number][] =>
+export const around = ([x, y]: [number, number]): [number, number][] =>
   (
     [
       [x, y - 1],
@@ -404,7 +414,7 @@ const around = ([x, y]: [number, number]): [number, number][] =>
       [x - 1, y],
     ] as [number, number][]
   ).filter(([a, b]) => a >= 0 && a < W && b >= 0 && b < H);
-const passable = (q: Quest, a: [number, number], b: [number, number]) => !isWall(q.board, a, b) || q.doors.includes(edge(a, b));
+export const passable = (q: Quest, a: [number, number], b: [number, number]) => !isWall(q.board, a, b) || q.doors.includes(edge(a, b));
 /** Side by side, and no wall or closed door between them. */
 export const touches = (q: Quest, a: [number, number], b: [number, number]) => around(a).some((c) => same(c, b)) && passable(q, a, b);
 /** Two squares that meet at a corner, and at least one way around it is open. */
@@ -436,7 +446,8 @@ export function sees(q: Quest, a: [number, number], b: [number, number], who = '
 /** Whether a figure hits somebody on `to` when it stands on `from`. */
 export function strikes(q: Quest, f: Fig, from: [number, number], to: [number, number]): boolean {
   const s = SKILLS[f.kind ?? ''];
-  return touches(q, from, to) || (!!s?.slant && slanting(q, from, to)) || (!!s?.bow && sees(q, from, to, f.id));
+  const [slant, bow] = [s?.slant || /schraeg|beides/.test(f.reach ?? ''), s?.bow || /fern|beides/.test(f.reach ?? '')];
+  return touches(q, from, to) || (!!slant && slanting(q, from, to)) || (!!bow && sees(q, from, to, f.id));
 }
 /** Dice for an attack from here. */
 export const diceOf = (q: Quest, f: Fig, from: [number, number] | null, to: [number, number] | null) =>
@@ -444,7 +455,7 @@ export const diceOf = (q: Quest, f: Fig, from: [number, number] | null, to: [num
 export const living = (q: Quest, side: Fig['side']) =>
   q.figs.filter((f): f is Fig & { at: [number, number] } => f.side === side && !!f.at && f.hp > 0);
 
-const acts = (f: Fig) => f.side === 'held' && f.hp > 0 && !idle(f);
+export const acts = (f: Fig) => f.side === 'held' && f.hp > 0 && !idle(f);
 /** Whose turn comes next: the heroes in their order, whoever fell, sleeps or misses a turn is passed over, then the monsters. */
 export function nextTurn(q: Pick<Quest, 'turn' | 'figs'>): string {
   const at = q.figs.findIndex((f) => f.id === q.turn);

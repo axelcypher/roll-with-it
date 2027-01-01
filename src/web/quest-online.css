@@ -1,0 +1,235 @@
+/* HeroQuest online: who is on, what the hero may do, and where it may go. */
+.hq .gehbar {
+  fill: #ffe9a8;
+  fill-opacity: 0.26;
+  stroke: #ffe9a8;
+  stroke-opacity: 0.8;
+  stroke-width: 0.05;
+}
+.hq .folge {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 0;
+  overflow-x: auto;
+  list-style: none;
+}
+.hq p.folge {
+  color: var(--mut);
+}
+.hq .folge li {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 12px 3px 3px;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  line-height: 1.1;
+}
+.hq .folge .kopf {
+  width: 38px;
+  height: 38px;
+}
+.hq .folge small {
+  display: block;
+  color: var(--mut);
+  font-size: 14px;
+}
+.hq .folge .an {
+  border-color: var(--gold);
+  box-shadow: inset 0 0 0 1px var(--gold);
+  font-weight: 700;
+}
+.hq .folge .an small {
+  color: var(--gold);
+}
+.hq .folge .pause {
+  padding: 3px 14px;
+  background: var(--gold);
+  color: #2a1303;
+  font-weight: 700;
+}
+.dm header h1 {
+  white-space: nowrap;
+}
+.dm header .folge {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 2px 0;
+}
+@media (min-width: 900px) {
+  .dm header .folge {
+    margin-left: 24px;
+  }
+}
+@media (max-width: 599px) {
+  :is(.on, .dm) > header h1 span {
+    display: none;
+  }
+  .dm > header:has(.folge) {
+    flex-wrap: wrap;
+  }
+  .dm > header:has(.folge) h1 {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .dm > header:has(.folge) .link {
+    min-width: 0;
+    margin-left: 4px;
+  }
+  .dm header .folge {
+    flex: 1 0 100%;
+    padding-bottom: 6px;
+  }
+}
+
+/* the page of a player */
+.on main h2 {
+  margin-top: 18px;
+}
+.on .jetzt {
+  margin: 8px 0 2px;
+  font:
+    600 26px/1.15 Grenze,
+    serif;
+}
+.on .offen {
+  margin: 6px 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--gold);
+  background: var(--schein);
+}
+.on .zug .los,
+.on .wege button,
+.on .ende button,
+.on .platz button {
+  min-height: 50px;
+  padding: 6px 16px;
+  border: 2px solid var(--gold);
+  border-radius: 6px;
+  color: var(--gold);
+  font-weight: 700;
+  line-height: 1.15;
+}
+.on .zug .los {
+  width: 100%;
+  border-color: #ffdc94 #d97b18 #a4550d;
+  background: linear-gradient(#ffcb6b, #ee9226);
+  color: #2a1303;
+}
+.on .wege + p {
+  margin-top: 8px;
+}
+.on .wege {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.on .wege button {
+  flex: 1 1 40%;
+  border-width: 1px;
+}
+.on .wege .los {
+  flex-basis: 100%;
+}
+.on .ende {
+  margin: 18px 0 10px;
+}
+.on .ende button {
+  width: 100%;
+}
+.on .platz {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.on .platz :is(h2, p, label) {
+  grid-column: 1 / -1;
+}
+.on .platz button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+}
+.on .platz .kopf {
+  width: 46px;
+  height: 46px;
+}
+.hq.sp.on:not(.tv) main .fig {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.hq.sp.on:not(.tv) main .fig.klein {
+  min-height: 54px;
+}
+.hq.sp.on:not(.tv) main .fig.klein .kopf {
+  width: 42px;
+  height: 42px;
+}
+.on .werte {
+  margin: 8px 0;
+}
+.on details {
+  margin-top: 24px;
+}
+.on summary {
+  min-height: 44px;
+  color: var(--gold);
+  line-height: 44px;
+  cursor: pointer;
+}
+@media (min-width: 900px) {
+  .hq.sp.on:not(.tv):has(.oben) {
+    grid-template-rows: auto auto minmax(0, 1fr);
+  }
+  .on > header {
+    grid-area: 1 / 1 / 2 / 3;
+  }
+  .on > .folge {
+    grid-area: 2 / 1 / 3 / 3;
+  }
+  .hq.on .bild {
+    grid-area: 3 / 1;
+  }
+  .hq.on main {
+    grid-area: 3 / 2;
+  }
+}
+
+/* the DM */
+.dm .zugfolge ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dm .zugfolge :is(li, .sitz) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 46px;
+  border-bottom: 1px solid var(--line);
+}
+.dm .zugfolge :is(li, .sitz) > span {
+  flex: 1;
+  min-width: 0;
+}
+.dm .zugfolge li button:not(.link) {
+  width: 44px;
+  color: var(--gold);
+  font-size: 22px;
+}
+
+.on .platz input {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  margin: 4px 0 8px;
+  padding: 0 12px;
+  border: 1px solid var(--mut);
+  border-radius: 6px;
+  background: #0003;
+  color: inherit;
+  font: inherit;
+}

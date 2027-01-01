@@ -51,6 +51,7 @@ const app = createApp(db, {
   setupCode: secret('SETUP_CODE'),
   publicUrl,
   oidc: oidc(),
+  onlineFile: resolve(dirname(file), 'online.db'),
   gamesDir: resolve(dirname(file), 'games'),
   trustProxy: env.TRUST_PROXY === '1',
   modelDir: env.SPEECH_MODEL_DIR ?? '',

@@ -257,8 +257,8 @@ function readRules(raw: unknown): Rules | string {
 }
 
 export class QuestBoard {
-  private db: Db;
-  private q: Quest;
+  protected db: Db;
+  protected q: Quest;
   private saves: Save[];
   private photo = ''; // base64 of a JPEG; only in memory, and only as long as somebody works with it
   private parts: string[] = []; // the same photo in four larger pieces
@@ -320,7 +320,7 @@ export class QuestBoard {
     if (q.plan && !q.plan.id) q.plan = { ...q.plan, id: randomUUID().slice(0, 8), tell: '' };
     return q;
   }
-  private page(a: Actor): QuestView {
+  protected page(a: Actor): QuestView {
     const q = a.dm ? this.q : pub(this.q);
     const dms = this.hasDm;
     const steps = a.dm ? this.db.steps(80) : [];
@@ -370,7 +370,7 @@ export class QuestBoard {
     if (this.db.saves()[0]?.state !== state) this.db.addSave(why, state);
     this.saves = this.listSaves();
   }
-  private save(q: Partial<Quest>) {
+  protected save(q: Partial<Quest>) {
     this.q = { ...this.q, ...q };
     // a picture that was taken away leaves the big screen as well
     if (this.q.shown && !this.q.pics.some((p) => p.id === this.q.shown!.id)) this.q.shown = null;
@@ -386,7 +386,7 @@ export class QuestBoard {
       r.write(made.get(key));
     });
   }
-  private each(tell: (r: ServerResponse, a: Actor) => void) {
+  protected each(tell: (r: ServerResponse, a: Actor) => void) {
     for (const [res, who] of [...this.streams]) {
       const a = who();
       if (a) tell(res, a);
@@ -455,7 +455,7 @@ export class QuestBoard {
     return null;
   }
   /** Keeps what a step changed. `what` empty: nothing worth remembering. */
-  private step(a: Actor, what: string, next: Partial<Quest>) {
+  protected step(a: Actor, what: string, next: Partial<Quest>) {
     if (next.figs) {
       const plan = next.plan === undefined ? this.q.plan : next.plan;
       next = { ...next, plan: visible(plan && { ...plan, moves: this.aimed(plan.moves, next.figs) }, next.figs) };
@@ -554,6 +554,14 @@ export class QuestBoard {
         if (a.dm && fig.side === 'monster' && (t.rank === null || (typeof t.rank === 'string' && Object.hasOwn(RANKS, t.rank)))) {
           to.rank = t.rank ?? undefined;
           said.push(t.rank === null ? 'Ring nach den Werten' : t.rank ? `gilt als ${RANKS[t.rank]}` : 'ohne Ring');
+        }
+        if (a.dm && fig.side === 'held' && (t.reach === null || ['schraeg', 'fern', 'beides'].includes(t.reach as string))) {
+          to.reach = t.reach ?? undefined;
+          said.push(
+            { '': 'trifft nur daneben', schraeg: 'trifft auch schräg', fern: 'trifft auch fern', beides: 'trifft schräg und fern' }[
+              t.reach ?? ''
+            ],
+          );
         }
         if (!said.length) return true;
         if (to.at !== undefined) {
@@ -1245,7 +1253,7 @@ export class QuestBoard {
       counts: text(d.anzeige, 30) || undefined,
     };
   }
-  private scene(s: Omit<Scene, 'id'>): Scene {
+  protected scene(s: Omit<Scene, 'id'>): Scene {
     return { ...s, id: (this.q.scene?.id ?? 0) > Date.now() ? this.q.scene!.id + 1 : Date.now() };
   }
   private fresh(loot: Good[]) {
@@ -1293,7 +1301,7 @@ export class QuestBoard {
     return true;
   }
   /** A thing that belongs to a display moves it. */
-  private counted(i: { counts?: string }, by: number) {
+  protected counted(i: { counts?: string }, by: number) {
     return this.q.gauges.map((g) => (g.id === i.counts ? { ...g, base: g.base + by } : g));
   }
   /** A door as the DM wants it, whatever stood in that wall before. */
@@ -1306,7 +1314,7 @@ export class QuestBoard {
     this.step(a, `${kind === 'geheimtuer' ? 'Geheimtür' : 'Tür'} ${sides(key).map(nameOf).join('/')} ${said}`, next);
     return true;
   }
-  private doored(q: Quest, key: string, to: 'offen' | 'zu' | 'geheim' | 'weg') {
+  protected doored(q: Quest, key: string, to: 'offen' | 'zu' | 'geheim' | 'weg') {
     const old = q.items.find((i) => i.edge === key);
     const dark = !sides(key).some((s) => isOpen(q, s));
     const kind = to === 'geheim' ? 'geheimtuer' : (old?.kind ?? 'tuer');
@@ -1368,7 +1376,7 @@ export class QuestBoard {
   /** 0 to 5; a test puts its own dice here. */
   die = () => randomInt(6);
   /** `good` is the side that helps whoever rolls. If the DM favours a side, half of its misses and half of the hits of the other are rolled again. */
-  private white(n: number, good?: Face, side?: Fig['side']) {
+  protected white(n: number, good?: Face, side?: Fig['side']) {
     const { luck } = this.q;
     return Array.from({ length: n }, () => {
       const face = SIDES[this.die()]!;
@@ -1410,11 +1418,16 @@ export class QuestBoard {
     }
     this.step(a, told(rolls.at(-1)!), { ...next, figs: hurt(next.figs ?? q.figs), rolls, blow: null });
   }
-  private rolled(a: Actor, r: Omit<Roll, 'id' | 'at' | 'by' | 'round'>): Roll[] {
+  protected rolled(a: Actor, r: Omit<Roll, 'id' | 'at' | 'by' | 'round'>): Roll[] {
     const roll = { id: randomUUID().slice(0, 8), at: Date.now(), by: a.name, round: this.q.round, ...r };
     return [...this.q.rolls, roll].slice(-40);
   }
-  private nextRound(): Partial<Quest> {
+  /** The monsters are done. */
+  protected after(): Partial<Quest> {
+    const { q } = this;
+    return q.round > (q.plan?.round ?? q.round) ? {} : this.nextRound();
+  }
+  protected nextRound(): Partial<Quest> {
     const { q } = this;
     return { round: q.round + 1, turn: q.turn && firstTurn(q.figs) };
   }
@@ -1454,7 +1467,7 @@ export class QuestBoard {
       plan: null,
       trouble: '',
       log: [...q.log, turn].slice(-6),
-      ...(q.round > (q.plan?.round ?? q.round) ? {} : this.nextRound()),
+      ...this.after(),
     };
   }
   /** Turns of older games after which the heroes had lost most, for the monsters to learn from. */
@@ -1639,12 +1652,12 @@ export class QuestBoard {
   jpeg(id: number) {
     return this.q.shots.some((s) => s.id === id) ? this.db.shot(id) : null;
   }
-  private drop() {
+  protected drop() {
     this.job = null;
     this.photo = '';
     this.parts = [];
   }
-  private plan(by: string, moves: Move[], note = '', tell = ''): Quest['plan'] {
+  protected plan(by: string, moves: Move[], note = '', tell = ''): Quest['plan'] {
     return { id: randomUUID().slice(0, 8), by, moves, note, tell, round: this.q.round };
   }
   /** Nobody helps: without a photo the simple rules move the monsters, and the page says so. */

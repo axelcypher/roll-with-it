@@ -31,6 +31,7 @@ const PLAIN = [
   'loot',
   'pics',
   'blow',
+  'online',
 ] as const;
 const COUNTS = ['hp', 'mind', 'gold'];
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
