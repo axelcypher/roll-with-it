@@ -33,7 +33,7 @@ import {
   openBlow,
   rankOf,
 } from '../shared/quest.ts';
-import { useStored } from './common.ts';
+import { QUEST_PAGE, useStored } from './common.ts';
 
 import { BlowDice, Result, Tally, hits, useFresh } from './quest-dice.tsx';
 import { PingButton, PingText, usePointing } from './quest-ping.tsx';
@@ -85,6 +85,8 @@ import { EventCard, EventList, ScriptBar, UsesList } from './quest-script.tsx';
 import { BackIcon, BookIcon, CameraIcon, Crest, DiceIcon, Divider, Setting, Sign, SwordIcon, Torch, TrimDefs } from './quest-trim.tsx';
 import './quest.css';
 import './quest-dm.css';
+import { Order, Turns, Waits, leftOf } from './quest-online.tsx';
+import { onlineOf } from '../shared/quest-online.ts';
 import { type For, Mark, Words } from './quest-words.tsx';
 import './quest-trim.css';
 
@@ -105,7 +107,8 @@ type Panel =
   | 'geben'
   | 'dinge'
   | 'treffer'
-  | 'raum';
+  | 'raum'
+  | 'folge';
 
 const Icon = ({ d, name }: { d: string; name?: string }) => (
   <svg class={name} viewBox="0 0 24 24" aria-hidden="true">
@@ -459,7 +462,8 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
   const done = (m: Move, stay = false) => act({ type: 'done', id: m.id, plan: q.plan!.id, stay });
   const standing = heroes.filter(alive);
   const turning = q.figs.find((f) => f.id === q.turn && alive(f));
-  const following = q.figs.find((f) => f.id === nextTurn(q));
+  const queue = q.online ? onlineOf(q).queue : [];
+  const following = q.online ? q.figs.find((f) => f.id === queue.find((id) => id !== 'monster')) : q.figs.find((f) => f.id === nextTurn(q));
 
   const seen = q.figs.filter((f) => !f.hid && f.side === 'monster');
   const monsters = seen.filter((f) => f.hp || !folded.includes(f.id));
@@ -495,6 +499,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
     now?.id,
     q.turn,
     q.want,
+    onlineOf(q).wishes[0]?.id,
     blow?.id,
     news,
     fig && foes(fig).map((o) => o.by && o.o.id),
@@ -515,17 +520,20 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
     </button>
   );
   const top = (name: string, small: preact.ComponentChildren, face?: preact.ComponentChildren, right?: preact.ComponentChildren) => (
-    <div class="wen">
-      {face}
-      <p>
-        <strong>{name}</strong>
-        <small>{small}</small>
-      </p>
-      {right}
-      <button class="zu" aria-label="Schließen" onClick={() => (panel && pick ? setPanel('') : shut())}>
-        ×
-      </button>
-    </div>
+    <>
+      {q.online && <Waits q={q} act={act} look={around} />}
+      <div class="wen">
+        {face}
+        <p>
+          <strong>{name}</strong>
+          <small>{small}</small>
+        </p>
+        {right}
+        <button class="zu" aria-label="Schließen" onClick={() => (panel && pick ? setPanel('') : shut())}>
+          ×
+        </button>
+      </div>
+    </>
   );
   const goal = (f: Fig, foe: Fig) => (
     <button key={foe.id} class="ziel" aria-label={`${f.name} greift ${foe.name} an`} onClick={() => fight(f, foe)}>
@@ -650,7 +658,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
             <button class="link" onClick={() => setLight(!light)}>
               {light ? 'Dunkle Ansicht' : 'Helle Ansicht'}
             </button>
-            <a class="link" href="/heroquest?tv" target="_blank" rel="noreferrer">
+            <a class="link" href={QUEST_PAGE + '?tv'} target="_blank" rel="noreferrer">
               Für den Fernseher
             </a>
           </div>
@@ -676,13 +684,14 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
       <div class="viel">
         <Settings
           start={chapter}
-          nowFinds={NOW_DM}
+          nowFinds={q.online ? NOW_DM.filter(([l]) => l !== 'Wer führt die Monster?' && l !== 'Wer ist dran?') : NOW_DM}
           topics={topicsOf('d').map((t) => ({
             ...t,
             about: shelf[t.id]!.now,
             body: shelf[t.id]!.body,
             finds: t.finds.filter(
               ([l]) =>
+                !(q.online && l === 'Feste Kamera') &&
                 !(l === 'Fotos' && !q.shots.length) &&
                 !(l === 'Feste Kamera nehmen' && !q.cam) &&
                 !(l === 'Gelöschte Abenteuer' && !q.maps.some((m) => m.gone)) &&
@@ -691,7 +700,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
           }))}
           now={
             <>
-              <Wants q={q} act={act} />
+              {!q.online && <Wants q={q} act={act} />}
               <Levels q={q} act={act} />
               <Lucks q={q} act={act} />
               <h2>Goldener Ring</h2>
@@ -704,15 +713,19 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
                 </button>
               </div>
               <p class="still">Er zeigt Miniboss und Boss, auch den Spielern und auf dem Fernseher, aber keine Werte.</p>
-              <h2>Wer ist dran?</h2>
-              <div class="wahl">
-                <button aria-pressed={!q.turn} onClick={() => q.turn && act({ type: 'turn', to: '' })}>
-                  Nicht zeigen
-                </button>
-                <button aria-pressed={!!q.turn} onClick={() => wen && act({ type: 'turn', to: wen })}>
-                  Zeigen
-                </button>
-              </div>
+              {!q.online && (
+                <>
+                  <h2>Wer ist dran?</h2>
+                  <div class="wahl">
+                    <button aria-pressed={!q.turn} onClick={() => q.turn && act({ type: 'turn', to: '' })}>
+                      Nicht zeigen
+                    </button>
+                    <button aria-pressed={!!q.turn} onClick={() => wen && act({ type: 'turn', to: wen })}>
+                      Zeigen
+                    </button>
+                  </div>
+                </>
+              )}
             </>
           }
         />
@@ -809,6 +822,25 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
           {value('Angriff', 'attack')}
           {value('Abwehr', 'defend')}
           {f.side === 'monster' && value('Bewegung', 'move')}
+          {q.online && f.side === 'held' && (
+            <>
+              <h2>Seine Waffe trifft</h2>
+              <div class="wahl">
+                {(
+                  [
+                    [null, 'Nur daneben'],
+                    ['schraeg', 'Auch schräg'],
+                    ['fern', 'Auch fern'],
+                    ['beides', 'Schräg und fern'],
+                  ] as const
+                ).map(([reach, label]) => (
+                  <button key={label} aria-pressed={(f.reach ?? null) === reach} onClick={() => set(f, { reach })}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
           {f.side === 'held' && (
             <>
               <Count label="Gold" n={f.gold ?? 0} max={9999} step={25} set={(n, was) => act({ type: 'gold', id: f.id, by: n - was })} />
@@ -1388,9 +1420,11 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
           <button aria-pressed={loud} onClick={() => setLoud(!loud)}>
             Immer vorlesen
           </button>
-          <button class="link" disabled={photos.busy} onClick={() => photo('zwischendurch')}>
-            Foto vom Brett
-          </button>
+          {!q.online && (
+            <button class="link" disabled={photos.busy} onClick={() => photo('zwischendurch')}>
+              Foto vom Brett
+            </button>
+          )}
         </div>
       </div>
       <div class="tasten">
@@ -1433,6 +1467,29 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
 
   /** What comes next for everybody at the table. */
   const onward = () => {
+    if (q.online) {
+      const next = (
+        <button class={q.turn === 'monster' ? '' : 'los breit'} onClick={() => act({ type: 'turn', to: 'next' })}>
+          {!q.turn
+            ? 'Spiel beginnen'
+            : !queue.length
+              ? 'Nächste Runde'
+              : queue[0] === 'monster'
+                ? 'Weiter: Monster'
+                : `Weiter: ${following?.name}`}
+        </button>
+      );
+      return q.turn === 'monster' && seen.some((f) => alive(f) && f.at) ? (
+        <>
+          {next}
+          <button class="los breit" onClick={() => (shut(), act({ type: 'suggest' }))}>
+            Züge vorschlagen
+          </button>
+        </>
+      ) : (
+        next
+      );
+    }
     const monsters = (
       <button class="los breit" disabled={photos.waiting} onClick={() => (shut(), void send({}))}>
         Monster sind dran
@@ -1467,6 +1524,8 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
     <div class="tasten hinweis" role={problem || photos.left ? 'alert' : 'status'}>
       <News {...{ q, up, problem, photos, act }} />
     </div>
+  ) : q.online && onlineOf(q).wishes.length ? (
+    <Waits q={q} act={act} look={around} />
   ) : due.length ? (
     <div class="tasten hinweis" role="status">
       <p>{due.length > 1 ? `${due.length} Ereignisse fällig` : `Fällig: ${due[0]!.name}`}</p>
@@ -1519,7 +1578,13 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
         </div>
       ) : (
         <>
-          {turning && (
+          {q.online && turning && (
+            <div class="ziele">
+              <strong>{turning.name}</strong>
+              <span class="still">{leftOf(q)}</span>
+            </div>
+          )}
+          {!q.online && turning && (
             <div class="ziele">
               <strong>{turning.name}</strong>
               {did(turning) ? (
@@ -1539,14 +1604,18 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
             <button class="rund" aria-label="Würfeln" onClick={() => setPanel('wurf')}>
               <DiceIcon />
             </button>
-            <button
-              class="rund"
-              aria-label="Foto vom Brett"
-              disabled={photos.busy}
-              onClick={() => (q.want === 'hand' ? photo('zwischendurch') : setPanel('foto'))}
-            >
-              <CameraIcon />
-            </button>
+            {q.online ? (
+              <button onClick={() => setPanel('folge')}>Zugfolge</button>
+            ) : (
+              <button
+                class="rund"
+                aria-label="Foto vom Brett"
+                disabled={photos.busy}
+                onClick={() => (q.want === 'hand' ? photo('zwischendurch') : setPanel('foto'))}
+              >
+                <CameraIcon />
+              </button>
+            )}
             {onward()}
           </div>
         </>
@@ -1556,6 +1625,13 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
   const strike = (skulls?: number) => (act({ type: 'fight', ...aim!, skulls, after: lastAttack(q.rolls, aim!.id) }), shut());
   const dock = () => {
     if (panel === 'mehr') return menu();
+    if (panel === 'folge')
+      return (
+        <>
+          {top('Zugfolge', 'Alles, was du an der Reihenfolge ändern kannst')}
+          <Turns q={q} act={act} />
+        </>
+      );
     if (panel === 'arten') return kindsPanel();
     if (panel === 'wurf') return dicePanel();
     if (panel === 'treffer' && aim && striker && struck)
@@ -1687,7 +1763,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
   const lines = Number(!!hint) + Number(!!now || (!q.plan && !!turning));
   return (
     <div
-      class={['hq dm', light && 'light', busy && 'tut', ['mehr', 'ablauf', 'ereignis', 'dinge'].includes(panel) && 'gross']
+      class={['hq dm', light && 'light', busy && 'tut', ['mehr', 'ablauf', 'ereignis', 'dinge', 'folge'].includes(panel) && 'gross']
         .filter(Boolean)
         .join(' ')}
       style={`--zeilen:${lines}`}
@@ -1699,7 +1775,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
         </a>
         <h1>
           <Crest />
-          DM
+          DM{q.online && <span>&nbsp;online</span>}
         </h1>
         <div class="runde">
           <button aria-label="Eine Runde zurück" disabled={q.round < 2} onClick={() => act({ type: 'round', by: -1 })}>
@@ -1718,6 +1794,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
           <BookIcon />
           Mehr
         </button>
+        {q.online && <Order q={q} />}
       </header>
       <QuestMap
         {...{ q, square: mark, moves: left, now, whole, setWhole, tap, drop }}

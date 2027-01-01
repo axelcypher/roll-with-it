@@ -1,19 +1,19 @@
 /** Pictures for the big screen: the DM puts them in, shows one with a tap and takes it off again. */
 import { useState } from 'preact/hooks';
 import type { QuestView } from '../shared/quest.ts';
-import { api, sayError, shrink } from './common.ts';
+import { QUEST_API, api, sayError, shrink } from './common.ts';
 import type { Act } from './quest-parts.tsx';
 import { Mark } from './quest-words.tsx';
 import './quest-pics.css';
 
 const SIDE = 2560;
-const srcOf = (id: string) => `/api/heroquest/bild?id=${id}`;
+const srcOf = (id: string) => `${QUEST_API}/bild?id=${id}`;
 
 /** On the big screen, over the board. The heroes beside it stay in sight. */
 export const BigPicture = ({ q }: { q: QuestView }) =>
   q.shown && (
     <div class="grossbild">
-      <img key={q.shown.key} src={`/api/heroquest/bild?key=${q.shown.key}`} alt="Bild vom DM" />
+      <img key={q.shown.key} src={`${QUEST_API}/bild?key=${q.shown.key}`} alt="Bild vom DM" />
     </div>
   );
 
@@ -52,7 +52,7 @@ export function PicList({ q, act }: { q: QuestView; act: Act }) {
       try {
         const small = file.size < 4 * 1024 * 1024 && /^image\/(png|jpeg|webp)$/.test(file.type);
         const name = encodeURIComponent(file.name.replace(/\.[^.]*$/, ''));
-        await api(`/api/heroquest/bild?name=${name}`, undefined, {
+        await api(`${QUEST_API}/bild?name=${name}`, undefined, {
           method: 'POST',
           body: small ? file : await shrink(file, SIDE),
           signal: AbortSignal.timeout(60_000),

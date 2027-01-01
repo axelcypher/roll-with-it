@@ -365,3 +365,42 @@ export class Db {
     return [...by].map(([helper, ms]) => ({ helper, count: ms.length, ms: ms.sort((a, b) => a - b)[ms.length >> 1]! }));
   }
 }
+
+/** HeroQuest online has a file of its own, so that nothing it does touches the game at the table. Adventures, their pictures and rules of one's own are the same for both. */
+export class OnlineDb extends Db {
+  private table: Db;
+
+  constructor(file: string, table: Db) {
+    super(file);
+    this.table = table;
+  }
+  override get(key: string) {
+    // who is the DM is asked at the table, never written from here
+    return key === 'heroquest_rules' || key === 'heroquest_dm' ? this.table.get(key) : super.get(key);
+  }
+  override set(key: string, value: string) {
+    if (key === 'heroquest_rules') this.table.set(key, value);
+    else super.set(key, value);
+  }
+  override addMap(name: string, json: string) {
+    this.table.addMap(name, json);
+  }
+  override maps() {
+    return this.table.maps();
+  }
+  override map(id: number) {
+    return this.table.map(id);
+  }
+  override setMap(name: string, to: { minutes?: number | null; gone?: number }) {
+    this.table.setMap(name, to);
+  }
+  override renameMap(name: string, to: string) {
+    this.table.renameMap(name, to);
+  }
+  override addQuestPicture(id: string, type: string, data: Uint8Array) {
+    this.table.addQuestPicture(id, type, data);
+  }
+  override questPicture(id: string) {
+    return this.table.questPicture(id);
+  }
+}

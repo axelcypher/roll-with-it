@@ -10,7 +10,7 @@ import { type Auth, Limiter, addressKeys, hashed, same, sha } from './auth.ts';
 import { BOARD_NAMES, BOARDS, type Board } from '../shared/doors.ts';
 import { cardRoutes } from './cards.ts';
 import { Doors, doorRoutes, splitDoors } from './doors.ts';
-import type { Db } from './db.ts';
+import { type Db, OnlineDb } from './db.ts';
 import { Ears } from './ears.ts';
 import type { post } from './events.ts';
 import { type Game, createGame } from './game.ts';
@@ -19,6 +19,7 @@ import { KillTable, killRoutes } from './kill.ts';
 import { Oidc, type OidcConfig, OidcError, SIGN_IN_MS } from './oidc.ts';
 import type { PaidConfig } from './paid.ts';
 import { type Actor, PARTS, QuestBoard } from './quest.ts';
+import { OnlineBoard } from './quest-online.ts';
 import { MAX_ADVENTURE, MAX_PIC } from './quest-pics.ts';
 import { type Ctx, HEADERS, type Handler, Refused, body, cookies, json, readJson } from './web.ts';
 
@@ -36,6 +37,7 @@ export interface Config {
   clientHeader: string;
   paid?: PaidConfig; // missing = no paid API
   oidc?: OidcConfig; // missing = sign-in with the code only
+  onlineFile?: string; // HeroQuest online; without one it is gone with the process
   gamesDir: string; // where the games of the accounts lie; used with `oidc` only
   send?: typeof post;
 }
@@ -118,6 +120,8 @@ export function createApp(db: Db, cfg: Config) {
     return [db.get('join')!, ...codes];
   });
   const quest = new QuestBoard(db);
+  const onlineDb = new OnlineDb(cfg.onlineFile ?? ':memory:', db);
+  const online = new OnlineBoard(onlineDb);
   const kill = new KillTable(db);
   const bowl = new BowlBoard(db);
   const main = createGame(db, cfg, ears, '', !!accounts, { mcp, helpElsewhere: helpElsewhere(''), quest, bowl });
@@ -303,6 +307,39 @@ export function createApp(db: Db, cfg: Config) {
   const isMoment = (v: unknown): v is 'vorher' | 'nachher' | 'zwischendurch' => v === 'vorher' || v === 'nachher' || v === 'zwischendurch';
   const isJpeg = (v: unknown): v is string => typeof v === 'string' && /^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(v);
 
+  /** What the board at the table and the one online have in common. */
+  const boardRoutes = (path: string, board: QuestBoard): Record<string, Handler> => ({
+    [`GET ${path}/live`]: (c) => board.stream(c.res, needQuester(c)),
+    [`POST ${path}/op`]: async (c) => {
+      const may = needQuester(c);
+      const op = await readJson(c.req, may()?.dm ? MAX_ADVENTURE : 256 * 1024);
+      const actor = may();
+      if (!actor) throw new Refused(401, 'Bitte neu anmelden.');
+      const done = board.apply(op, actor);
+      if (done !== true) throw new Refused(400, done || 'Das ging nicht.');
+      json(c.res, 200, {});
+    },
+    // pictures for the big screen: with ?key= whoever sits here gets the one that is shown, everything else only the DM
+    [`GET ${path}/bild`]: (c) => {
+      const actor = needQuester(c)();
+      const [key, id] = [c.url.searchParams.get('key'), c.url.searchParams.get('id')];
+      const p = key ? board.pic({ key }) : actor?.dm ? board.pic({ id }) : null;
+      if (!p) throw new Refused(404, 'Dieses Bild gibt es nicht.');
+      c.res.writeHead(200, { ...HEADERS, 'content-type': p.type, 'cache-control': key ? 'no-store' : 'private, max-age=86400' });
+      c.res.end(p.data);
+    },
+    [`POST ${path}/bild`]: async (c) => {
+      const may = needQuester(c);
+      if (!may()?.dm) throw new Refused(403, 'Das kann nur der DM.');
+      const data = await body(c.req, MAX_PIC);
+      const actor = may();
+      if (!actor?.dm) throw new Refused(401, 'Bitte neu anmelden.');
+      const why = board.addPic(actor, c.url.searchParams.get('name'), data);
+      if (why) throw new Refused(400, why);
+      json(c.res, 200, {});
+    },
+  });
+
   // --- routes ---
   const routes: Record<string, Handler> = {
     'GET /health': (c) => json(c.res, 200, { status: 'ok', version: cfg.version }),
@@ -313,16 +350,6 @@ export function createApp(db: Db, cfg: Config) {
 
     // HeroQuest
     'GET /api/heroquest/status': (c) => json(c.res, 200, { in: !!quester('heroquest')(c) }),
-    'GET /api/heroquest/live': (c) => quest.stream(c.res, needQuester(c)),
-    'POST /api/heroquest/op': async (c) => {
-      const may = needQuester(c);
-      const op = await readJson(c.req, may()?.dm ? MAX_ADVENTURE : 256 * 1024);
-      const actor = may();
-      if (!actor) throw new Refused(401, 'Bitte neu anmelden.');
-      const done = quest.apply(op, actor);
-      if (done !== true) throw new Refused(400, done || 'Das ging nicht.');
-      json(c.res, 200, {});
-    },
     'POST /api/heroquest/ask': async (c) => {
       const may = needQuester(c);
       const { photo: sent = '', parts = [], when, key, cam } = await readJson(c.req, 16 * 1024 * 1024);
@@ -407,25 +434,9 @@ export function createApp(db: Db, cfg: Config) {
       c.res.writeHead(200, { ...HEADERS, 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=86400' }).end(jpeg);
     },
 
-    // pictures for the big screen: with ?key= whoever sits here gets the one that is shown, everything else only the DM
-    'GET /api/heroquest/bild': (c) => {
-      const actor = needQuester(c)();
-      const [key, id] = [c.url.searchParams.get('key'), c.url.searchParams.get('id')];
-      const p = key ? quest.pic({ key }) : actor?.dm ? quest.pic({ id }) : null;
-      if (!p) throw new Refused(404, 'Dieses Bild gibt es nicht.');
-      c.res.writeHead(200, { ...HEADERS, 'content-type': p.type, 'cache-control': key ? 'no-store' : 'private, max-age=86400' });
-      c.res.end(p.data);
-    },
-    'POST /api/heroquest/bild': async (c) => {
-      const may = needQuester(c);
-      if (!may()?.dm) throw new Refused(403, 'Das kann nur der DM.');
-      const data = await body(c.req, MAX_PIC);
-      const actor = may();
-      if (!actor?.dm) throw new Refused(401, 'Bitte neu anmelden.');
-      const why = quest.addPic(actor, c.url.searchParams.get('name'), data);
-      if (why) throw new Refused(400, why);
-      json(c.res, 200, {});
-    },
+    ...boardRoutes('/api/heroquest', quest),
+    // the game that is played online; who the DM is counts for both
+    ...boardRoutes('/api/heroquest/online', online),
 
     // cards of one's own, for the same people as the board
     ...cardRoutes(db, needQuester),
@@ -674,9 +685,11 @@ export function createApp(db: Db, cfg: Config) {
         ? '/index.html'
         : /^\/(leitung|uebung|heroquest|karten|killteam|bloodbowl)\/?$/.test(c.url.pathname)
           ? c.url.pathname.replace(/\/?$/, '.html')
-          : BOARDS.some((g) => c.url.pathname.replace(/\/$/, '') === `/${g}/leitung`)
-            ? '/spielleitung.html'
-            : c.url.pathname;
+          : /^\/heroquest\/online\/?$/.test(c.url.pathname)
+            ? '/heroquest.html'
+            : BOARDS.some((g) => c.url.pathname.replace(/\/$/, '') === `/${g}/leitung`)
+              ? '/spielleitung.html'
+              : c.url.pathname;
     let name: string;
     try {
       name = decodeURIComponent(path);
@@ -732,6 +745,8 @@ export function createApp(db: Db, cfg: Config) {
     close() {
       if (!games.size) return;
       quest.close();
+      online.close();
+      onlineDb.close();
       kill.close();
       bowl.close();
       for (const g of games.values()) g.close();

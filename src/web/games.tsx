@@ -157,6 +157,9 @@ export function Games() {
           </a>
         ))}
       </nav>
+      <a class="link" href="/heroquest/online">
+        HeroQuest online spielen
+      </a>
       <a class="link" href="/karten">
         Eigene Karten für HeroQuest
       </a>
