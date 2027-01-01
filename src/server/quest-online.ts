@@ -22,6 +22,7 @@ import {
 } from '../shared/quest.ts';
 import {
   type Online,
+  type Seats,
   type Wish,
   advance,
   doorsAt,
@@ -83,6 +84,21 @@ export class OnlineBoard extends QuestBoard {
   private get seats(): Record<string, Seat> {
     return JSON.parse(this.db.get('heroquest_seats') ?? '{}');
   }
+  guests: () => Seats['guests'] = () => undefined;
+  isHero(id: string) {
+    return [...this.q.figs, ...this.q.away].some((f) => f.id === id && f.side === 'held');
+  }
+  /** A hero for somebody who was invited, whoever had it before. */
+  reserve(id: string, who: string, name: string) {
+    this.db.set('heroquest_seats', JSON.stringify({ ...this.seats, [id]: { who, name } }));
+    this.tell();
+  }
+  release(id: string, who: string) {
+    const { seats } = this;
+    if (seats[id]?.who !== who) return;
+    delete seats[id];
+    this.db.set('heroquest_seats', JSON.stringify(seats));
+  }
   private seat(a: Actor, id: string, on: boolean, called = ''): boolean | string {
     const { seats } = this;
     const hero = [...this.q.figs, ...this.q.away].find((f) => f.id === id && f.side === 'held');
@@ -124,6 +140,8 @@ export class OnlineBoard extends QuestBoard {
         seats: Object.fromEntries(all.map(([id, s]) => [id, s.name])),
         mine: a.dm ? [] : all.filter(([, s]) => s.who === a.who).map(([id]) => id),
         cards: this.cardsNow(),
+        ...(a.hero ? { only: a.hero } : {}),
+        ...(a.dm ? { guests: this.guests() } : {}),
         pile: { left: this.pile().length, all: this.treasures().length },
       },
     };

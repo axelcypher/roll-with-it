@@ -52,6 +52,7 @@ const app = createApp(db, {
   publicUrl,
   oidc: oidc(),
   onlineFile: resolve(dirname(file), 'online.db'),
+  guestUrl: env.GUEST_URL,
   gamesDir: resolve(dirname(file), 'games'),
   trustProxy: env.TRUST_PROXY === '1',
   modelDir: env.SPEECH_MODEL_DIR ?? '',
@@ -66,6 +67,10 @@ if (!secret('SETUP_CODE') && !app.auth.isSetUp && !(app.auth.owner && env.OIDC_I
 app.ears.prepare();
 const port = Number(env.PORT) || 8080;
 app.server.listen(port, () => console.log(`Roll with It on port ${port}`));
+if (env.GUEST_URL) {
+  const guestPort = Number(env.GUEST_PORT) || 8081;
+  app.guestServer.listen(guestPort, () => console.log(`HeroQuest online for guests on port ${guestPort}`));
+}
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const)
   process.on(signal, () => {

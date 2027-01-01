@@ -139,6 +139,7 @@ export interface Actor {
   name: string;
   dm: boolean;
   lead: boolean;
+  hero?: string; // a guest plays this one and no other
 }
 const NOBODY: Actor = { who: '', name: '', dm: false, lead: false };
 const EVERYBODY = '*'; // steps of a helper: whoever sees that it is wrong takes it back
