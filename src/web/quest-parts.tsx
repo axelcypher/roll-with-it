@@ -929,3 +929,48 @@ export function History({ q }: { q: QuestView }) {
     </>
   );
 }
+
+export const Count = ({
+  label,
+  n,
+  min = 0,
+  max = 20,
+  step = 1,
+  set,
+}: {
+  label: string;
+  n: number;
+  min?: number;
+  max?: number;
+  step?: number;
+  set: (n: number, was: number) => void;
+}) => {
+  // taps that are faster than the server count from what is shown, not from what it knows
+  const [ahead, setAhead] = useState<number | null>(null);
+  const now = ahead ?? n;
+  useEffect(() => {
+    if (ahead === null) return;
+    if (ahead === n) return setAhead(null);
+    const t = setTimeout(() => setAhead(null), 1500);
+    return () => clearTimeout(t);
+  }, [ahead, n]);
+  const to = (next: number) => next !== now && (setAhead(next), set(next, now));
+  return (
+    <div class="zahl">
+      <span>{label}</span>
+      <button aria-label={`${label}: weniger`} data-oft disabled={now <= min} onClick={() => to(Math.max(min, now - step))}>
+        −
+      </button>
+      <Field
+        aria-label={label}
+        type="number"
+        inputMode="numeric"
+        value={String(now)}
+        send={(v) => v !== '' && Number.isInteger(Number(v)) && to(Math.max(min, Math.min(max, Number(v))))}
+      />
+      <button aria-label={`${label}: mehr`} data-oft disabled={now >= max} onClick={() => to(Math.min(max, now + step))}>
+        +
+      </button>
+    </div>
+  );
+};

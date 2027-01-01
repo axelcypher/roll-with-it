@@ -1,0 +1,168 @@
+.hq .spielkarte {
+  display: block;
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  line-height: 0;
+}
+.hq .spielkarte canvas,
+.grosskarte canvas {
+  display: block;
+  width: 100%;
+  border-radius: 5px;
+  box-shadow: 0 2px 8px #0009;
+}
+.hq .kartentext {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.grosskarte {
+  box-sizing: border-box;
+  width: min(420px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  padding: 12px;
+  overflow-y: auto;
+  border: 0;
+  border-radius: 10px;
+  background: #21130f;
+  color: #f3e6c4;
+  font-size: 18px;
+  line-height: 1.35;
+}
+.grosskarte::backdrop {
+  background: #000b;
+}
+.grosskarte p {
+  white-space: pre-line;
+}
+.grosskarte button {
+  width: 100%;
+  min-height: 48px;
+  border: 1.5px solid currentColor;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+}
+.hq .gezogen {
+  display: flex;
+  gap: 14px;
+  align-items: start;
+  margin: 10px 0;
+}
+.hq .gezogen > div {
+  min-width: 0;
+}
+.hq .gezogen .spielkarte {
+  width: 130px;
+}
+.hq .gezogen p:first-child {
+  margin: 0 0 6px;
+}
+.hq .stueck > div:first-child > button.spielkarte {
+  display: block;
+  flex: none;
+  width: 46px;
+}
+.hq .stueck > div:first-child > .spielkarte + button {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 52px;
+  text-align: left;
+}
+.hq .stueck.an strong::after {
+  content: ' (in Gebrauch)';
+  color: var(--gold);
+}
+.hq .zauberhand,
+.hq .auslage {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 10px;
+  margin: 8px 0;
+}
+.hq .auslage {
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+}
+.hq :is(.zauberhand, .auslage) .spielkarte {
+  width: 100%;
+}
+.hq .zauberhand .weg canvas {
+  opacity: 0.45;
+}
+.hq .auslage .benutzen {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 6px;
+  border: 1.5px solid currentColor;
+  border-radius: 8px;
+  font-weight: 700;
+}
+.hq .auslage .benutzen:disabled {
+  opacity: 0.45;
+}
+.hq .stapel ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hq .stapel li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.hq .stapel li > button:first-child {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  min-height: 52px;
+  padding: 4px 0;
+  text-align: left;
+}
+.hq .stapel li > .viel {
+  flex: 1 0 100%;
+  max-height: none;
+}
+.hq .stapel summary {
+  min-height: 44px;
+  color: var(--gold);
+  line-height: 44px;
+  cursor: pointer;
+}
+.hq .stapel input:not([type='number']) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 12px;
+  border: 1px solid var(--mut);
+  border-radius: 6px;
+  background: #0003;
+  color: inherit;
+  font: inherit;
+}
+.hq .stapel a {
+  color: var(--gold);
+}
+.dm .wunsch {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  background: #3a2413;
+}
+.dm .wunsch small {
+  display: block;
+  max-height: 6.5em;
+  overflow-y: auto;
+  font-weight: 500;
+}
+.dm .stueck.an {
+  outline: 1px solid currentColor;
+  outline-offset: 2px;
+}

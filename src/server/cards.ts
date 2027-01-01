@@ -9,8 +9,11 @@ const MAX_CARDS = 500;
 const MAX_PILES = 100;
 const MAX_PICTURE = 12 * 1024 * 1024;
 
-/** `need` refuses whoever may not come in, and gives a check for after the body of the request has arrived. */
-export function cardRoutes(db: Db, need: (c: Ctx) => () => unknown): Record<string, Handler> {
+/**
+ * `need` refuses whoever may not come in, and gives a check for after the body of the request has arrived. `changed` tells the pages that
+ * show cards.
+ */
+export function cardRoutes(db: Db, need: (c: Ctx) => () => unknown, changed = () => {}): Record<string, Handler> {
   const size = (): Size => {
     try {
       return readSize(JSON.parse(db.get('card_size') ?? '{}')) ?? SIZE;
@@ -43,22 +46,26 @@ export function cardRoutes(db: Db, need: (c: Ctx) => () => unknown): Record<stri
         if (db.cards().length >= MAX_CARDS) throw new Refused(409, `Mehr als ${MAX_CARDS} Karten gehen nicht.`);
         const id = randomUUID();
         db.addCard(id, JSON.stringify(card));
+        changed();
         return json(c.res, 200, { id, rev: 1 });
       }
       const [id, rev] = [String(v.id), Number(v.rev)];
       if (!db.saveCard(id, rev, JSON.stringify(card))) throw new Refused(409, 'Diese Karte wurde inzwischen woanders geändert.');
+      changed();
       json(c.res, 200, { id, rev: rev + 1 });
     },
     /** A card that was taken away stays in the database and can come back. */
     'POST /api/karten/gone': async (c) => {
       const v = await inside(c, () => readJson(c.req));
       if (!db.cardGone(String(v.id), v.gone === true)) throw new Refused(404, 'Diese Karte gibt es nicht.');
+      changed();
       json(c.res, 200, {});
     },
     'POST /api/karten/size': async (c) => {
       const next = readSize(await inside(c, () => readJson(c.req)));
       if (!next) throw new Refused(400, 'Die Breite muss zwischen 40 und 100 mm liegen, die Höhe zwischen 55 und 150 mm.');
       db.set('card_size', JSON.stringify(next));
+      changed();
       json(c.res, 200, next);
     },
     /** The picture on the back of all cards of one pile; without one the back is the drawn one again. */
@@ -71,6 +78,7 @@ export function cardRoutes(db: Db, need: (c: Ctx) => () => unknown): Record<stri
       if (picture && all.length >= MAX_PILES) throw new Refused(409, `Mehr als ${MAX_PILES} Rückseiten gehen nicht.`);
       if (picture) all.push([pile, { picture, view }]);
       db.set('card_backs', JSON.stringify(Object.fromEntries(all)));
+      changed();
       json(c.res, 200, {});
     },
     'POST /api/karten/picture': async (c) => {

@@ -288,7 +288,8 @@ test('a hero belongs to one player until the DM makes it free', (t) => {
   const { dm, anna, ben, view } = table(t);
   assert.match(String(ben({ type: 'seat', id: 'h1', on: true })), /schon Anna/);
   assert.match(String(ben({ type: 'seat', id: 'h1', on: false })), /nicht dein Held/);
-  assert.deepEqual([view(ANNA).table, view(BEN).table!.mine], [{ seats: { h1: 'Anna', h2: 'Ben' }, mine: ['h1'] }, ['h2']]);
+  assert.deepEqual(view(ANNA).table!.seats, { h1: 'Anna', h2: 'Ben' });
+  assert.deepEqual([view(ANNA).table!.mine, view(BEN).table!.mine], [['h1'], ['h2']]);
   dm({ type: 'seat', id: 'h1', on: false });
   ben({ type: 'seat', id: 'h1', on: true });
   assert.deepEqual(view(BEN).table!.mine, ['h2', 'h1']);

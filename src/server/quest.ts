@@ -178,8 +178,10 @@ const turned = (changes: string) => changes.includes('"k":"board"');
 const taken = (bag: Good[], id: string, one: boolean) =>
   bag.flatMap((g) => (g.id !== id ? [g] : one && g.n > 1 ? [{ ...g, n: g.n - 1 }] : []));
 /** The same things to use up lie together. */
-const added = (bag: Good[] = [], g: Good) => {
-  const like = g.use && bag.find((o) => o.use && o.name === g.name && o.text === g.text && o.heal === g.heal && o.only === g.only);
+export const added = (bag: Good[] = [], g: Good) => {
+  const like =
+    g.use &&
+    bag.find((o) => o.use && o.name === g.name && o.text === g.text && o.heal === g.heal && o.only === g.only && o.card === g.card);
   return like ? bag.map((o) => (o === like ? { ...o, n: Math.min(99, o.n + g.n) } : o)) : [...bag, g];
 };
 const plus = (n: number) => (n > 0 ? '+' : '−') + Math.abs(n);
@@ -1256,7 +1258,7 @@ export class QuestBoard {
   protected scene(s: Omit<Scene, 'id'>): Scene {
     return { ...s, id: (this.q.scene?.id ?? 0) > Date.now() ? this.q.scene!.id + 1 : Date.now() };
   }
-  private fresh(loot: Good[]) {
+  protected fresh(loot: Good[]) {
     return loot.map((g) => ({ ...g, id: 'g' + randomUUID().slice(0, 6) }));
   }
   /** One of a thing on its way: to a hero, onto the board, or gone. */
@@ -1273,7 +1275,7 @@ export class QuestBoard {
     if (hero === from && from) return true;
     // out of a bag one at a time, what was found together stays together
     const one = from && g.n > 1;
-    const { at: _, counts, ...rest } = g;
+    const { at: _, counts, worn: __, ...rest } = g;
     const moved: Good = {
       ...rest,
       n: one ? 1 : g.n,

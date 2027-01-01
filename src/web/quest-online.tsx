@@ -5,7 +5,9 @@ import { SEARCHES, searches } from '../shared/quest-rooms.ts';
 import { type Fig, type QuestView, acts, lastAttack, nameOf, openBlow, roomAt } from '../shared/quest.ts';
 import { outcome, title } from '../shared/quest-dice.ts';
 import { useStored } from './common.ts';
+import { type Hand, nameOfCard } from '../shared/quest-cards.ts';
 import { Board } from './quest-board.tsx';
+import { Drawn, PlayCard, Shop, Spells, useHand } from './quest-cards.tsx';
 import { BlowDice, Result, useFresh } from './quest-dice.tsx';
 import { Pic, SceneShow } from './quest-goods.tsx';
 import { Abilities } from './quest-heroes.tsx';
@@ -48,9 +50,12 @@ export function Order({ q }: { q: QuestView }) {
 }
 
 /** Everything a hero carries, without what belongs to the DM. */
-function Mine({ q, f, act }: { q: QuestView; f: Fig; act: Act }) {
+function Mine({ q, f, act, hand }: { q: QuestView; f: Fig; act: Act; hand: Hand }) {
   const [open, setOpen] = useState('');
   const mayGive = q.turn === f.id || onlineOf(q).free;
+  const mayWear = mayGive || !q.turn || !!onlineOf(q).shop;
+  const cardOf = (id?: string) => hand.cards.find((c) => c.id === id);
+  const wearable = (id?: string) => ['weapon', 'armor'].includes(cardOf(id)?.rule?.effect?.do ?? '');
   return (
     <section class="bogen">
       <p class="werte">
@@ -58,10 +63,11 @@ function Mine({ q, f, act }: { q: QuestView; f: Fig; act: Act }) {
       </p>
       <div class="beutel">
         {(f.bag ?? []).map((g) => (
-          <div key={g.id} class="stueck">
+          <div key={g.id} class={'stueck' + (g.worn ? ' an' : '')}>
             <div>
+              {cardOf(g.card) && <PlayCard hand={hand} card={cardOf(g.card)!} width={120} />}
               <button aria-expanded={open === g.id} disabled={!mayGive} onClick={() => setOpen(open === g.id ? '' : g.id)}>
-                <Pic name={g.name} />
+                {!cardOf(g.card) && <Pic name={g.name} />}
                 <span>
                   <strong>
                     {g.n > 1 && `${g.n} × `}
@@ -70,6 +76,11 @@ function Mine({ q, f, act }: { q: QuestView; f: Fig; act: Act }) {
                   {g.text && <small>{g.text}</small>}
                 </span>
               </button>
+              {(g.worn || wearable(g.card)) && (
+                <button class="benutzen" disabled={!mayWear} onClick={() => act({ type: 'wear', id: f.id, good: g.id, on: !g.worn })}>
+                  {g.worn ? 'Ablegen' : 'Anlegen'}
+                </button>
+              )}
               {g.use && (
                 <button class="benutzen" onClick={() => act({ type: 'spend', id: g.id })}>
                   Benutzen
@@ -92,6 +103,7 @@ function Mine({ q, f, act }: { q: QuestView; f: Fig; act: Act }) {
         ))}
       </div>
       {f.gear && <p class="still">{f.gear}</p>}
+      <Spells f={f} hand={hand} />
       <Abilities f={f} act={act} once />
     </section>
   );
@@ -200,6 +212,7 @@ export function Table({ q, up, act, problem }: { q: QuestView; up: boolean; act:
   const [near, setNear] = useState(false);
   const [to, setTo] = useState<Sq | null>(null);
   const now = onlineOf(q);
+  const hand = useHand(q);
   const { seats, mine } = seatsOf(q);
   const blow = openBlow(q);
   const fresh = useFresh(q, 9000);
@@ -310,6 +323,7 @@ export function Table({ q, up, act, problem }: { q: QuestView; up: boolean; act:
             </button>
           </div>
         )}
+        <Drawn q={q} hand={hand} />
         {now.wishes.map((w) => (
           <p key={w.id} class="offen">
             {wholeName(q, w.hero)} {w.text}. Der DM entscheidet.
@@ -333,6 +347,7 @@ export function Table({ q, up, act, problem }: { q: QuestView; up: boolean; act:
           turning && !blow && !now.pause && !on && <p class="jetzt">{wholeName(q, q.turn)} ist am Zug.</p>
         )}
         {q.turn === 'monster' && !blow && !now.pause && <p class="jetzt">Die Monster sind am Zug.</p>}
+        {!now.pause && <Shop q={q} hand={hand} own={own} act={act} />}
         {own.map((f) => (
           <div key={f.id}>
             <div class={'fig' + (f.hp ? '' : ' tot') + (hurt(f) ? ' weh' : '') + (q.turn === f.id ? ' an' : '')}>
@@ -357,7 +372,7 @@ export function Table({ q, up, act, problem }: { q: QuestView; up: boolean; act:
                 <small>/{f.max}</small>
               </b>
             </div>
-            <Mine q={q} f={f} act={act} />
+            <Mine q={q} f={f} act={act} hand={hand} />
           </div>
         ))}
         {heroes.some((f) => !mine.includes(f.id)) && <h2>{own.length ? 'Die anderen' : 'Die Helden'}</h2>}
@@ -445,14 +460,20 @@ export function Table({ q, up, act, problem }: { q: QuestView; up: boolean; act:
 // --- the page of the DM ---
 
 /** One line over the buttons: what somebody waits for, or what the hero can still do. */
-export function Waits({ q, act, look }: { q: QuestView; act: Act; look: (at: Sq) => void }) {
+export function Waits({ q, act, look, hand }: { q: QuestView; act: Act; look: (at: Sq) => void; hand: Hand }) {
   const wish = onlineOf(q).wishes[0];
   if (!wish) return null;
+  const card = hand.cards.find((c) =>
+    wish.card
+      ? c.id === wish.card
+      : wish.spell !== undefined && c.kind === 'zauber' && wish.text === `zaubert: ${nameOfCard(c).slice(0, 40)}`,
+  );
   const hero = q.figs.find((f) => f.id === wish.hero);
   return (
     <div class="tasten hinweis wunsch" role="status">
       <p>
         {hero ? called(hero) : ''} {wish.text}
+        {card?.fields.text && <small>{card.fields.text}</small>}
       </p>
       {wish.at && (
         <button class="link" onClick={() => look(wish.at!)}>

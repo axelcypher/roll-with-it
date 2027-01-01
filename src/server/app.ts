@@ -437,9 +437,16 @@ export function createApp(db: Db, cfg: Config) {
     ...boardRoutes('/api/heroquest', quest),
     // the game that is played online; who the DM is counts for both
     ...boardRoutes('/api/heroquest/online', online),
+    // the cards of the game online: a player only gets those that lie open
+    'GET /api/heroquest/online/karten': (c) => json(c.res, 200, online.hand(needQuester(c)()!)),
+    'GET /api/heroquest/online/karten/picture': (c) => {
+      const p = online.cardPicture(needQuester(c)()!, c.url.searchParams.get('id'));
+      if (!p) throw new Refused(404, 'Dieses Bild gibt es nicht.');
+      c.res.writeHead(200, { ...HEADERS, 'content-type': p.type, 'cache-control': 'private, max-age=86400' }).end(p.data);
+    },
 
     // cards of one's own, for the same people as the board
-    ...cardRoutes(db, needQuester),
+    ...cardRoutes(db, needQuester, () => online.tell()),
     ...killRoutes(kill, quester('killteam'), needer('killteam')),
     ...bowlRoutes(bowl, quester('bloodbowl'), needer('bloodbowl')),
     ...doorRoutes({

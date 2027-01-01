@@ -44,6 +44,7 @@ import {
   type Act,
   Adventures,
   Camera,
+  Count,
   Face,
   Field,
   History,
@@ -86,6 +87,7 @@ import { EventCard, EventList, ScriptBar, UsesList } from './quest-script.tsx';
 import { BackIcon, BookIcon, CameraIcon, Crest, DiceIcon, Divider, Setting, Sign, SwordIcon, Torch, TrimDefs } from './quest-trim.tsx';
 import './quest.css';
 import './quest-dm.css';
+import { Piles, useHand } from './quest-cards.tsx';
 import { Order, Turns, Waits, leftOf } from './quest-online.tsx';
 import { onlineOf } from '../shared/quest-online.ts';
 import { type For, Mark, Words } from './quest-words.tsx';
@@ -109,7 +111,8 @@ type Panel =
   | 'dinge'
   | 'treffer'
   | 'raum'
-  | 'folge';
+  | 'folge'
+  | 'karten';
 
 const Icon = ({ d, name }: { d: string; name?: string }) => (
   <svg class={name} viewBox="0 0 24 24" aria-hidden="true">
@@ -193,50 +196,6 @@ function Stone({
     </div>
   );
 }
-const Count = ({
-  label,
-  n,
-  min = 0,
-  max = 20,
-  step = 1,
-  set,
-}: {
-  label: string;
-  n: number;
-  min?: number;
-  max?: number;
-  step?: number;
-  set: (n: number, was: number) => void;
-}) => {
-  // taps that are faster than the server count from what is shown, not from what it knows
-  const [ahead, setAhead] = useState<number | null>(null);
-  const now = ahead ?? n;
-  useEffect(() => {
-    if (ahead === null) return;
-    if (ahead === n) return setAhead(null);
-    const t = setTimeout(() => setAhead(null), 1500);
-    return () => clearTimeout(t);
-  }, [ahead, n]);
-  const to = (next: number) => next !== now && (setAhead(next), set(next, now));
-  return (
-    <div class="zahl">
-      <span>{label}</span>
-      <button aria-label={`${label}: weniger`} data-oft disabled={now <= min} onClick={() => to(Math.max(min, now - step))}>
-        −
-      </button>
-      <Field
-        aria-label={label}
-        type="number"
-        inputMode="numeric"
-        value={String(now)}
-        send={(v) => v !== '' && Number.isInteger(Number(v)) && to(Math.max(min, Math.min(max, Number(v))))}
-      />
-      <button aria-label={`${label}: mehr`} data-oft disabled={now >= max} onClick={() => to(Math.min(max, now + step))}>
-        +
-      </button>
-    </div>
-  );
-};
 const Line = ({ label, to, ...field }: { label: string; to?: For; value: string; send: (v: string) => void; [key: string]: unknown }) => (
   <label class="text">
     <span>{to ? <Mark to={to}>{label}</Mark> : label}</span>
@@ -250,6 +209,7 @@ const Picture = ({ p }: { p: Piece }) => (
 );
 
 export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean; problem: string; act: Act; send: Send }) {
+  const cards = useHand(q);
   const [light, setLight] = useStored('hell', false);
   const [mine, setMine] = useStored('mein-held', '');
   const [loud, setLoud] = useStored('vorlesen', false);
@@ -523,7 +483,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
   );
   const top = (name: string, small: preact.ComponentChildren, face?: preact.ComponentChildren, right?: preact.ComponentChildren) => (
     <>
-      {q.online && <Waits q={q} act={act} look={around} />}
+      {q.online && <Waits q={q} act={act} look={around} hand={cards} />}
       <div class="wen">
         {face}
         <p>
@@ -1521,7 +1481,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
       <News {...{ q, up, problem, photos, act }} />
     </div>
   ) : q.online && onlineOf(q).wishes.length ? (
-    <Waits q={q} act={act} look={around} />
+    <Waits q={q} act={act} look={around} hand={cards} />
   ) : due.length ? (
     <div class="tasten hinweis" role="status">
       <p>{due.length > 1 ? `${due.length} Ereignisse fällig` : `Fällig: ${due[0]!.name}`}</p>
@@ -1625,7 +1585,17 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
       return (
         <>
           {top('Zugfolge', 'Alles, was du an der Reihenfolge ändern kannst')}
+          <div class="tasten">
+            <button onClick={() => setPanel('karten')}>Karten und Laden</button>
+          </div>
           <Turns q={q} act={act} />
+        </>
+      );
+    if (panel === 'karten')
+      return (
+        <>
+          {top('Karten und Laden', 'Stapel, Karten für die Helden, und was die App selbst ausrechnet')}
+          <Piles q={q} hand={cards} act={act} />
         </>
       );
     if (panel === 'arten') return kindsPanel();
@@ -1759,7 +1729,12 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
   const lines = Number(!!hint) + Number(!!now || (!q.plan && !!turning));
   return (
     <div
-      class={['hq dm', light && 'light', busy && 'tut', ['mehr', 'ablauf', 'ereignis', 'dinge', 'folge'].includes(panel) && 'gross']
+      class={[
+        'hq dm',
+        light && 'light',
+        busy && 'tut',
+        ['mehr', 'ablauf', 'ereignis', 'dinge', 'folge', 'karten'].includes(panel) && 'gross',
+      ]
         .filter(Boolean)
         .join(' ')}
       style={`--zeilen:${lines}`}
