@@ -53,6 +53,9 @@ export interface Good {
   at?: [number, number]; // where it is found, for the DM only
   counts?: string; // id of a display that goes on when somebody gets it for the first time
   only?: boolean; // goes with the quest
+  // only online
+  card?: string; // id of the card it is
+  worn?: { attack: number; defend: number; hand?: boolean; was?: Fig['reach'] }; // in use, and what that changed; hand: a weapon
 }
 /** What everybody at the table and on the big screen sees for a moment. */
 export interface Scene {

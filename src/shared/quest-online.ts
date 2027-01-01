@@ -30,6 +30,8 @@ export interface Wish {
   act?: boolean; // it took the action of the turn that is still going on
   left?: number; // and with it these squares
   spell?: number; // it used up this one of the spells
+  sought?: string; // as in `Online`; when it did not work, the room can be searched again
+  card?: string; // id of the card it is about
 }
 /** The turn of the hero in `turn`, and who comes after. */
 export interface Online {
@@ -44,8 +46,12 @@ export interface Online {
   wishes: Wish[];
   extra?: number; // squares from the DM that come on top of the dice
   order?: string[]; // the order of every round, when the DM changed it
+  deck?: string[]; // the treasures still in the pile, the next one first; stays on the server
+  sought?: string[]; // who searched which room for treasure: id of the hero, @, number of the room
+  drawn?: { card: string; hero: string }; // the last card somebody drew, until the next turn
+  shop?: boolean; // the heroes may buy equipment
 }
-const TURN = { rolled: false, dice: [] as number[], left: 0, extra: undefined, walked: false, acts: 1 };
+const TURN = { rolled: false, dice: [] as number[], left: 0, extra: undefined, drawn: undefined, walked: false, acts: 1 };
 export const freshOnline = (): Online => ({ queue: [], ...TURN, pause: false, free: false, wishes: [] });
 export const onlineOf = (q: Pick<Quest, 'online'>): Online => q.online ?? freshOnline();
 
@@ -59,12 +65,19 @@ export type OnlineOp =
   | { type: 'cast'; id: string; name: string }
   | { type: 'disarm'; id: string; trap: string }
   | { type: 'end'; id: string }
+  | { type: 'wear'; id: string; good: string; on: boolean }
+  | { type: 'buy'; id: string; card: string }
   // only the DM
   | { type: 'wishdone'; id: string; back?: boolean } // back: it did not work, so the action comes back
   | { type: 'order'; queue: string[]; always?: boolean } // always: the following rounds go in this order too
   | { type: 'grant'; what: 'aktion' | 'felder' | 'zug'; id?: string; n?: number }
   | { type: 'pause' | 'free'; on: boolean }
-  | { type: 'suggest' }; // the app proposes the moves of the monsters
+  | { type: 'suggest' } // the app proposes the moves of the monsters
+  | { type: 'deal'; id: string; card?: string } // a hero gets this card, without one the next treasure
+  | { type: 'learn'; id: string; pile: string } // all spells of a pile
+  | { type: 'shop'; on: boolean }
+  | { type: 'shuffle' }
+  | { type: 'cardset'; cards: { id: string; effect?: unknown; n?: number }[] }; // what cards do
 
 const isHero = (figs: Fig[], id: string) => figs.some((f) => f.id === id && f.side === 'held');
 /** Everybody of a round in the usual order: the heroes, then the monsters. */
@@ -194,5 +207,7 @@ export function watchers(q: Quest, at: Sq) {
 export interface Seats {
   seats: Record<string, string>; // id of a hero: name of whoever plays it
   mine: string[];
+  cards?: number; // goes up whenever somebody has to look again what the cards do
+  pile?: { left: number; all: number }; // the treasures
 }
 export const seatsOf = (q: QuestView): Seats => q.table ?? { seats: {}, mine: [] };

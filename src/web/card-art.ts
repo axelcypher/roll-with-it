@@ -43,7 +43,7 @@ function once<T>(load: (key: string) => Promise<T>) {
   };
 }
 const load = once(picture);
-export const pictureUrl = (id: string) => `/api/karten/picture?id=${id}`;
+export const pictureUrl = (id: string, from = '/api/karten') => `${from}/picture?id=${id}`;
 
 const fonts = ['500 20px', '800 20px', '900 20px', 'italic 700 20px', 'italic 800 20px'];
 const art = once(async () => {
@@ -332,12 +332,12 @@ export async function paint(
   side: Side,
   size: Size,
   k: number,
-  { bleed = false, back = null }: { bleed?: boolean; back?: Back | null } = {},
+  { bleed = false, back = null, from }: { bleed?: boolean; back?: Back | null; from?: string } = {},
 ) {
   const a = await art('');
   const pile = side === 'back' ? pileOf(card) : null;
   const wanted = side === 'front' ? card.picture : pile !== null ? (back?.picture ?? null) : null;
-  const img = wanted ? await load(pictureUrl(wanted)).catch(() => null) : null;
+  const img = wanted ? await load(pictureUrl(wanted, from)).catch(() => null) : null;
   const signUrl = side === 'front' && card.kind === 'monster' ? SIGNS[card.fields.sign ?? ''] : undefined;
   const sign = signUrl ? await load(signUrl) : null;
   const edge = bleed ? BLEED * k : 0;

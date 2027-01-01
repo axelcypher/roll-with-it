@@ -252,6 +252,13 @@ The DM can change all of it at any time: whose turn it is, the order for this ro
 skipping somebody, a pause, or no order at all. The DM also plays the monsters, by hand or from a suggestion of the simple rules.
 Photos, the camera and the helpers belong to the board in the room.
 
+The cards made at `/karten` are played here, and only here. Treasure lies in a pile: whoever searches a room for treasure draws the
+next card, once per hero and room, after what the adventure has hidden there. While the DM keeps the shop open, players buy equipment for
+the price on the card. Weapons and armour change the dice while they are worn. The DM hands out artifacts and piles of spells.
+For every card the DM says once what it does (gold, damage, a potion, a weapon and so on); the app proposes that from the words on the
+card, and until the DM has agreed a card is only read out. Nobody is sent what lies in the pile, and a player only gets the cards that
+lie open. What the cards do is kept in `online.db` (`heroquest_card_rules`); the words and pictures stay with the cards.
+
 ### Cards of your own
 
 `/karten` makes cards in the look of the game, for the same people as the board: heroes with front and

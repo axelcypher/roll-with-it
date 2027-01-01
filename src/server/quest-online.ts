@@ -1,7 +1,8 @@
 /** HeroQuest online: a board of its own where the app keeps the turns. Players only move their heroes, the DM may do everything. */
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import {
   type Fig,
+  type Good,
   ITEMS,
   type Quest,
   type QuestOp,
@@ -36,8 +37,21 @@ import {
 } from '../shared/quest-online.ts';
 import { SEARCHES, hiddenAt, roomText } from '../shared/quest-rooms.ts';
 import { MAX_DICE } from '../shared/quest-dice.ts';
-import type { Db } from './db.ts';
-import { type Actor, QuestBoard } from './quest.ts';
+import { type Backs, type Card, SIZE, pileOf, readSize } from '../shared/cards.ts';
+import {
+  type Effect,
+  GAME_CARDS,
+  type Hand,
+  type Rules,
+  doffed,
+  donned,
+  nameOfCard,
+  outside,
+  priceOf,
+  readEffect,
+} from '../shared/quest-cards.ts';
+import type { OnlineDb } from './db.ts';
+import { type Actor, QuestBoard, added } from './quest.ts';
 
 type Seat = { who: string; name: string };
 type Sq = [number, number];
@@ -48,10 +62,15 @@ const whole = (v: unknown, min: number, max: number) =>
   Number.isInteger(v) && (v as number) >= min && (v as number) <= max ? (v as number) : null;
 
 export class OnlineBoard extends QuestBoard {
+  private table: OnlineDb;
   private cost: Partial<Online> | null = null; // goes into the next step, whatever that is
+  private looks = 0; // how often what the cards do has changed
+  /** Which of so many cards; a test decides itself. */
+  pick = (n: number) => randomInt(n);
 
-  constructor(db: Db) {
+  constructor(db: OnlineDb) {
     super(db);
+    this.table = db;
     // photos and helpers belong to the real board
     if (this.q.want !== 'hand') this.save({ want: 'hand' });
   }
@@ -89,7 +108,8 @@ export class OnlineBoard extends QuestBoard {
     const all = Object.entries(this.seats).filter(([id]) => [...this.q.figs, ...this.q.away].some((f) => f.id === id));
     return {
       ...view,
-      online: onlineOf(this.q),
+      // nobody learns what lies in the pile, not even the DM
+      online: { ...onlineOf(this.q), deck: undefined },
       // what the monsters are about to do is for the DM
       plan: a.dm ? view.plan : null,
       dms: super.hasDm,
@@ -99,13 +119,156 @@ export class OnlineBoard extends QuestBoard {
       table: {
         seats: Object.fromEntries(all.map(([id, s]) => [id, s.name])),
         mine: a.dm ? [] : all.filter(([, s]) => s.who === a.who).map(([id]) => id),
+        cards: this.looks,
+        pile: { left: this.pile().length, all: this.treasures().length },
       },
     };
   }
 
+  // --- the cards; they are made at /karten, and only here they do something ---
+  private deckOf: { json: string; cards: Card[] } = { json: '', cards: [] };
+  private get cards(): Card[] {
+    const rows = this.db.cards();
+    const json = rows.map((r) => `${r.id}${r.rev}`).join();
+    if (json !== this.deckOf.json)
+      this.deckOf = {
+        json,
+        cards: rows
+          .map(({ id, rev, json: j }) => ({ ...(JSON.parse(j) as Card), id, rev }))
+          .filter((c) => (GAME_CARDS as readonly string[]).includes(c.kind)),
+      };
+    return this.deckOf.cards;
+  }
+  private card(id: unknown) {
+    return this.cards.find((c) => c.id === id);
+  }
+  private get does(): Rules {
+    return JSON.parse(this.db.get('heroquest_card_rules') ?? '{}');
+  }
+  /** All of the pile, as often as they are in it. */
+  private treasures(): string[] {
+    const { does } = this;
+    return this.cards.filter((c) => c.kind === 'schatz').flatMap((c) => Array<string>(does[c.id]?.n ?? 1).fill(c.id));
+  }
+  private shuffled(ids: string[]) {
+    const all = [...ids];
+    for (let i = all.length - 1; i > 0; i--) {
+      const k = this.pick(i + 1);
+      [all[i], all[k]] = [all[k]!, all[i]!];
+    }
+    return all;
+  }
+  /** What is not in anybody's hands. */
+  private unheld(): string[] {
+    const all = this.treasures();
+    for (const id of outside(this.q)) if (all.includes(id)) all.splice(all.indexOf(id), 1);
+    return all;
+  }
+  private pile(): string[] {
+    const { deck } = onlineOf(this.q);
+    return deck ? deck.filter((id) => this.card(id)) : this.unheld();
+  }
+  /** What somebody may look at: the DM everything, a player what lies open. */
+  hand(a: Actor): Hand {
+    const { cards, q } = this;
+    const { does } = this;
+    const now = onlineOf(q);
+    const open = new Set([...outside({ ...pub(q), loot: [] }), now.drawn?.card, ...now.wishes.map((w) => w.card)]);
+    const spells = new Set([...q.figs, ...q.away].flatMap((f) => (f.side === 'held' ? (f.spells ?? []).map((s) => s.name) : [])));
+    const may = (c: Card) =>
+      a.dm || open.has(c.id) || (c.kind === 'zauber' && spells.has(nameOfCard(c))) || (now.shop === true && priceOf(c) !== null);
+    return {
+      size: readSize(JSON.parse(this.table.cardSetting('card_size') ?? '{}')) ?? SIZE,
+      backs: JSON.parse(this.table.cardSetting('card_backs') ?? '{}') as Backs,
+      cards: cards.filter(may).map((c) => ({ ...c, ...(does[c.id] ? { rule: does[c.id] } : {}) })),
+    };
+  }
+  cardPicture(a: Actor, id: string | null) {
+    const { cards, backs } = this.hand(a);
+    const may = cards.some((c) => c.picture === id) || Object.values(backs).some((b) => b.picture === id);
+    return id && may ? this.db.picture(id) : null;
+  }
+  private asGood(c: Card, e?: Effect): Good {
+    const name = nameOfCard(c).slice(0, 40);
+    const text = c.fields.text?.replace(/\s+/g, ' ').trim().slice(0, 200);
+    return {
+      ...{ id: this.fresh([{ id: '', name, n: 1 }])[0]!.id, name, n: 1, card: c.id },
+      ...(text ? { text } : {}),
+      ...(e?.do === 'keep' && e.use ? { use: true } : {}),
+      ...(e?.do === 'keep' && e.heal ? { heal: e.heal } : {}),
+    };
+  }
+  /** The next treasure for a hero; null: there is none. What the DM has not said anything about goes to the DM. */
+  private draw(a: Actor, hero: Fig, more: Partial<Online>, took: Partial<Wish>): true | null {
+    const { q } = this;
+    const now = { ...onlineOf(q), ...more };
+    const left = this.pile();
+    const [id, ...rest] = onlineOf(q).deck && left.length ? left : this.shuffled(left.length ? left : this.unheld());
+    const card = this.card(id);
+    if (!card) return null;
+    const name = nameOfCard(card);
+    const effect: Effect = this.does[card.id]?.effect ?? { do: 'text' };
+    const put = (f: Fig) => q.figs.map((o) => (o === hero ? f : o));
+    const scene = (text: string, look: string) => this.scene({ title: name, text, sign: name, look, hero: hero.id });
+    const online: Online = { ...now, deck: rest, drawn: { card: card.id, hero: hero.id } };
+    const back = () => rest.toSpliced(this.pick(rest.length + 1), 0, card.id);
+    const tell = (what: string, to: Partial<Quest>) => (
+      this.step(a, `${hero.name} zieht ${name}${what}`, { online, ...to }),
+      true as const
+    );
+    const wish = (text: string, w: Partial<Wish> = {}) =>
+      [...now.wishes, ...this.wish(hero, text, { card: card.id, ...w }).slice(-1)].slice(-20);
+    if (effect.do === 'gold')
+      return tell(`: ${effect.n} Gold`, {
+        figs: put({ ...hero, gold: Math.min(99_999, (hero.gold ?? 0) + effect.n) }),
+        scene: scene(`${effect.n} Gold`, 'gegenstand'),
+      });
+    if (effect.do === 'hurt') {
+      const hp = Math.max(0, hero.hp - effect.n);
+      return tell(`: ${hero.hp - hp} Körperkraft weniger`, {
+        figs: put({ ...hero, hp }),
+        online: { ...online, deck: back() },
+        scene: scene(`${hero.hp - hp} Körperkraft weniger`, 'beben'),
+      });
+    }
+    if (effect.do === 'monster')
+      return tell('', {
+        online: { ...online, deck: back(), wishes: wish(`zieht ${name}: Ein Monster kommt`) },
+        scene: scene('Ein Monster kommt!', 'dunkel'),
+      });
+    if (effect.do === 'keep' && (hero.bag?.length ?? 0) < 40)
+      return tell('', { figs: put({ ...hero, bag: added(hero.bag, this.asGood(card, effect)) }), scene: scene('', 'gegenstand') });
+    return tell('', { online: { ...online, wishes: wish(`zieht ${name}`, took) }, scene: scene('', 'licht') });
+  }
+  private wear(a: Actor, hero: Fig, id: unknown, on: boolean): boolean | string {
+    const g = hero.bag?.find((o) => o.id === id);
+    if (!g) return 'Das ist nicht mehr da.';
+    if (!!g.worn === on) return true;
+    const bare = (f: Fig, off: (o: Good) => boolean): Fig => ({
+      ...f,
+      bag: f.bag!.map((o) => (o.worn && off(o) ? (({ worn: _, ...rest }) => rest)(o) : o)),
+    });
+    const put = (f: Fig) => ({ figs: this.q.figs.map((o) => (o === hero ? f : o)) });
+    if (!on) {
+      this.step(a, `${hero.name} legt ab: ${g.name}`, put(bare(hero, (o) => o === g)));
+      return true;
+    }
+    const effect = g.card ? this.does[g.card]?.effect : undefined;
+    // one weapon at a time
+    const free = effect?.do === 'weapon' ? doffed([hero], [bare(hero, (o) => !!o.worn!.hand)])[0]! : hero;
+    const next = effect && donned(free, g, effect);
+    if (!next) return 'Was das kann, hat der DM noch nicht festgelegt.';
+    this.dressed = true;
+    this.step(a, `${hero.name} nimmt: ${g.name}`, put(next));
+    return true;
+  }
+  private dressed = false; // the values already say what was put off
+
   // --- the turns ---
   protected override step(a: Actor, what: string, next: Partial<Quest>) {
     const { q } = this;
+    if (next.figs && !this.dressed) next = { ...next, figs: doffed(q.figs, next.figs) };
+    this.dressed = false;
     let to: Quest = { ...q, ...next };
     if (q.turn && q.turn !== 'monster' && !to.figs.some((f) => f.id === q.turn)) {
       // whoever was on is gone or sits out
@@ -229,6 +392,67 @@ export class OnlineBoard extends QuestBoard {
         const left = Math.max(0, Math.min(MAX_LEFT, now.left + n));
         return set(`${on.name}: ${left} Felder übrig`, { left });
       }
+      case 'deal': {
+        const hero = q.figs.find((f) => f.id === op.id && f.side === 'held');
+        if (!hero) return false;
+        if (op.card === undefined) return this.draw(a, hero, {}, {}) ?? 'Der Stapel ist leer.';
+        const card = this.card(op.card);
+        if (!card || card.kind === 'zauber') return 'Diese Karte gibt es nicht.';
+        if ((hero.bag?.length ?? 0) >= 40) return `${hero.name} trägt schon genug.`;
+        const good = this.asGood(card, this.does[card.id]?.effect);
+        const deck = now.deck?.includes(card.id) ? now.deck.toSpliced(now.deck.indexOf(card.id), 1) : now.deck;
+        this.step(a, `${hero.name} bekommt: ${good.name}`, {
+          figs: q.figs.map((f) => (f === hero ? { ...f, bag: added(f.bag, good) } : f)),
+          online: { ...now, deck },
+          scene: this.scene({
+            title: good.name,
+            ...(good.text ? { text: good.text } : {}),
+            sign: good.name,
+            look: 'gegenstand',
+            hero: hero.id,
+          }),
+        });
+        return true;
+      }
+      case 'learn': {
+        const hero = q.figs.find((f) => f.id === op.id && f.side === 'held');
+        const names = this.cards.filter((c) => c.kind === 'zauber' && pileOf(c) === op.pile).map((c) => nameOfCard(c).slice(0, 40));
+        if (!hero || !names.length) return false;
+        const has = hero.spells ?? [];
+        const spells = [...has, ...names.filter((n) => !has.some((s) => s.name === n)).map((name) => ({ name, used: false }))];
+        if (spells.length > 20) return 'Mehr als 20 Zauber gehen nicht.';
+        this.step(a, `${hero.name} bekommt ${op.pile}`, { figs: q.figs.map((f) => (f === hero ? { ...f, spells } : f)) });
+        return true;
+      }
+      case 'shop':
+        if (typeof op.on !== 'boolean') return false;
+        return set(op.on ? 'Der Laden ist offen' : 'Der Laden ist zu', { shop: op.on || undefined });
+      case 'shuffle':
+        return set('Schatzkarten neu gemischt', { deck: this.shuffled(this.unheld()) });
+      // no step: it says how a card is played, not what happened in the game
+      case 'cardset': {
+        if (!Array.isArray(op.cards) || op.cards.length > 500) return false;
+        const { does } = this;
+        for (const { id, effect, n } of op.cards) {
+          const card = this.card(id);
+          if (!card) return 'Diese Karte gibt es nicht.';
+          const e = effect === undefined ? does[card.id]?.effect : readEffect(card.kind, effect);
+          if (e === null) return `${nameOfCard(card)}: Diese Angaben passen nicht zusammen.`;
+          const many = n === undefined ? (does[card.id]?.n ?? 1) : whole(n, 0, 20);
+          if (many === null) return 'Zwischen 0 und 20 Karten gehen.';
+          does[card.id] = { n: many, ...(e ? { effect: e } : {}) };
+        }
+        this.db.set('heroquest_card_rules', JSON.stringify(does));
+        this.looks++;
+        this.tell();
+        return true;
+      }
+      case 'wear': {
+        const hero = q.figs.find((f) => f.id === op.id && f.side === 'held');
+        return !!hero && this.wear(a, hero, op.good, op.on === true);
+      }
+      case 'buy':
+        return 'Kaufen tun die Spieler selbst. Du kannst Karten verschenken.';
       case 'wishdone': {
         const wish = now.wishes.find((w) => w.id === op.id);
         if (!wish) return true;
@@ -237,7 +461,12 @@ export class OnlineBoard extends QuestBoard {
         const what = `${this.name(wish.hero)} ${wish.text}: ${back ? 'geht nicht' : 'erledigt'}`;
         const spells = (f: Fig) => f.spells?.map((s, i) => (i === wish.spell ? { ...s, used: false } : s));
         this.step(a, what, {
-          online: { ...now, wishes, ...(back && wish.act ? { acts: now.acts + 1, left: now.left + (wish.left ?? 0) } : {}) },
+          online: {
+            ...now,
+            wishes,
+            ...(back && wish.act ? { acts: now.acts + 1, left: now.left + (wish.left ?? 0) } : {}),
+            ...(back && wish.sought ? { sought: now.sought?.filter((s) => s !== wish.sought) } : {}),
+          },
           ...(back && wish.spell !== undefined ? { figs: q.figs.map((f) => (f.id === wish.hero ? { ...f, spells: spells(f) } : f)) } : {}),
         });
         return true;
@@ -263,17 +492,41 @@ export class OnlineBoard extends QuestBoard {
       const hero = q.figs.find((f) => f.bag?.some((g) => g.id === op.id));
       if (!hero) return 'Das ist nicht mehr da.';
       if (!own(hero.id)) return NOT_YOURS;
-      if (op.type === 'spend') return super.apply({ type: 'spend', id: op.id }, a);
+      if (op.type === 'spend') {
+        const g = hero.bag!.find((o) => o.id === op.id)!;
+        // the app only knows how to heal
+        if (g.card && g.text && !g.heal) this.cost = { wishes: this.wish(hero, `benutzt: ${g.name}`, { card: g.card }) };
+        const done = super.apply({ type: 'spend', id: op.id }, a);
+        this.cost = null;
+        return done;
+      }
       if (q.turn !== hero.id && !now.free) return 'Weitergeben geht nur in deinem Zug.';
       return q.figs.some((f) => f.id === op.to && f.side === 'held') ? super.apply({ type: 'give', id: op.id, to: op.to }, a) : DM_ONLY;
     }
-    const may = ['roll', 'ability', 'stride', 'walk', 'open', 'fight', 'seek', 'cast', 'disarm', 'end'];
+    const may = ['wear', 'buy', 'roll', 'ability', 'stride', 'walk', 'open', 'fight', 'seek', 'cast', 'disarm', 'end'];
     if (!may.includes(op?.type) || !('id' in op)) return DM_ONLY;
     const hero = q.figs.find((f) => f.id === op.id && f.side === 'held');
     if (!hero || !own(hero.id)) return NOT_YOURS;
     // dice that count for nothing, for whatever the DM asks somebody to roll
     if (op.type === 'roll') return super.apply({ type: 'roll', n: op.n, red: op.red === true, id: hero.id }, a);
     if (op.type === 'ability') return op.used === true ? super.apply(op, a) : DM_ONLY;
+    if (op.type === 'wear') {
+      if (q.turn && q.turn !== hero.id && !now.free && !now.shop) return 'Das geht nur in deinem Zug.';
+      return this.wear(a, hero, op.good, op.on === true);
+    }
+    if (op.type === 'buy') {
+      const card = this.card(op.card);
+      const price = card && priceOf(card);
+      if (!now.shop) return 'Der Laden ist zu.';
+      if (!card || typeof price !== 'number') return 'Das gibt es hier nicht.';
+      if ((hero.gold ?? 0) < price) return `Dafür fehlen ${price - (hero.gold ?? 0)} Gold.`;
+      if ((hero.bag?.length ?? 0) >= 40) return `${hero.name} trägt schon genug.`;
+      const good = this.asGood(card, this.does[card.id]?.effect);
+      this.step(a, `${hero.name} kauft ${good.name} für ${price} Gold`, {
+        figs: q.figs.map((f) => (f === hero ? { ...f, gold: (f.gold ?? 0) - price, bag: added(f.bag, good) } : f)),
+      });
+      return true;
+    }
 
     if (!hero.hp && op.type !== 'end') return `${hero.name} ist gefallen.`;
     if (q.turn !== hero.id && !(now.free && op.type !== 'end'))
@@ -335,6 +588,28 @@ export class OnlineBoard extends QuestBoard {
       const [name, , said] = SEARCHES[op.what];
       if (op.what === 'schaetze') {
         if (!room) return 'Schätze sucht ihr nur in Räumen.';
+        const nth = `@${roomAt(q.board, ...at)}`;
+        const key = hero.id + nth;
+        const done = now.sought ?? [];
+        if (this.treasures().length) {
+          if (done.includes(key) && !now.free) return 'In diesem Raum hast du schon nach Schätzen gesucht.';
+          const hidden = hiddenAt(q, at);
+          // what the adventure has put here comes first, and only once
+          const own =
+            !done.some((s) => s.endsWith(nth)) &&
+            (hidden.goods.length > 0 ||
+              hidden.items.some((i) => i.of === 'schaetze') ||
+              q.rooms.some((r) => r.at && `@${roomAt(q.board, ...r.at)}` === nth && r.search.schaetze));
+          const sought = { sought: [...done, key].slice(-200) };
+          if (!own) {
+            const drew = this.draw(a, hero, { ...spent, ...sought }, { ...took, sought: key });
+            if (drew) return drew;
+          }
+          return this.online(a, `${hero.name} sucht nach Schätzen`, {
+            ...{ ...spent, ...sought },
+            wishes: this.wish(hero, own ? 'sucht nach Schätzen' : 'sucht nach Schätzen, der Stapel ist leer', { ...took, sought: key }),
+          });
+        }
         return this.online(a, `${hero.name} sucht nach Schätzen`, {
           ...spent,
           wishes: this.wish(hero, 'sucht nach Schätzen', took),

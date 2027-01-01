@@ -397,6 +397,16 @@ export class OnlineDb extends Db {
   override renameMap(name: string, to: string) {
     this.table.renameMap(name, to);
   }
+  /** The cards are made at the table's page; here they are only played. */
+  cardSetting(key: 'card_size' | 'card_backs') {
+    return this.table.get(key);
+  }
+  override cards() {
+    return this.table.cards();
+  }
+  override picture(id: string) {
+    return this.table.picture(id);
+  }
   override addQuestPicture(id: string, type: string, data: Uint8Array) {
     this.table.addQuestPicture(id, type, data);
   }
