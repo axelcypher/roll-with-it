@@ -257,3 +257,17 @@ test('a player only gets the cards that lie open', (t) => {
   anna(seek);
   assert.ok(sees(ANNA).includes('geheim'));
 });
+
+test('the DM gets back to a step of before, whatever a player has done since', (t) => {
+  const { dm, anna, fig, view } = table(t, {
+    axt: card('ausruestung', { name: 'Klinge', price: '1' }),
+  });
+  dm({ type: 'cardset', cards: [{ id: 'axt', effect: { do: 'weapon', attack: 4 } }] });
+  dm({ type: 'deal', id: 'h1', card: 'axt' });
+  const { hp } = fig('h2');
+  dm({ type: 'hp', id: 'h2', by: -1 });
+  const good = fig('h1').bag![0]!.id;
+  for (let i = 0; i < 70; i++) anna({ type: 'wear', id: 'h1', good, on: i % 2 === 0 });
+  for (let i = 0; i < 71; i++) assert.equal(dm({ type: 'undo', id: view(DM).undo!.id }), true);
+  assert.equal(fig('h2').hp, hp);
+});

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { type AddressInfo, connect } from 'node:net';
 import { type TestContext, test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import { Db } from '../src/server/db.ts';
@@ -180,4 +180,49 @@ test('without an address from outside there are no invitations', async (t) => {
     body: '{"on":true}',
   });
   assert.equal(r.status, 401);
+});
+
+test('a hostile guest gets no texts of the DM and cannot push others out', async (t) => {
+  const { app, out, come } = await home(t);
+  app.guests.evening(true);
+  const { jar } = await come(app.guests.invite('h1', 'Anna'));
+  const send = async (body: unknown) => out('POST', '/api/heroquest/online/op', { cookie: jar, body });
+  const dm = { who: 'dm:x', name: 'DM', dm: true, lead: false };
+  const board = app.guests['board'];
+  const lead = (op: object) => board.apply(op, dm);
+  lead({ type: 'set', id: 'h1', to: { at: [11, 9] } });
+  lead({ type: 'turn', to: 'h1' });
+  for (const what of [['schaetze'], ['fallen'], { toString: 1 }, null, 7])
+    assert.equal((await send({ type: 'seek', id: 'h1', what })).status, 400, JSON.stringify(what));
+
+  lead({ type: 'free', on: true });
+  const ben = { who: 'gast:b', name: 'Ben', dm: false, lead: false, hero: 'h2' };
+  board.reserve('h2', ben.who, 'Ben');
+  board.apply({ type: 'roll', id: 'h2', n: 1 }, ben);
+  for (let i = 0; i < 20; i++) await send({ type: 'roll', id: 'h1', n: 1 });
+  assert.deepEqual(new Set(board.state.rolls.map((r) => r.by)), new Set(['Anna', 'Ben']));
+  const said = [];
+  for (let i = 0; i < 7; i++) said.push((await send({ type: 'seek', id: 'h1', what: 'schaetze' })).status);
+  assert.deepEqual(said, [200, 200, 200, 200, 200, 400, 400]);
+});
+
+test('whoever does not read what comes is let go', async (t) => {
+  const { app, come } = await home(t);
+  app.guests.evening(true);
+  const { jar } = await come(app.guests.invite('h1', 'Anna'));
+  const board = app.guests['board'];
+  const port = (app.guestServer.address() as AddressInfo).port;
+  const open = connect(port, '127.0.0.1');
+  t.after(() => open.destroy());
+  open.on('error', () => {});
+  open.pause();
+  open.write(`GET /api/heroquest/online/live HTTP/1.1\r\nhost: ${HOST}\r\ncookie: ${jar}\r\n\r\n`);
+  while (!board['streams'].size) await new Promise((r) => setTimeout(r, 10));
+  const [res] = board['streams'].keys();
+  let n = 0;
+  while (board['streams'].size && n++ < 5000) {
+    board.tell();
+    await new Promise((r) => setImmediate(r));
+  }
+  assert.ok(n < 5000 && res!.destroyed);
 });

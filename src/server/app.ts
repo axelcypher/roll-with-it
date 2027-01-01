@@ -703,6 +703,7 @@ export function createApp(db: Db, cfg: Config) {
               : c.url.pathname;
     await send(c, path);
   };
+  const assets = new Map<string, Buffer>();
   const send = async (c: Ctx, path: string) => {
     let name: string;
     try {
@@ -713,8 +714,11 @@ export function createApp(db: Db, cfg: Config) {
     const full = normalize(join(cfg.dist, name));
     const type = TYPES[extname(full)];
     if (!full.startsWith(cfg.dist + sep) || !type || !existsSync(full)) throw new Refused(404, 'Nicht gefunden');
-    const content = await readFile(full);
-    const cache = path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache';
+    // these never change, and all answers share one copy
+    const lasts = path.startsWith('/assets/');
+    const content = assets.get(full) ?? (await readFile(full));
+    if (lasts) assets.set(full, content);
+    const cache = lasts ? 'public, max-age=31536000, immutable' : 'no-cache';
     c.res.writeHead(200, { ...HEADERS, 'content-type': type, 'cache-control': cache });
     c.res.end(c.req.method === 'HEAD' ? undefined : content);
   };

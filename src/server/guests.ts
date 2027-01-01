@@ -23,7 +23,10 @@ const EVENING_MS = 12 * 3_600_000; // it closes by itself, in case nobody thinks
 const MAX_INVITES = 12;
 const MAX_STREAMS = 2; // pages of one guest
 const CLOSED = `<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>Geschlossen</title><body style="margin:20vh auto;max-width:24em;padding:0 16px;background:#15110f;color:#f3e6c4;font:20px/1.4 sans-serif"><p>Gerade ist kein Spielabend. Sobald der DM öffnet, lade diese Seite neu.`;
-const OPS = { many: 40, ms: 10_000 };
+const MAX_OPEN = 24; // pictures on the way to one guest
+const KEPT = 40; // pictures that all answers share
+/** So many of them in so many ms. What changes the game also goes into its history, so there is less of it. */
+const OPS = { all: { many: 40, ms: 10_000 }, steps: { many: 60, ms: 60_000 } };
 /** What a player sends. `seat` is missing: the link says who plays whom. */
 const MAY = [
   'ping',
@@ -51,6 +54,8 @@ export class Guests {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private streams = new Map<string, Set<ServerResponse>>();
   private ops = new Map<string, { from: number; n: number }>();
+  private loads = new Map<string, Set<ServerResponse>>();
+  private kept = new Map<string, { type: string; data: Uint8Array }>();
 
   /** `url`: where the listener is reached from outside; empty = there is none. */
   constructor(db: Db, board: OnlineBoard, url: string) {
@@ -78,8 +83,14 @@ export class Guests {
     clearTimeout(this.timer);
     const { until } = this;
     if (!until) return;
-    this.timer = setTimeout(() => this.board.tell(), until - Date.now() + 50); // ends the open pages
+    this.timer = setTimeout(() => this.ended(), until - Date.now() + 50);
     this.timer.unref();
+  }
+  /** Open pages and pictures of whoever may not be here any more end. */
+  private ended() {
+    const all = this.until ? this.invites.map((i) => i.id) : [];
+    for (const [id, open] of this.loads) if (!all.includes(id)) for (const res of open) res.destroy();
+    this.board.tell();
   }
   private list(): GuestList | undefined {
     if (!this.url) return undefined;
@@ -93,7 +104,7 @@ export class Guests {
   evening(on: boolean) {
     this.db.set('heroquest_evening', String(on ? Date.now() + EVENING_MS : 0));
     this.wait();
-    this.board.tell();
+    this.ended();
   }
   /** The link for a hero. An older one for the same hero ends. */
   invite(hero: unknown, name: unknown): string {
@@ -116,7 +127,7 @@ export class Guests {
     if (!gone) return;
     this.invites = this.invites.filter((i) => i.id !== id);
     this.board.release(gone.hero, 'gast:' + gone.id);
-    this.board.tell();
+    this.ended();
   }
   /** For the page of the DM. */
   routes(need: (c: Ctx) => () => Actor | null): Record<string, Handler> {
@@ -155,13 +166,14 @@ export class Guests {
     };
     return Object.assign(now, { id: invite.id });
   }
-  private busy(id: string) {
+  private busy(id: string, what: keyof typeof OPS) {
     const now = Date.now();
-    const was = this.ops.get(id);
-    const row = was && now - was.from < OPS.ms ? was : { from: now, n: 0 };
+    const { many, ms } = OPS[what];
+    const was = this.ops.get(what + id);
+    const row = was && now - was.from < ms ? was : { from: now, n: 0 };
     row.n++;
-    this.ops.set(id, row);
-    if (row.n > OPS.many) throw new Refused(429, 'Das ging zu schnell. Warte kurz.');
+    this.ops.set(what + id, row);
+    if (row.n > many) throw new Refused(429, 'Das ging zu schnell. Warte kurz.');
   }
   private stream(c: Ctx) {
     const may = this.guest(c);
@@ -175,8 +187,17 @@ export class Guests {
     c.res.on('close', () => mine.delete(c.res));
     this.board.stream(c.res, may);
   }
-  private picture(c: Ctx, p: { type: string; data: Uint8Array } | null) {
-    if (!p) throw new Refused(404, 'Dieses Bild gibt es nicht.');
+  /** `key` says which one it is; the same one is in the memory only once, however many are waiting for it. */
+  private picture(c: Ctx, id: string, key: string, found: { type: string; data: Uint8Array } | null) {
+    if (!found) throw new Refused(404, 'Dieses Bild gibt es nicht.');
+    const open = this.loads.get(id) ?? new Set();
+    this.loads.set(id, open);
+    if (open.size >= MAX_OPEN) throw new Refused(429, 'Das ging zu schnell. Warte kurz.');
+    open.add(c.res);
+    c.res.on('close', () => open.delete(c.res));
+    const p = this.kept.get(key) ?? found;
+    this.kept.set(key, p);
+    for (const old of [...this.kept.keys()].slice(0, Math.max(0, this.kept.size - KEPT))) this.kept.delete(old);
     c.res.writeHead(200, { ...HEADERS, 'content-type': p.type, 'cache-control': 'private, no-store' }).end(p.data);
   }
   private open: Record<string, Handler> = {
@@ -190,58 +211,67 @@ export class Guests {
     'GET /api/heroquest/online/live': (c) => this.stream(c),
     'POST /api/heroquest/online/op': async (c) => {
       const may = this.guest(c);
-      this.busy(may.id);
+      this.busy(may.id, 'all');
       const op = await readJson(c.req, 4096);
       const actor = may();
       if (!actor) throw new Refused(401, 'Bitte öffne deinen Einladungslink.');
       if (!MAY.includes(op.type as string)) throw new Refused(400, 'Das macht online der DM.');
+      if (op.type !== 'ping') this.busy(may.id, 'steps');
       const done = this.board.apply(op, actor);
       if (done !== true) throw new Refused(400, done || 'Das ging nicht.');
       json(c.res, 200, {});
     },
     // only the picture that the DM is showing right now
     'GET /api/heroquest/online/bild': (c) => {
-      this.guest(c);
+      const { id } = this.guest(c);
       const key = c.url.searchParams.get('key');
-      this.picture(c, key ? this.board.pic({ key }) : null);
+      this.picture(c, id, 'bild:' + key, key ? this.board.pic({ key }) : null);
     },
     'GET /api/heroquest/online/karten': (c) => json(c.res, 200, this.board.hand(this.guest(c)()!)),
-    'GET /api/heroquest/online/karten/picture': (c) =>
-      this.picture(c, this.board.cardPicture(this.guest(c)()!, c.url.searchParams.get('id'))),
+    'GET /api/heroquest/online/karten/picture': (c) => {
+      const may = this.guest(c);
+      const id = c.url.searchParams.get('id');
+      this.picture(c, may.id, 'karte:' + id, this.board.cardPicture(may()!, id));
+    },
   };
   /** `page` sends a file of the built app. */
   server(page: (c: Ctx, path: string) => Promise<void>): Server {
     const host = this.url ? new URL(this.url).host : '';
-    const server = createServer({ headersTimeout: 10_000, requestTimeout: 20_000, maxHeaderSize: 8192 }, async (req, res) => {
-      try {
-        if (req.headers.host !== host || !URL.canParse(req.url ?? '/', 'http://localhost')) throw new Refused(404, 'Nicht gefunden');
-        const url = new URL(req.url ?? '/', 'http://localhost');
-        const front = req.method === 'GET' && /^\/heroquest\/online\/?$/.test(url.pathname);
-        // while nobody plays there is nothing here
-        if (!this.until) {
-          if (!front) throw new Refused(404, 'Nicht gefunden');
-          res.writeHead(503, { ...HEADERS, 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(CLOSED);
-          return;
+    const server = createServer(
+      { headersTimeout: 10_000, requestTimeout: 20_000, connectionsCheckingInterval: 5000, maxHeaderSize: 8192 },
+      async (req, res) => {
+        try {
+          if (req.headers.host !== host || !URL.canParse(req.url ?? '/', 'http://localhost')) throw new Refused(404, 'Nicht gefunden');
+          const url = new URL(req.url ?? '/', 'http://localhost');
+          const front = req.method === 'GET' && /^\/heroquest\/online\/?$/.test(url.pathname);
+          // while nobody plays there is nothing here
+          if (!this.until) {
+            if (!front) throw new Refused(404, 'Nicht gefunden');
+            res.writeHead(503, { ...HEADERS, 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(CLOSED);
+            return;
+          }
+          const c: Ctx = { req, res, url, ip: '' };
+          const name = `${req.method} ${url.pathname}`;
+          if (Object.hasOwn(this.open, name)) {
+            const site = req.headers['sec-fetch-site'];
+            if (req.method === 'POST' && site !== undefined && site !== 'same-origin')
+              throw new Refused(403, 'Von dieser Seite aus nicht erlaubt');
+            await this.open[name]!(c);
+          } else if (front) await page(c, '/heroquest.html');
+          else if (req.method === 'GET' && /^\/(assets\/[\w.-]+|icon\.svg)$/.test(url.pathname)) await page(c, url.pathname);
+          else throw new Refused(404, 'Nicht gefunden');
+        } catch (e) {
+          const status = e instanceof Refused ? e.status : 500;
+          if (status === 500) console.error('guest', req.method, req.url?.split('?')[0], e);
+          if (!res.headersSent) json(res, status, { error: e instanceof Refused ? e.message : 'Da ist etwas schiefgegangen.' });
+          else res.end();
         }
-        const c: Ctx = { req, res, url, ip: '' };
-        const name = `${req.method} ${url.pathname}`;
-        if (Object.hasOwn(this.open, name)) {
-          const site = req.headers['sec-fetch-site'];
-          if (req.method === 'POST' && site !== undefined && site !== 'same-origin')
-            throw new Refused(403, 'Von dieser Seite aus nicht erlaubt');
-          await this.open[name]!(c);
-        } else if (front) await page(c, '/heroquest.html');
-        else if (req.method === 'GET' && /^\/(assets\/[\w.-]+|icon\.svg)$/.test(url.pathname)) await page(c, url.pathname);
-        else throw new Refused(404, 'Nicht gefunden');
-      } catch (e) {
-        const status = e instanceof Refused ? e.status : 500;
-        if (status === 500) console.error('guest', req.method, req.url?.split('?')[0], e);
-        if (!res.headersSent) json(res, status, { error: e instanceof Refused ? e.message : 'Da ist etwas schiefgegangen.' });
-        else res.end();
-      }
-    });
-    server.keepAliveTimeout = 65_000;
-    server.maxConnections = 200;
+      },
+    );
+    // somebody who does not take what was asked for; the live view has a beat and stays
+    server.setTimeout(30_000, (s) => s.destroy());
+    server.keepAliveTimeout = 95_000; // a proxy lets go first
+    server.maxConnections = 1000;
     return server;
   }
 }

@@ -59,6 +59,9 @@ type Sq = [number, number];
 const DM_ONLY = 'Das macht online der DM.';
 const NOT_YOURS = 'Das ist nicht dein Held.';
 const MAX_LEFT = 99;
+const MAX_WISHES = 40;
+const OWN_WISHES = 5; // of one hero, otherwise nobody else gets a turn
+const ENOUGH = 'Erst entscheidet der DM, was offen ist.';
 const whole = (v: unknown, min: number, max: number) =>
   Number.isInteger(v) && (v as number) >= min && (v as number) <= max ? (v as number) : null;
 
@@ -132,6 +135,7 @@ export class OnlineBoard extends QuestBoard {
       },
       // what the monsters are about to do is for the DM
       plan: a.dm ? view.plan : null,
+      ...(a.dm ? {} : { seen: '', trouble: '' }),
       dms: super.hasDm,
       // what is done is done; only the DM goes back
       undo: a.dm ? view.undo : null,
@@ -281,7 +285,7 @@ export class OnlineBoard extends QuestBoard {
       true as const
     );
     const wish = (text: string, w: Partial<Wish> = {}) =>
-      [...now.wishes, ...this.wish(hero, text, { card: card.id, ...w }).slice(-1)].slice(-20);
+      [...now.wishes, ...this.wish(hero, text, { card: card.id, ...w }).slice(-1)].slice(-MAX_WISHES);
     if (effect.do === 'gold')
       return tell(`: ${effect.n} Gold`, {
         figs: put({ ...hero, gold: Math.min(99_999, (hero.gold ?? 0) + effect.n) }),
@@ -376,7 +380,13 @@ export class OnlineBoard extends QuestBoard {
   }
   private wish(hero: Fig, text: string, more: Partial<Wish> = {}): Wish[] {
     const wish: Wish = { id: randomUUID().slice(0, 8), hero: hero.id, text, ...(hero.at && { at: hero.at }), ...more };
-    return [...onlineOf(this.q).wishes, wish].slice(-20);
+    return [...onlineOf(this.q).wishes, wish].slice(-MAX_WISHES);
+  }
+  /** One player must not push out what the others have rolled. */
+  protected override rolled(a: Actor, r: Parameters<QuestBoard['rolled']>[1]) {
+    const all = super.rolled(a, r);
+    const mine = all.filter((o) => o.by === a.name);
+    return a.dm || mine.length <= 10 ? all : all.filter((o) => o !== mine[0]);
   }
 
   override apply(raw: unknown, by: Actor): boolean | string {
@@ -553,6 +563,7 @@ export class OnlineBoard extends QuestBoard {
     const now = onlineOf(q);
     const { seats } = this;
     const own = (id: unknown) => typeof id === 'string' && Object.hasOwn(seats, id) && seats[id]!.who === a.who;
+    const full = (f: Fig) => now.wishes.filter((w) => w.hero === f.id).length >= OWN_WISHES;
     if (op?.type === 'ping') return super.apply({ type: 'ping', at: op.at, as: own(op.as) ? op.as : undefined }, a);
     if (now.pause) return 'Gerade ist Pause.';
     if (op?.type === 'guard') {
@@ -567,6 +578,7 @@ export class OnlineBoard extends QuestBoard {
       if (op.type === 'spend') {
         const g = hero.bag!.find((o) => o.id === op.id)!;
         if (!g.use) return 'Das wird nicht verbraucht.';
+        if (full(hero)) return ENOUGH;
         // the app only knows how to heal
         if (g.card && g.text && !g.heal) this.cost = { wishes: this.wish(hero, `benutzt: ${g.name}`, { card: g.card }) };
         const done = super.apply({ type: 'spend', id: op.id }, a);
@@ -608,7 +620,7 @@ export class OnlineBoard extends QuestBoard {
         : 'Das Spiel hat noch nicht begonnen.';
     if (openBlow(q)) return openBlow(pub(q)) ? `Erst wehrt ${openBlow(q)!.name} ab.` : 'Gleich geht es weiter, der DM ist noch dran.';
     if (op.type === 'end') {
-      if (now.wishes.length) return 'Erst entscheidet der DM, was offen ist.';
+      if (now.wishes.length) return ENOUGH;
       this.next(a);
       return true;
     }
@@ -625,6 +637,7 @@ export class OnlineBoard extends QuestBoard {
       });
       return true;
     }
+    if (full(hero)) return ENOUGH;
     if (!hero.at) return `${hero.name} steht noch nicht auf dem Brett.`;
     // what the players do not see must not show in what is refused, either
     const view = pub(q);
@@ -656,7 +669,7 @@ export class OnlineBoard extends QuestBoard {
     }
     const room = roomAt(q.board, ...at) >= 0;
     if (op.type === 'seek') {
-      if (!Object.hasOwn(SEARCHES, op.what)) return false;
+      if (typeof op.what !== 'string' || !Object.hasOwn(SEARCHES, op.what)) return false;
       if (watchers(view, at).length) return 'Solange hier Monster stehen, könnt ihr nicht suchen.';
       const [name, , said] = SEARCHES[op.what];
       if (op.what === 'schaetze') {

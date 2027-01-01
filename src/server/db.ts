@@ -194,6 +194,10 @@ export class Db {
   steps(limit: number): StepRow[] {
     return this.db.prepare('SELECT * FROM quest_step ORDER BY id DESC LIMIT ?').all(limit) as unknown as StepRow[];
   }
+  /** The last ones that nobody has taken back. */
+  openSteps(limit: number): StepRow[] {
+    return this.db.prepare('SELECT * FROM quest_step WHERE undone = 0 ORDER BY id DESC LIMIT ?').all(limit) as unknown as StepRow[];
+  }
   /** Steps nothing can be taken back over: a quest was set up or an older state loaded. Oldest first. */
   stepStarts(): { id: number; text: string }[] {
     return this.db.prepare('SELECT id, text FROM quest_step WHERE changes IS NULL ORDER BY id').all() as ReturnType<Db['stepStarts']>;
