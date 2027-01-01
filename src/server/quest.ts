@@ -50,6 +50,7 @@ import {
   printed,
   retarget,
   valuesOf,
+  type Ping,
 } from '../shared/quest.ts';
 import { SIDES_OF_BOARD, type BoardName, boardOf, isBoard } from '../shared/quest-boards.ts';
 import { HEROES, abilitiesOf } from '../shared/quest-heroes.ts';
@@ -141,6 +142,7 @@ export interface Actor {
 }
 const NOBODY: Actor = { who: '', name: '', dm: false, lead: false };
 const EVERYBODY = '*'; // steps of a helper: whoever sees that it is wrong takes it back
+const PING_MS = 500; // nobody points more often
 const DARK = 'Dort ist noch nichts aufgedeckt.';
 
 const num = (v: unknown, min: number, max: number) =>
@@ -269,6 +271,7 @@ export class QuestBoard {
   private waiting = new Set<() => void>();
   private timer: NodeJS.Timeout;
   private beat: NodeJS.Timeout;
+  private pings = { id: 0, last: new Map<string, number>() }; // when somebody pointed last
   private sent: string[] = []; // photos that arrived, by the name the page gave them
   private placed = new Map<string, { at: number; square: string }>(); // where the last photo put the figures
   private cam = { at: 0, jpeg: '' };
@@ -613,6 +616,21 @@ export class QuestBoard {
         const more = { unsure: q.unsure.filter((u) => u !== op.key && u !== hung), gone: this.goneWith(op.key, !on) };
         if (door) this.step(a, `Tür ${where} ${on ? 'offen' : 'zu'}`, { doors: next, ...more });
         else this.step(a, `Feld ${where} ${on ? 'gesperrt' : 'frei'}`, { blocks: next, ...more });
+        return true;
+      }
+      case 'ping': {
+        const at = spot(op.at);
+        if (!at) return false;
+        const now = Date.now();
+        const { last } = this.pings;
+        for (const [who, then] of last) if (now - then >= PING_MS) last.delete(who);
+        if (last.has(a.who)) return true;
+        last.set(a.who, now);
+        // the DM knows what lies in the dark, so a mark there would tell; a player only guesses
+        const hero = a.dm ? undefined : q.figs.find((f) => f.id === op.as && f.side === 'held' && !f.hid);
+        const covered = a.dm && !isOpen(q, at);
+        const ping: Ping = { id: ++this.pings.id, at, by: hero?.name ?? (a.name || 'Jemand'), ...(covered && { covered }) };
+        this.each((r, to) => (!covered || to.dm) && r.write(`event: ping\ndata: ${JSON.stringify(ping)}\n\n`));
         return true;
       }
       case 'want':

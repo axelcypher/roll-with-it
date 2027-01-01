@@ -65,7 +65,7 @@ export async function shrink(file: File, side: number): Promise<Blob> {
 /** Keeps an event stream open, also after the server restarted or the phone slept. */
 const SILENT_MS = 40_000; // the server sends something every 15 seconds
 
-export function live<T>(path: string, on: { data: (v: T) => void; up: (up: boolean) => void; bye: () => void }) {
+export function live<T>(path: string, on: { data: (v: T) => void; up: (up: boolean) => void; bye: () => void; ping?: (v: any) => void }) {
   let source: EventSource | null = null;
   let timer = 0;
   let heard = Date.now();
@@ -87,6 +87,7 @@ export function live<T>(path: string, on: { data: (v: T) => void; up: (up: boole
       on.data(JSON.parse(e.data));
     };
     source.addEventListener('beat', () => (heard = Date.now()));
+    source.addEventListener('ping', (e) => on.ping?.(JSON.parse(e.data)));
     source.addEventListener('bye', leave);
     source.onerror = () => {
       on.up(false);

@@ -1898,3 +1898,48 @@ test('a monster that takes the number of one who is gone keeps its own name', (t
     [['Goblin 1 dazu'], ['Goblin 1 weg'], ['Ork 1 dazu'], ['Ork 1: Name Ork 1 → Häuptling']],
   );
 });
+
+test('everybody points at a square, and a mark of the DM in the dark stays with the DM', async (t) => {
+  const { base, post, cookie, state, op } = await start(t);
+  const dm = (await post('/api/heroquest/dm', { pin: 'geheim' }, { cookie })).cookie;
+  const both = `${cookie}; ${dm}`;
+  const asDm = (o: object) => post('/api/heroquest/op', o, { cookie: both });
+  await asDm({ type: 'fog', on: true });
+  await asDm({ type: 'reveal', at: [9, 9], on: true, one: true });
+  const listen = async (query: string, who: string) => {
+    const res = await fetch(base + '/api/heroquest/live' + query, { headers: { cookie: who } });
+    const reader = res.body!.getReader();
+    const got = { text: '' };
+    void (async () => {
+      const words = new TextDecoder();
+      for (let r = await reader.read(); !r.done; r = await reader.read()) got.text += words.decode(r.value);
+    })().catch(() => {});
+    t.after(() => reader.cancel().catch(() => {}));
+    return () => [...got.text.matchAll(/^event: ping\ndata: (.*)$/gm)].map((m) => JSON.parse(m[1]!) as Json);
+  };
+  const [player, screen, master] = [await listen('', cookie), await listen('?tv', both), await listen('', both)];
+  const before = JSON.stringify(state());
+  const wait = (ms: number) => new Promise((go) => setTimeout(go, ms));
+
+  assert.equal((await asDm({ type: 'ping', at: [9, 9] })).status, 200);
+  assert.equal((await op({ type: 'ping', at: [20, 3], as: 'h1' })).status, 200); // covered, but a player only guesses
+  assert.equal((await op({ type: 'ping', at: [21, 3] })).status, 200); // too fast: nobody sees it
+  await wait(550);
+  assert.equal((await asDm({ type: 'ping', at: [12, 9] })).status, 200); // in the dark
+  await wait(50);
+  const squares = (all: Json[]) => all.map((p) => p.at.join());
+  for (const page of [player, screen]) assert.deepEqual(squares(page()), ['9,9', '20,3']);
+  assert.deepEqual(squares(master()), ['9,9', '20,3', '12,9']);
+  assert.deepEqual(
+    master().map((p) => [p.by, !!p.covered]),
+    [
+      ['DM', false],
+      ['Barbar', false],
+      ['DM', true],
+    ],
+  );
+
+  for (const at of [[26, 0], [0, 19], [1.5, 2], 'J10', null]) assert.equal((await op({ type: 'ping', at })).status, 400);
+  assert.equal((await post('/api/heroquest/op', { type: 'ping', at: [9, 9] })).status, 401);
+  assert.equal(JSON.stringify(state()), before);
+});

@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { type Box, stretch } from '../shared/quest-lay.ts';
 import { type Fig, H, type Item, type Move, type QuestView, W, nameOf, rankOf, stacked } from '../shared/quest.ts';
 import { paintBoard } from './paint/board.js';
+import { PingMarks } from './quest-ping.tsx';
 import { RUBBLE, dark, drawing, faceOf, hurt, kopf, mid, ownFace, spotOf } from './quest-parts.tsx';
 import { Gilt, MapIcon } from './quest-trim.tsx';
 
@@ -37,6 +38,8 @@ export function QuestMap({
   drop,
   sized,
   resize,
+  point,
+  corner,
   children,
 }: {
   q: QuestView;
@@ -52,6 +55,8 @@ export function QuestMap({
   drop: (id: string, at: Sq, there?: Fig) => void;
   sized?: Item; // has corners to pull at
   resize: (i: Item, b: Box) => void;
+  point?: (at: Sq) => void; // the next tap only points at a square, and nothing can be dragged
+  corner?: preact.ComponentChildren; // beside the button at the top right
   children?: preact.ComponentChildren;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -85,7 +90,7 @@ export function QuestMap({
     };
     return {
       s,
-      x: within(v.x, size[0], W, EDGE, free ? 160 : EDGE),
+      x: within(v.x, size[0], W, EDGE, free ? 215 : EDGE),
       y: within(v.y, size[1], H, free ? 64 : EDGE, EDGE),
     };
   };
@@ -99,7 +104,7 @@ export function QuestMap({
   useLayoutEffect(() => {
     const on = q.figs.filter((f) => f.at && f.hp > 0 && !f.hid).map((f) => f.at!);
     if (whole || !on.length) return setView(clamp({ s: all, x: 0, y: 0 }));
-    const [bw, bh] = [size[0] < 600 && innerWidth < 600 ? 66 : 170, 62]; // the button at the top right
+    const [bw, bh] = [size[0] < 600 && innerWidth < 600 ? 120 : 225, 62]; // the buttons at the top right
     const around = (list: Sq[], room: number, least = 0): View => {
       const [x0, x1] = [Math.min(...list.map((a) => a[0])) - 1.3, Math.max(...list.map((a) => a[0])) + 2.4];
       const [y0, y1] = [Math.min(...list.map((a) => a[1])) - 0.8, Math.max(...list.map((a) => a[1])) + 1.8];
@@ -185,6 +190,7 @@ export function QuestMap({
       return;
     }
     const [x, y] = [e.clientX, e.clientY];
+    if (point) return void (start.current = { x, y, off: [0, 0], view, gap: 0, what: '', timer: 0 });
     const c = cornerAt(x, y);
     if (c && sized) {
       const [px, py] = place(x, y);
@@ -278,7 +284,8 @@ export function QuestMap({
     }
     if (!s.what) {
       const [x, y] = place(e.clientX, e.clientY);
-      if (x >= 0 && y >= 0 && x < W && y < H) tap({ fig: s.fig, at: squareAt(e.clientX, e.clientY), x, y });
+      if (x >= 0 && y >= 0 && x < W && y < H)
+        point ? point(squareAt(e.clientX, e.clientY)) : tap({ fig: s.fig, at: squareAt(e.clientX, e.clientY), x, y });
     }
   };
   const wheel = (e: WheelEvent) => {
@@ -312,7 +319,7 @@ export function QuestMap({
   };
   return (
     <div
-      class="brett neu"
+      class={'brett neu' + (point ? ' zeigt' : '')}
       ref={box}
       onPointerDown={down}
       onPointerMove={move}
@@ -462,6 +469,7 @@ export function QuestMap({
               );
             })}
           </g>
+          <PingMarks grown={grown} />
           {sized &&
             corners(grow ?? sized).map((c) => (
               <circle key={`${c.east}${c.south}`} class="ecke" cx={c.x} cy={c.y} r={7 / view.s} stroke-width={3 / view.s} />
@@ -476,10 +484,13 @@ export function QuestMap({
           )}
         </svg>
       </div>
-      <button class="naeher" aria-label={whole ? 'Zum Kampf' : 'Ganzes Brett'} aria-pressed={!whole} onClick={() => setWhole(!whole)}>
-        <MapIcon />
-        {!whole && <span>Ganzes Brett</span>}
-      </button>
+      <div class="obenrechts">
+        {corner}
+        <button class="naeher" aria-label={whole ? 'Zum Kampf' : 'Ganzes Brett'} aria-pressed={!whole} onClick={() => setWhole(!whole)}>
+          <MapIcon />
+          {!whole && <span>Ganzes Brett</span>}
+        </button>
+      </div>
       {children}
       {held && (
         <div

@@ -155,6 +155,10 @@ Everybody takes back their own last step, ticks off the moves of the monsters, s
 gold and gear of their hero, which stay for the next quest. A plan can be read aloud with the voice of the device.
 `/heroquest?tv` is a view for a big screen, only to look at.
 
+Everybody, the DM too, can point at a square: one tap on the button with the pin at the board, one on the square, and all pages and the
+big screen show a turquoise mark with the name of whoever pointed for six seconds. Nothing in the game changes and nothing is kept. If
+the DM points at a square that is still covered, only the DM sees the mark.
+
 Everybody can roll the dice of the game on their own phone: white ones for a fight, red ones for the way. The server rolls, and
 all pages and the big screen show it. Pick who attacks whom, and the page suggests the dice, counts skulls against shields, takes
 the body points and writes it down; one tap takes it back. Real dice and values by hand still work.
