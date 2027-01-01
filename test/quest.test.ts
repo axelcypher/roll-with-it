@@ -13,6 +13,8 @@ import { ahead, dueNow } from '../src/shared/quest-script.ts';
 import { hiddenAt, roomText } from '../src/shared/quest-rooms.ts';
 import {
   type Item,
+  attacked,
+  lastAttack,
   MONSTERS,
   type Quest,
   type QuestView,
@@ -1708,4 +1710,82 @@ test('fetching the texts of an adventure gives new words to things, wherever the
   assert.equal(quest.apply({ type: 'undo', id: (quest as any).page(DM).undo.id }, DM), true);
   assert.deepEqual(quest.state.figs, before.figs);
   assert.deepEqual(quest.state.loot, before.loot);
+});
+
+test('every attack happens once, and a plan goes on when somebody falls, moves or is in the way', (t) => {
+  const make = (...moves: [from: [number, number], to: [number, number], target: string | null][]) => {
+    const { quest } = table(t);
+    quest.die = () => 0;
+    quest.apply({ type: 'set', id: 'h1', to: { at: [1, 1] } }, ANNA);
+    const ids = moves.map(([at]) => {
+      quest.apply({ type: 'add', side: 'monster', kind: 'Gargoyle', at }, ANNA);
+      return quest.state.figs.at(-1)!.id;
+    });
+    const all = moves.map(([from, to, target], i) => ({ id: ids[i]!, from, to, first: 'ziehen' as const, target, say: '' }));
+    if (all.length) (quest as any).save({ plan: { id: 'p', by: 'x', moves: all, note: '', tell: '', round: quest.state.round } });
+    const fight = (id: string, to: string, more = {}) =>
+      quest.apply({ type: 'fight', id, to, attack: 1, defend: 1, plan: 'p', ...more }, ANNA);
+    const guard = () => quest.apply({ type: 'guard', id: quest.state.blow!.id, shields: 0 }, ANNA);
+    return { quest, ids, fight, guard, fig: (id: string) => quest.state.figs.find((f) => f.id === id)! };
+  };
+  const at = (x: number, y: number): [number, number] => [x, y];
+
+  // a second tap names the attack before the first one
+  let g = make([at(2, 1), at(2, 1), null]);
+  const [m] = g.ids as [string];
+  const tap = (after = lastAttack(g.quest.state.rolls, 'h1')) => g.fight('h1', m, { plan: undefined, after, defend: 0 });
+  assert.equal(attacked(g.quest.state, 'h1'), false);
+  tap('');
+  assert.equal(tap(''), true);
+  assert.deepEqual([g.quest.state.rolls.length, g.fig(m).hp, attacked(g.quest.state, 'h1')], [1, 2, true]);
+  tap();
+  assert.equal(g.quest.state.rolls.length, 2);
+
+  // moved by hand and attacked without the plan: its move is used up, and it stays where it was put
+  g = make([at(5, 1), at(2, 1), 'h1'], [at(9, 9), at(10, 9), null]);
+  g.quest.apply({ type: 'set', id: g.ids[0], to: { at: [1, 2] } }, ANNA);
+  g.fight(g.ids[0]!, 'h1', { plan: undefined });
+  g.guard();
+  assert.deepEqual([g.quest.state.plan!.moves[0]!.done, g.fig(g.ids[0]!).at, g.quest.state.unsure], [true, [1, 2], []]);
+  assert.equal(typeof g.fight(g.ids[0]!, 'h1'), 'string');
+
+  // the square is taken, and from where it stands nobody is in reach
+  g = make([at(2, 1), at(1, 2), 'h1'], [at(5, 1), at(2, 1), 'h1']);
+  assert.match(String(g.fight(g.ids[1]!, 'h1')), /C2/);
+  assert.deepEqual([g.quest.state.blow, g.fig(g.ids[1]!).at], [null, [5, 1]]);
+
+  // the target falls: the other monster looks for the next hero
+  g = make([at(2, 1), at(2, 1), 'h1'], [at(1, 2), at(1, 2), 'h1']);
+  g.quest.apply({ type: 'set', id: 'h2', to: { at: [2, 2] } }, ANNA);
+  g.quest.apply({ type: 'hp', id: 'h1', by: 1 - g.fig('h1').hp }, ANNA);
+  g.fight(g.ids[0]!, 'h1');
+  g.guard();
+  assert.deepEqual([g.fig('h1').hp, g.quest.state.plan!.moves.find((x) => x.id === g.ids[1])!.target], [0, 'h2']);
+
+  // the round was counted up by hand while the monsters were still on
+  g = make([at(2, 1), at(2, 1), 'h1']);
+  g.quest.apply({ type: 'round', by: 1 }, ANNA);
+  g.fight(g.ids[0]!, 'h1');
+  g.guard();
+  assert.deepEqual([g.quest.state.round, g.quest.state.plan], [2, null]);
+});
+
+test('the heroes keep their order over a break, and who misses a turn is passed over', (t) => {
+  const { quest } = table(t);
+  const away = (id: string, on: boolean) => quest.apply({ type: 'away', id, on }, ANNA);
+  const order = () => quest.state.figs.filter((f) => f.side === 'held').map((f) => f.id);
+  const before = order();
+  for (const [a, b] of [
+    ['h2', 'h3'],
+    ['h3', 'h2'],
+    ['h4', 'h3'],
+  ] as const) {
+    (away(a, true), away(b, true), away(a, false), away(b, false));
+    assert.deepEqual(order(), before);
+  }
+  assert.ok(quest.state.figs.every((f) => !('later' in f)));
+  quest.apply({ type: 'set', id: 'h2', to: { states: ['setzt aus'] } }, ANNA);
+  quest.apply({ type: 'turn', to: 'h1' }, ANNA);
+  quest.apply({ type: 'turn', to: 'next' }, ANNA);
+  assert.equal(quest.state.turn, 'h3');
 });

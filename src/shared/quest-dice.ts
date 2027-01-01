@@ -12,6 +12,7 @@ export interface Roll {
   by: string; // who tapped
   round: number;
   who: string; // name of the figure, if one was meant
+  from?: string; // id of whoever attacked
   red?: number[]; // the way, 1 to 6 each
   white?: Face[];
   /** Somebody was attacked. `shield` is the side that helps them; without a skull they do not roll. */

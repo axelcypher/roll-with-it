@@ -34,6 +34,7 @@ export interface Fig {
   gear?: string;
   bag?: Good[]; // what can be used up, handed over or put down
   spells?: { name: string; used: boolean }[];
+  later?: string[]; // ids of the heroes whose turn comes after; only of one who sits out
 }
 /** How far a monster stands out: not at all, a ring of gold, or one with a crown. */
 export const RANKS = { '': 'Normal', mini: 'Miniboss', boss: 'Boss' } as const;
@@ -175,7 +176,7 @@ export interface Quest {
   unsure: string[]; // what to look at again: ids of figures and things, keys of doors and blocks
   gone?: string[]; // things taken away by hand, so that the next photo does not bring them back; the page never gets it
   maybe?: Record<string, [number, number]>; // where else such a figure may stand
-  plan: { id: string; by: string; moves: Move[]; note: string; tell: string } | null;
+  plan: { id: string; by: string; moves: Move[]; note: string; tell: string; round?: number } | null; // round: when it was made
   trouble: string;
   run: string; // changes with every new quest
   round: number;
@@ -338,7 +339,7 @@ export type QuestOp =
   | { type: 'gold'; id: string; by: number }
   | { type: 'check'; id: string; ok: boolean; shut?: boolean } // a thing from a photo: right, or not there; a door that is there, but shut
   | { type: 'roll'; n: number; red?: boolean; id?: string } // id of the figure it is for
-  | { type: 'fight'; id: string; to: string; attack: number; defend: number; plan?: string; skulls?: number } // plan: the move of a monster is done with it; skulls: of a hero, from real dice
+  | { type: 'fight'; id: string; to: string; attack: number; defend: number; plan?: string; skulls?: number; after?: string } // plan: the move of a monster is done with it; skulls: of a hero, from real dice; after: what `lastAttack` said on the page
   | { type: 'guard'; id: string; shields?: number } // the hero of the open blow: from real dice, or the server rolls for a player who tapped
   | { type: 'turn'; to: string } // id of a hero, "monster", "next" or nothing
   | { type: 'level'; to: Level }
@@ -435,11 +436,19 @@ export const diceOf = (q: Quest, f: Fig, from: [number, number] | null, to: [num
 export const living = (q: Quest, side: Fig['side']) =>
   q.figs.filter((f): f is Fig & { at: [number, number] } => f.side === side && !!f.at && f.hp > 0);
 
-/** Whose turn comes next: the heroes in their order, whoever fell is passed over, then the monsters. */
+const acts = (f: Fig) => f.side === 'held' && f.hp > 0 && !idle(f);
+/** Whose turn comes next: the heroes in their order, whoever fell, sleeps or misses a turn is passed over, then the monsters. */
 export function nextTurn(q: Pick<Quest, 'turn' | 'figs'>): string {
   const at = q.figs.findIndex((f) => f.id === q.turn);
-  return q.figs.find((f, i) => i > at && f.side === 'held' && f.hp > 0)?.id ?? 'monster';
+  return q.figs.find((f, i) => i > at && acts(f))?.id ?? 'monster';
 }
+/** Who begins a round. Nobody: no hero is left. */
+export const firstTurn = (figs: Fig[]) => figs.find(acts)?.id ?? (figs.some((f) => f.side === 'held' && f.hp > 0) ? 'monster' : '');
+/** The id of the last attack of somebody, or nothing. A second tap on the same button still names the one before. */
+export const lastAttack = (rolls: Roll[], id: string) => rolls.findLast((r) => r.foe && r.from === id)?.id ?? '';
+/** Whether somebody attacked in this round already. */
+export const attacked = (q: Pick<Quest, 'rolls' | 'round' | 'blow' | 'figs'>, id: string) =>
+  openBlow(q)?.from === id || q.rolls.some((r) => r.foe && r.from === id && r.round === q.round && !r.undone);
 
 export const isOpen = (q: Quest, [x, y]: [number, number]) => !q.fog || (x < W && q.open[y * W + x] === '1');
 /** The two squares beside an edge. */
@@ -610,6 +619,27 @@ export function movesLeft(moves: Move[], figs: Fig[]): Move[] {
       const at = alive(m.id)!.at?.join();
       return m.target || (at !== m.to.join() && at === m.from.join()); // moved by hand: nothing left to do
     });
+}
+
+/** Whoever wanted to attack somebody who just fell or left looks for somebody else, after all the others have moved. */
+export function retarget(q: Quest, moves: Move[], lost: (id: string) => boolean): Move[] {
+  const open = (m: Move) => !m.done && !!m.target && lost(m.target);
+  if (!moves.some(open)) return moves;
+  const now: Quest = structuredClone(q);
+  const fig = (id: string) => now.figs.find((f) => f.id === id && f.hp > 0 && f.at);
+  const rest = moves.filter((m) => !open(m));
+  for (const m of rest) {
+    const f = fig(m.id);
+    if (f && !m.done && f.at!.join() === m.from.join()) f.at = m.to;
+  }
+  const again = moves.filter(open).map((m) => {
+    const f = fig(m.id);
+    if (!f) return m;
+    const next = simpleMove(now, f);
+    f.at = next.to;
+    return next;
+  });
+  return [...rest, ...again];
 }
 
 /** Takes what somebody proposed as far as the rules allow it; what is missing or not allowed is replaced. */

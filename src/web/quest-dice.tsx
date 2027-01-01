@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { type Face, type Roll, count, outcome, shieldOf, title } from '../shared/quest-dice.ts';
 import { skillsOf } from '../shared/quest-monsters.ts';
-import { type Blow, type Fig, type QuestOp, type QuestView, diceOf, openBlow, strikes } from '../shared/quest.ts';
+import { type Blow, type Fig, type QuestOp, type QuestView, attacked, diceOf, lastAttack, openBlow, strikes } from '../shared/quest.ts';
 
 const SKULL =
   '<path d="M50 18C30 18 20 31 20 47C20 57 25 63 31 67L32 79Q32 84 37 84H63Q68 84 68 79L69 67C75 63 80 57 80 47C80 31 70 18 50 18Z" fill="#17110d"/><circle cx="38" cy="49" r="8.500" fill="#f7eedb"/><circle cx="62" cy="49" r="8.500" fill="#f7eedb"/><path d="M50 57L45 66H55Z" fill="#f7eedb"/><path d="M43 74V84M50 74V84M57 74V84" stroke="#f7eedb" stroke-width="3"/>';
@@ -114,6 +114,9 @@ export const Step = ({
   </span>
 );
 const alive = (f: Fig) => f.hp > 0;
+/** Whose attack it most likely is: the hero of this phone, otherwise the one whose turn it is. Never a monster by itself. */
+export const usual = (q: QuestView, mine: string) =>
+  [mine, q.turn].find((id) => q.figs.some((f) => f.id === id && f.side === 'held' && alive(f))) ?? '';
 
 export interface Duel {
   who: string;
@@ -122,6 +125,7 @@ export interface Duel {
 }
 export function Dicer({
   q,
+  mine: own,
   duel,
   setDuel,
   act: send,
@@ -129,6 +133,7 @@ export function Dicer({
   face,
 }: {
   q: QuestView;
+  mine: string; // id of the hero of this phone
   duel: Duel;
   setDuel: (d: Duel) => void;
   act: (op: QuestOp) => void;
@@ -150,6 +155,16 @@ export function Dicer({
   const defend = Math.max(0, Math.min(12, (foe?.defend ?? 0) + plusD));
   const last = q.rolls.at(-1);
   const blow = openBlow(q);
+  const fight = (skulls?: number) => {
+    if (!who || !foe) return;
+    act({ type: 'fight', id: who.id, to: foe.id, attack, defend, plan: duel.plan, skulls, after: lastAttack(q.rolls, who.id) });
+    setMore(['', 0, 0]);
+    // a monster does not stay chosen, or the next hero somebody taps would be its target
+    setDuel(who.side === 'monster' ? { who: usual(q, own), foe: '' } : { who: who.id, foe: foe.id });
+  };
+  const again = !!who && !duel.plan && attacked(q, who.id);
+  const turn = q.turn === 'monster' ? 'Die Monster sind' : `${q.figs.find((f) => f.id === q.turn)?.name} ist`;
+  const early = !!who && !duel.plan && !!q.turn && (who.side === 'monster' ? q.turn !== 'monster' : q.turn !== who.id);
   const sorted = (list: Fig[]) => [...list].sort((a, b) => Number(beside(b)) - Number(beside(a)) || Number(!!b.at) - Number(!!a.at));
   const chips = (list: Fig[], on: string | undefined, pick: (id: string) => void) => (
     <div class="kette">
@@ -169,7 +184,7 @@ export function Dicer({
         ) : last ? (
           <Result r={last} key={last.id} />
         ) : (
-          <p class="still">Tipp auf eine Zahl, schon rollen so viele.</p>
+          <p class="still">Wähl, wer wen angreift, dann wird gewürfelt.</p>
         )}
       </div>
       {blow && (
@@ -181,14 +196,6 @@ export function Dicer({
           <Tally face="weiss" max={count(blow.white, 'kopf')} set={(shields) => act({ type: 'guard', id: blow.id, shields })} />
         </div>
       )}
-      <div class="reihe">
-        <span>Kampf</span>
-        {[1, 2, 3, 4, 5, 6].map((n) => (
-          <button key={n} aria-label={`${n} Kampfwürfel werfen`} onClick={() => act({ type: 'roll', n, id: who?.id })}>
-            {n}
-          </button>
-        ))}
-      </div>
       <div class="reihe rot">
         <span>Bewegung</span>
         {[1, 2, 3].map((n) => (
@@ -219,28 +226,29 @@ export function Dicer({
           <Step label="Angriff" n={attack} min={1} set={(n) => setMore([key, n - mine, plusD])} />
           <Step label="Abwehr" n={defend} min={0} set={(n) => setMore([key, plusA, n - foe.defend])} />
           {skillsOf(who.kind) && <p class="still">{skillsOf(who.kind)}</p>}
-          <button
-            class="los"
-            onClick={() => {
-              act({ type: 'fight', id: who.id, to: foe.id, attack, defend, plan: duel.plan });
-              setMore(['', 0, 0]);
-              if (duel.plan) setDuel({ who: who.id, foe: foe.id });
-            }}
-          >
-            {who.name} greift {foe.name} an
+          {early && <p class="wichtig">{turn} gerade am Zug.</p>}
+          {again && <p class="wichtig">{who.name} hat in dieser Runde schon angegriffen.</p>}
+          <button class="los" onClick={() => fight()}>
+            {who.name} greift {foe.name} {again && 'noch einmal '}an
           </button>
           {who.side === 'held' && (
             <>
               <p class="still">Oder mit echten Würfeln, wie viele Totenköpfe?</p>
-              <Tally
-                face="kopf"
-                max={Math.max(6, attack)}
-                set={(skulls) => (act({ type: 'fight', id: who.id, to: foe.id, attack, defend, skulls }), setMore(['', 0, 0]))}
-              />
+              <Tally face="kopf" max={Math.max(6, attack)} set={fight} />
             </>
           )}
         </div>
       )}
+      <h2>Nur würfeln</h2>
+      <p class="still">Kampfwürfel ohne Angriff, das zieht niemandem etwas ab.</p>
+      <div class="reihe">
+        <span>Kampf</span>
+        {[1, 2, 3, 4, 5, 6].map((n) => (
+          <button key={n} aria-label={`${n} Kampfwürfel werfen`} onClick={() => act({ type: 'roll', n, id: who?.id })}>
+            {n}
+          </button>
+        ))}
+      </div>
       {q.rolls.length > 1 && (
         <>
           <h2>Letzte Würfe</h2>

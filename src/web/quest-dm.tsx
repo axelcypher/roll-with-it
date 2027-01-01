@@ -18,6 +18,9 @@ import {
   diceOf,
   isOpen,
   movesLeft,
+  attacked,
+  firstTurn,
+  lastAttack,
   nextTurn,
   nameOf,
   roomAt,
@@ -251,7 +254,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
   const [asked, setPanel] = useState<Panel>(askedTopic === null ? '' : 'mehr');
   const [adding, setAdding] = useState(''); // kind of monster every tap puts down
   const [search, setSearch] = useState('');
-  const [aim, setAim] = useState<{ id: string; to: string; attack: number; defend: number } | null>(null); // a hero attacks with real dice
+  const [aim, setAim] = useState<{ id: string; to: string; attack: number; defend: number; plan?: string } | null>(null); // who attacks whom, before the dice fall
   const [spell, setSpell] = useState('');
   const [plus, setPlus] = useState<[number, number]>([0, 0]); // dice more or less for the next attack
   const [folded, setFolded] = useState<string[]>(() => q.figs.filter((f) => !f.hp).map((f) => f.id));
@@ -322,7 +325,8 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
     if (!busy && el && el.scrollHeight - el.clientHeight < 130) el.scrollTo({ top: 0 });
   }, [busy]);
 
-  const heroes = q.figs.filter((f) => f.side === 'held').sort((a, b) => Number(b.id === mine) - Number(a.id === mine));
+  // while turns are kept, the heroes stand in their order
+  const heroes = q.figs.filter((f) => f.side === 'held').sort((a, b) => (q.turn ? 0 : Number(b.id === mine) - Number(a.id === mine)));
   const doorAt = (key: string) => q.items.find((i) => i.edge === key);
   const place = (s: Sq) => (roomAt(q.board, ...s) < 0 ? 'Gang' : 'Raum');
   const solid = (at: Sq) =>
@@ -377,7 +381,8 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
         by: !!f.at && strikes(q, f, f.at, o.at!),
       }))
       .sort((a, b) => Number(b.by) - Number(a.by) || a.d - b.d);
-  const fight = (f: Fig, foe: Fig) => {
+  /** `sure`: the button said already who attacks whom. */
+  const fight = (f: Fig, foe: Fig, sure = false) => {
     // attacked by hand, but as planned: that is this move
     const move = left.find((m) => m.id === f.id && m.target === foe.id && [m.from.join(), m.to.join()].includes(f.at?.join() ?? ''));
     const from = move?.first === 'ziehen' ? move.to : f.at;
@@ -388,9 +393,9 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
     };
     shut();
     if (blow) return tell(`Erst wehrt ${blow.name} ab`);
-    // the players roll for their heroes, here only the skulls are typed in
-    if (f.side === 'held') return (setAim({ id: f.id, to: foe.id, ...dice }), setPanel('treffer'));
-    act({ type: 'fight', id: f.id, to: foe.id, plan: move && q.plan?.id, ...dice });
+    const next = { id: f.id, to: foe.id, plan: move && q.plan?.id, ...dice };
+    if (!sure) return (setAim(next), setPanel('treffer'));
+    act({ type: 'fight', ...next, after: lastAttack(q.rolls, f.id) });
   };
   const lying = (p: Piece, at: Sq) => {
     if (p.kind === 'geroell') return (act({ type: 'block', key: at.join() }), setPick(null));
@@ -532,7 +537,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
     else setLens(moment);
   };
 
-  const wen = q.turn ? '' : (q.figs.find((f) => f.side === 'held' && alive(f))?.id ?? '');
+  const wen = q.turn ? '' : firstTurn(q.figs);
   const to = (next: Panel) => () => setPanel(next);
   const shelf: Record<string, { now: string; body: () => preact.ComponentChildren }> = {
     helden: {
@@ -750,7 +755,12 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
     const who = fig?.side === 'monster' ? fig : undefined;
     return (
       <>
-        {top('Würfeln', who ? `Für ${called(who)}. Tipp auf die Anzahl` : 'Helden würfeln selbst, dieser Wurf zählt für niemanden')}
+        {top(
+          'Würfeln',
+          who
+            ? `Für ${called(who)}, zählt nicht als Angriff. Tipp auf die Anzahl`
+            : 'Helden würfeln selbst, dieser Wurf zählt für niemanden',
+        )}
         <div class="reihe">
           <span>Kampf</span>
           {[1, 2, 3, 4, 5, 6].map((n) => (
@@ -917,6 +927,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
       <div class="tasten">{back}</div>
     </>
   );
+  const did = (f: Fig) => attacked(q, f.id);
   const figPanel = (f: Fig) => {
     const can = abilitiesOf(f);
     const beside = foes(f).filter((o) => o.by);
@@ -961,6 +972,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
         {doubt && f.side === 'monster' && <Kinds f={f} act={act} />}
         {alive(f) && !doubt && (
           <>
+            <p class="still">{did(f) ? 'Hat in dieser Runde schon angegriffen. Noch einmal angreifen:' : `Wen greift ${called(f)} an?`}</p>
             <div class="ziele">
               <SwordIcon />
               {beside.slice(0, 3).map(({ o }) => goal(f, o))}
@@ -1311,7 +1323,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
           called(f),
           f.side === 'held'
             ? 'greift an. Tipp auf das Ziel, dann auf seine Totenköpfe.'
-            : 'greift an. Tipp auf das Ziel, dann wird gewürfelt.',
+            : 'greift an. Tipp auf das Ziel, gewürfelt wird erst danach.',
           <Head f={f} rank={rankOf(q, f)} />,
         )}
         <Count label="Angriff, Würfel" n={Math.max(1, f.attack + plus[0])} min={1} max={12} set={(n) => setPlus([n - f.attack, plus[1]])} />
@@ -1409,7 +1421,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
           {back}
           <button onClick={() => setPanel('zuege')}>Liste</button>
           <button onClick={() => done(m, !(foe && go))}>{foe && go ? 'Nur ziehen' : 'Auslassen'}</button>
-          <button class="los breit" onClick={() => (foe ? fight(f, foe) : done(m))}>
+          <button class="los breit" onClick={() => (foe ? fight(f, foe, true) : done(m))}>
             {foe ? (go ? 'Ziehen, würfeln' : 'Würfeln') : 'Ziehen'}
           </button>
         </div>
@@ -1508,7 +1520,9 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
           {turning && (
             <div class="ziele">
               <strong>{turning.name}</strong>
-              {near.length ? (
+              {did(turning) ? (
+                <span class="still">hat schon angegriffen</span>
+              ) : near.length ? (
                 <>
                   <SwordIcon />
                   {near.slice(0, 3).map(({ o }) => goal(turning, o))}
@@ -1537,6 +1551,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
       )}
     </>
   );
+  const strike = (skulls?: number) => (act({ type: 'fight', ...aim!, skulls, after: lastAttack(q.rolls, aim!.id) }), shut());
   const dock = () => {
     if (panel === 'mehr') return menu();
     if (panel === 'arten') return kindsPanel();
@@ -1546,10 +1561,24 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
         <>
           {top(
             `${called(striker)} greift ${called(struck)} an`,
-            'Wie viele Totenköpfe zeigen die echten Würfel?',
+            [
+              did(striker) && 'Hat in dieser Runde schon angegriffen.',
+              striker.side === 'held' ? 'Wie viele Totenköpfe zeigen die echten Würfel?' : `${aim.attack} Würfel gegen ${aim.defend}`,
+            ]
+              .filter(Boolean)
+              .join(' '),
             <Head f={striker} rank={rankOf(q, striker)} />,
           )}
-          <Tally face="kopf" max={Math.max(6, aim.attack)} set={(skulls) => (act({ type: 'fight', ...aim, skulls }), shut())} />
+          {striker.side === 'held' ? (
+            <Tally face="kopf" max={Math.max(6, aim.attack)} set={strike} />
+          ) : (
+            <div class="tasten">
+              {back}
+              <button class="los breit" onClick={() => strike()}>
+                Würfeln
+              </button>
+            </div>
+          )}
         </>
       );
     if (panel === 'foto')
