@@ -403,7 +403,12 @@ export class QuestBoard {
   stream(res: ServerResponse, who: () => Actor | null) {
     const a = who();
     if (!a) return;
-    res.writeHead(200, { ...HEADERS, 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
+    res.writeHead(200, {
+      ...HEADERS,
+      'content-type': 'text/event-stream',
+      'cache-control': 'no-store, no-transform',
+      'x-accel-buffering': 'no',
+    });
     for (const old of [...this.streams.keys()].slice(0, Math.max(0, this.streams.size - 39))) old.destroy();
     this.streams.set(res, who);
     const off = () => this.streams.delete(res);
