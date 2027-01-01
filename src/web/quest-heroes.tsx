@@ -19,7 +19,8 @@ const About = ({ h }: { h: Hero }) => (
   </>
 );
 
-export function Abilities({ f, act }: { f: Fig; act: Act }) {
+/** `once`: what is ticked stays ticked, because only the DM gives it back. */
+export function Abilities({ f, act, once }: { f: Fig; act: Act; once?: boolean }) {
   const h = HEROES[heroOf(f)];
   if (!h) return null;
   const used = f.used ?? [];
@@ -31,6 +32,7 @@ export function Abilities({ f, act }: { f: Fig; act: Act }) {
           <button
             key={a.name}
             aria-pressed={used.includes(a.name)}
+            disabled={once && used.includes(a.name)}
             onClick={() => act({ type: 'ability', id: f.id, name: a.name, used: !used.includes(a.name) })}
           >
             <Text a={a} />
@@ -45,7 +47,7 @@ export function Abilities({ f, act }: { f: Fig; act: Act }) {
           </div>
         ),
       )}
-      {again.length > 1 && (
+      {!once && again.length > 1 && (
         <button class="link" onClick={() => act({ type: 'ability', id: f.id, name: '', used: false })}>
           Alle wieder bereit
         </button>

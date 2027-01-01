@@ -27,8 +27,9 @@ export interface Wish {
   hero: string; // id
   text: string; // everybody reads it
   at?: Sq;
-  act?: boolean; // it took the action of the turn
-  spell?: string; // it used up this spell
+  act?: boolean; // it took the action of the turn that is still going on
+  left?: number; // and with it these squares
+  spell?: number; // it used up this one of the spells
 }
 /** The turn of the hero in `turn`, and who comes after. */
 export interface Online {
@@ -41,8 +42,10 @@ export interface Online {
   pause: boolean;
   free: boolean; // nobody counts squares, actions and turns
   wishes: Wish[];
+  extra?: number; // squares from the DM that come on top of the dice
+  order?: string[]; // the order of every round, when the DM changed it
 }
-const TURN = { rolled: false, dice: [] as number[], left: 0, walked: false, acts: 1 };
+const TURN = { rolled: false, dice: [] as number[], left: 0, extra: undefined, walked: false, acts: 1 };
 export const freshOnline = (): Online => ({ queue: [], ...TURN, pause: false, free: false, wishes: [] });
 export const onlineOf = (q: Pick<Quest, 'online'>): Online => q.online ?? freshOnline();
 
@@ -65,34 +68,43 @@ export type OnlineOp =
 
 const isHero = (figs: Fig[], id: string) => figs.some((f) => f.id === id && f.side === 'held');
 /** Everybody of a round in the usual order: the heroes, then the monsters. */
-export const everybody = (figs: Fig[]) => [...figs.filter((f) => f.side === 'held').map((f) => f.id), 'monster'];
+export function everybody({ figs, online }: Pick<Quest, 'figs' | 'online'>): string[] {
+  const usual = [...figs.filter((f) => f.side === 'held').map((f) => f.id), 'monster'];
+  const order = online?.order?.filter((id) => usual.includes(id));
+  if (!order) return usual;
+  const late = usual.filter((id) => !order.includes(id));
+  return order.toSpliced(order.indexOf('monster'), 0, ...late);
+}
+/** In the next turn nothing of the last one can be given back. */
+const carried = (wishes: Wish[]) => wishes.map(({ act: _, left: __, ...w }) => w);
 
 export function newRound(q: Quest): Partial<Quest> {
-  const turn = firstTurn(q.figs);
-  const queue = turn ? everybody(q.figs).slice(everybody(q.figs).indexOf(turn) + 1) : [];
-  return { round: q.round + 1, turn, online: { ...onlineOf(q), ...TURN, queue } };
+  const all = everybody(q);
+  const n = firstTurn(q.figs) ? all.findIndex((id) => id === 'monster' || q.figs.some((f) => f.id === id && acts(f))) : all.length;
+  const now = onlineOf(q);
+  return { round: q.round + 1, turn: all[n] ?? '', online: { ...now, ...TURN, queue: all.slice(n + 1), wishes: carried(now.wishes) } };
 }
 /** The next one of this round who can do something, otherwise a new round. */
 export function advance(q: Quest): Partial<Quest> {
   const now = onlineOf(q);
   const n = now.queue.findIndex((id) => id === 'monster' || q.figs.some((f) => f.id === id && acts(f)));
-  return n < 0 ? newRound(q) : { turn: now.queue[n]!, online: { ...now, ...TURN, queue: now.queue.slice(n + 1) } };
+  if (n < 0) return newRound(q);
+  return { turn: now.queue[n]!, online: { ...now, ...TURN, queue: now.queue.slice(n + 1), wishes: carried(now.wishes) } };
 }
 /** What the turn and the queue are after a step, whoever did it: a new turn begins with everything a turn has, and nobody gets lost. */
 export function settled(before: Quest, after: Quest): Online | undefined {
   let now = after.online;
-  const other = before.turn !== after.turn || before.round !== after.round;
-  if (other && now === before.online) {
+  if (before.turn !== after.turn && now === before.online) {
     const was = onlineOf(before);
     let queue: string[];
     if (!after.turn) queue = [];
-    else if (!before.turn || before.round !== after.round) queue = everybody(after.figs).filter((id) => id !== after.turn);
+    else if (!before.turn || before.round !== after.round) queue = everybody(after).filter((id) => id !== after.turn);
     else {
       // somebody was called up before it was their turn; who had not begun yet comes right after
       const waits = before.turn === 'monster' || (!was.rolled && !was.walked && was.acts === TURN.acts);
       queue = [...(waits ? [before.turn] : []), ...was.queue].filter((id, i, all) => id !== after.turn && all.indexOf(id) === i);
     }
-    now = { ...was, ...TURN, queue };
+    now = { ...was, ...TURN, queue, wishes: carried(was.wishes) };
   }
   if (!now) return now;
   let { queue, wishes } = now;

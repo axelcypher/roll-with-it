@@ -309,6 +309,7 @@ export function createApp(db: Db, cfg: Config) {
 
   /** What the board at the table and the one online have in common. */
   const boardRoutes = (path: string, board: QuestBoard): Record<string, Handler> => ({
+    [`GET ${path}/status`]: (c) => json(c.res, 200, { in: !!quester('heroquest')(c) }),
     [`GET ${path}/live`]: (c) => board.stream(c.res, needQuester(c)),
     [`POST ${path}/op`]: async (c) => {
       const may = needQuester(c);
@@ -349,7 +350,6 @@ export function createApp(db: Db, cfg: Config) {
     },
 
     // HeroQuest
-    'GET /api/heroquest/status': (c) => json(c.res, 200, { in: !!quester('heroquest')(c) }),
     'POST /api/heroquest/ask': async (c) => {
       const may = needQuester(c);
       const { photo: sent = '', parts = [], when, key, cam } = await readJson(c.req, 16 * 1024 * 1024);

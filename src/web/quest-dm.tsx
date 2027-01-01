@@ -19,6 +19,7 @@ import {
   isOpen,
   movesLeft,
   attacked,
+  acts,
   firstTurn,
   lastAttack,
   nextTurn,
@@ -463,7 +464,8 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
   const standing = heroes.filter(alive);
   const turning = q.figs.find((f) => f.id === q.turn && alive(f));
   const queue = q.online ? onlineOf(q).queue : [];
-  const following = q.online ? q.figs.find((f) => f.id === queue.find((id) => id !== 'monster')) : q.figs.find((f) => f.id === nextTurn(q));
+  const nextUp = queue.find((id) => id === 'monster' || q.figs.some((f) => f.id === id && acts(f)));
+  const following = q.online ? q.figs.find((f) => f.id === nextUp) : q.figs.find((f) => f.id === nextTurn(q));
 
   const seen = q.figs.filter((f) => !f.hid && f.side === 'monster');
   const monsters = seen.filter((f) => f.hp || !folded.includes(f.id));
@@ -1470,13 +1472,7 @@ export function Desk({ q, up, problem, act, send }: { q: QuestView; up: boolean;
     if (q.online) {
       const next = (
         <button class={q.turn === 'monster' ? '' : 'los breit'} onClick={() => act({ type: 'turn', to: 'next' })}>
-          {!q.turn
-            ? 'Spiel beginnen'
-            : !queue.length
-              ? 'Nächste Runde'
-              : queue[0] === 'monster'
-                ? 'Weiter: Monster'
-                : `Weiter: ${following?.name}`}
+          {!q.turn ? 'Spiel beginnen' : !nextUp ? 'Nächste Runde' : nextUp === 'monster' ? 'Weiter: Monster' : `Weiter: ${following?.name}`}
         </button>
       );
       return q.turn === 'monster' && seen.some((f) => alive(f) && f.at) ? (

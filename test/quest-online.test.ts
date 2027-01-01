@@ -230,12 +230,6 @@ test('the DM skips, changes the order, gives another turn and makes a pause', (t
   ben({ type: 'end', id: 'h2' });
   assert.deepEqual([q().turn, q().round], ['h1', 2]);
   dm({ type: 'order', queue: ['h2', 'h1', 'monster'], always: true });
-  assert.deepEqual(
-    q()
-      .figs.slice(0, 2)
-      .map((f) => f.id),
-    ['h2', 'h1'],
-  );
   dice(0, 0);
   anna({ type: 'stride', id: 'h1' });
   dm({ type: 'grant', what: 'felder', n: 3 });
@@ -317,6 +311,7 @@ test('the game online and the one at the table do not touch, the adventures are 
     return { status: res.status, cookie: res.headers.get('set-cookie')?.split(';')[0] ?? '' };
   };
   assert.equal((await post('/api/heroquest/online/op', { type: 'reset' })).status, 401);
+  assert.deepEqual(await (await fetch(base + '/api/heroquest/online/status')).json(), { in: false });
   const player = (await post('/api/heroquest/join', { code: app.doors.code('heroquest') })).cookie;
   const dm = player + '; ' + (await post('/api/heroquest/dm', { pin: '1234' }, player)).cookie;
   const page = async (path: string, cookie: string): Promise<QuestView> => {
@@ -345,4 +340,98 @@ test('a player says how the others read the name', (t) => {
   anna({ type: 'seat', id: 'h1', on: false });
   assert.equal(anna({ type: 'seat', id: 'h1', on: true, name: '  Anna   die Große, die einen sehr langen Namen hat ' }), true);
   assert.equal(view(DM).table!.seats.h1, 'Anna die Große, die');
+});
+
+test('an order for every round counts from the next one on, and every step before it can still be taken back', (t) => {
+  const { dm, anna, ben, q, on, fig, dice, view } = table(t);
+  dm({ type: 'turn', to: 'next' });
+  dice(5, 5);
+  anna({ type: 'stride', id: 'h1' });
+  anna({ type: 'walk', id: 'h1', to: [5, 9] });
+  dm({ type: 'order', queue: ['monster', 'h2'], always: true });
+  const back = () => dm({ type: 'undo', id: view(DM).undo!.id });
+  back();
+  back();
+  assert.deepEqual([fig('h1').at, on().left], [[9, 9], 12]);
+  dm({ type: 'order', queue: ['monster', 'h2'], always: true });
+  anna({ type: 'end', id: 'h1' });
+  dm({ type: 'turn', to: 'next' });
+  ben({ type: 'end', id: 'h2' });
+  assert.deepEqual([q().turn, q().round, on().queue], ['h1', 2, ['monster', 'h2']]);
+});
+
+test('a hero who leaves takes the open question along', (t) => {
+  const { dm, anna, ben, q, on } = table(t);
+  dm({ type: 'set', id: 'h1', to: { spells: [{ name: 'Feuerball', used: false }] } });
+  dm({ type: 'turn', to: 'next' });
+  anna({ type: 'cast', id: 'h1', name: 'Feuerball' });
+  dm({ type: 'away', id: 'h1', on: true });
+  assert.deepEqual([q().turn, on().wishes], ['h2', []]);
+  assert.equal(ben({ type: 'end', id: 'h2' }), true);
+});
+
+test('squares from the DM come on top of the dice, and what did not work comes back whole', (t) => {
+  const { dm, anna, on, fig, dice } = table(t);
+  const two = [
+    { name: 'Heilung', used: true },
+    { name: 'Heilung', used: false },
+  ];
+  dm({ type: 'set', id: 'h1', to: { spells: two } });
+  dm({ type: 'turn', to: 'next' });
+  dm({ type: 'grant', what: 'felder', n: 3 });
+  assert.deepEqual([on().rolled, on().left], [false, 0]);
+  dice(1, 1);
+  anna({ type: 'stride', id: 'h1' });
+  assert.equal(on().left, 7);
+  anna({ type: 'walk', id: 'h1', to: [7, 9] });
+  anna({ type: 'cast', id: 'h1', name: 'Heilung' });
+  assert.deepEqual([on().acts, on().left], [0, 0]);
+  dm({ type: 'wishdone', id: on().wishes[0]!.id, back: true });
+  assert.deepEqual([on().acts, on().left, fig('h1').spells], [1, 5, two]);
+  // answered too late, in the turn of somebody else: the spell comes back, the action does not
+  anna({ type: 'cast', id: 'h1', name: 'Heilung' });
+  dm({ type: 'turn', to: 'h2' });
+  dm({ type: 'wishdone', id: on().wishes[0]!.id, back: true });
+  assert.deepEqual([on().acts, fig('h1').spells], [1, two]);
+});
+
+test('without the order nobody uses up the turn of somebody else', (t) => {
+  const { dm, anna, ben, on, fig } = table(t);
+  dm({ type: 'turn', to: 'next' });
+  dm({ type: 'free', on: true });
+  ben({ type: 'walk', id: 'h2', to: [5, 9] });
+  assert.deepEqual(fig('h2').at, [5, 9]);
+  dm({ type: 'free', on: false });
+  assert.equal(on().walked, false);
+  assert.equal(anna({ type: 'stride', id: 'h1' }), true);
+  assert.equal(on().rolled, true);
+});
+
+test('the DM may call up somebody who sleeps, and counting rounds down gives nobody a new turn', (t) => {
+  const { dm, anna, ben, q, on } = table(t);
+  dm({ type: 'round', by: 1 });
+  assert.deepEqual([q().turn, q().round], ['h1', 1]);
+  anna({ type: 'stride', id: 'h1' });
+  dm({ type: 'set', id: 'h2', to: { states: ['schläft'] } });
+  dm({ type: 'turn', to: 'h2' });
+  assert.deepEqual([q().turn, on().queue], ['h2', ['monster']]);
+  dm({ type: 'round', by: 1 });
+  assert.equal(q().round, 2);
+  anna({ type: 'seek', id: 'h1', what: 'fallen' });
+  dm({ type: 'round', by: -1 });
+  assert.deepEqual([q().round, q().turn, on().acts], [1, 'h1', 0]);
+  assert.equal(typeof ben({ type: 'end', id: 'h2' }), 'string');
+});
+
+test('a monster nobody sees cannot attack, and values beyond the dice still fight', (t) => {
+  const { dm, anna, q, goblin } = table(t);
+  dm({ type: 'turn', to: 'next' });
+  assert.match(String(dm({ type: 'fight', id: goblin, to: 'h1', attack: 2, defend: 2 })), /Deck es auf/);
+  assert.equal(q().blow, null);
+  dm({ type: 'add', side: 'monster', kind: 'Ork', at: [9, 8] });
+  const ork = q().figs.at(-1)!.id;
+  dm({ type: 'set', id: 'h1', to: { attack: 15 } });
+  dm({ type: 'set', id: ork, to: { defend: 14 } });
+  assert.equal(anna({ type: 'fight', id: 'h1', to: ork, attack: 12, defend: 12 }), true);
+  assert.equal(q().rolls.at(-1)!.white!.length, 12);
 });

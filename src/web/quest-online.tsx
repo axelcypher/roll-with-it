@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { goals, doorsAt, onlineOf, seatsOf, stepsOf, targets, trapsAt, wayTo, watchers } from '../shared/quest-online.ts';
 import { SEARCHES, searches } from '../shared/quest-rooms.ts';
-import { type Fig, type QuestView, lastAttack, nameOf, openBlow, roomAt } from '../shared/quest.ts';
+import { type Fig, type QuestView, acts, lastAttack, nameOf, openBlow, roomAt } from '../shared/quest.ts';
 import { outcome, title } from '../shared/quest-dice.ts';
 import { useStored } from './common.ts';
 import { Board } from './quest-board.tsx';
@@ -92,7 +92,7 @@ function Mine({ q, f, act }: { q: QuestView; f: Fig; act: Act }) {
         ))}
       </div>
       {f.gear && <p class="still">{f.gear}</p>}
-      <Abilities f={f} act={act} />
+      <Abilities f={f} act={act} once />
     </section>
   );
 }
@@ -108,13 +108,29 @@ function Turn({ q, f, act, to, clear }: { q: QuestView; f: Fig; act: Act; to: Sq
   const room = !!at && roomAt(q.board, ...at) >= 0;
   const spells = (f.spells ?? []).filter((s) => !s.used);
   const walking = now.left > 0 || now.free;
-  if (!at) return <p class="still">{called(f)} steht noch nicht auf dem Brett. Der DM stellt den Helden auf.</p>;
+  const end = (
+    <div class="ende">
+      <button disabled={now.wishes.length > 0} onClick={() => act({ type: 'end', id: f.id })}>
+        Zug beenden
+      </button>
+    </div>
+  );
+  if (!f.hp || !at)
+    return (
+      <div class="zug">
+        <p class="still">
+          {called(f)} {f.hp ? 'steht noch nicht auf dem Brett. Der DM stellt den Helden auf.' : 'ist gefallen.'}
+        </p>
+        {q.turn === f.id && end}
+      </div>
+    );
   return (
     <div class="zug">
       <h2>Bewegung</h2>
       {!now.rolled && !now.free && !now.walked && (
         <button class="los" onClick={() => act({ type: 'stride', id: f.id })}>
           {f.move ? `Losgehen, ${f.move} Felder` : 'Bewegung würfeln'}
+          {now.extra ? `, dazu ${now.extra > 0 ? now.extra : `${-now.extra} weniger`}` : ''}
         </button>
       )}
       {walking ? (
@@ -173,11 +189,7 @@ function Turn({ q, f, act, to, clear }: { q: QuestView; f: Fig; act: Act; to: Sq
           {now.walked && now.left > 0 && !now.free && <p class="still">Nach der Aktion ist deine Bewegung vorbei.</p>}
         </>
       )}
-      <div class="ende">
-        <button disabled={now.wishes.length > 0} onClick={() => act({ type: 'end', id: f.id })}>
-          Zug beenden
-        </button>
-      </div>
+      {q.turn === f.id && end}
     </div>
   );
 }
@@ -192,11 +204,12 @@ export function Table({ q, up, act, problem }: { q: QuestView; up: boolean; act:
   const blow = openBlow(q);
   const fresh = useFresh(q, 9000);
   const own = q.figs.filter((f) => mine.includes(f.id));
-  const on = own.find((f) => f.id === q.turn) ?? (now.free ? own[0] : undefined);
+  const [chosen, choose] = useState('');
+  const on = now.free ? (own.find((f) => f.id === chosen) ?? own[0]) : own.find((f) => f.id === q.turn);
   const pointing = usePointing(act, (on ?? own[0])?.id);
   const ready = !!on && !now.pause && !blow;
-  const reach = ready && stepsOf(q) ? goals(q, on, stepsOf(q)) : new Map<string, number>();
-  const way = to && ready ? wayTo(q, on, to, stepsOf(q)) : null;
+  const reach = ready && on.hp && stepsOf(q) ? goals(q, on, stepsOf(q)) : new Map<string, number>();
+  const way = to && ready && on.hp ? wayTo(q, on, to, stepsOf(q)) : null;
   // the way somebody thought of is old as soon as anything about the turn changes
   useEffect(() => setTo(null), [q.turn, now.left, now.acts, on?.at?.join()]);
   const tap = (at: Sq) => {
@@ -239,7 +252,7 @@ export function Table({ q, up, act, problem }: { q: QuestView; up: boolean; act:
             marks={{
               go: [...reach.keys()].filter((k) => k !== on?.at?.join()),
               way: way && on?.at ? [on.at, ...way] : [],
-              foes: ready && now.acts ? targets(q, on).map((f) => f.id) : [],
+              foes: ready && on.hp && (now.acts || now.free) ? targets(q, on).map((f) => f.id) : [],
             }}
           />
           <PingText on={pointing.ask} />
@@ -299,12 +312,21 @@ export function Table({ q, up, act, problem }: { q: QuestView; up: boolean; act:
         )}
         {now.wishes.map((w) => (
           <p key={w.id} class="offen">
-            {called(q.figs.find((f) => f.id === w.hero)!)} {w.text}. Der DM entscheidet.
+            {wholeName(q, w.hero)} {w.text}. Der DM entscheidet.
           </p>
         ))}
         {ready ? (
           <>
             <p class="jetzt">{now.free ? `Die Zugregeln gelten gerade nicht. Du spielst ${called(on)}.` : `Du bist dran: ${called(on)}`}</p>
+            {now.free && own.length > 1 && (
+              <div class="wahl">
+                {own.map((f) => (
+                  <button key={f.id} aria-pressed={f === on} onClick={() => (setTo(null), choose(f.id))}>
+                    {called(f)}
+                  </button>
+                ))}
+              </div>
+            )}
             <Turn q={q} f={on} act={act} to={to} clear={() => setTo(null)} />
           </>
         ) : (
@@ -437,7 +459,7 @@ export function Waits({ q, act, look }: { q: QuestView; act: Act; look: (at: Sq)
           Ansehen
         </button>
       )}
-      {(wish.act || wish.spell) && (
+      {(wish.act || wish.spell !== undefined) && (
         <button class="link" onClick={() => act({ type: 'wishdone', id: wish.id, back: true })}>
           Geht nicht
         </button>
@@ -453,7 +475,8 @@ export const leftOf = (q: QuestView) => {
   const now = onlineOf(q);
   if (now.pause) return 'Pause';
   if (now.free) return 'Zugregeln aus';
-  const steps = now.rolled ? `${now.left} Felder` : now.walked ? 'Bewegung vorbei' : 'noch nicht gewürfelt';
+  const extra = now.extra ? ` (dazu ${now.extra > 0 ? now.extra : `${-now.extra} weniger`})` : '';
+  const steps = now.rolled ? `${now.left} Felder` : now.walked ? 'Bewegung vorbei' : `noch nicht gewürfelt${extra}`;
   return `${steps}, ${now.acts === 1 ? 'eine Aktion' : now.acts ? `${now.acts} Aktionen` : 'keine Aktion mehr'}`;
 };
 /** The order of this round and everything the DM may change about the turns. */
@@ -519,7 +542,7 @@ export function Turns({ q, act }: { q: QuestView; act: Act }) {
       <h2>Noch einen Zug</h2>
       <div class="wahl">
         {heroes
-          .filter((f) => f.hp && q.turn && !queue.includes(f.id))
+          .filter((f) => acts(f) && q.turn && !queue.includes(f.id))
           .map((f) => (
             <button key={f.id} class="link" onClick={() => act({ type: 'grant', what: 'zug', id: f.id })}>
               {called(f)}

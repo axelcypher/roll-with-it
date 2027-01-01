@@ -35,6 +35,7 @@ import {
   watchers,
 } from '../shared/quest-online.ts';
 import { SEARCHES, hiddenAt, roomText } from '../shared/quest-rooms.ts';
+import { MAX_DICE } from '../shared/quest-dice.ts';
 import type { Db } from './db.ts';
 import { type Actor, QuestBoard } from './quest.ts';
 
@@ -89,6 +90,8 @@ export class OnlineBoard extends QuestBoard {
     return {
       ...view,
       online: onlineOf(this.q),
+      // what the monsters are about to do is for the DM
+      plan: a.dm ? view.plan : null,
       dms: super.hasDm,
       // what is done is done; only the DM goes back
       undo: a.dm ? view.undo : null,
@@ -110,14 +113,18 @@ export class OnlineBoard extends QuestBoard {
       const on = advance({
         ...to,
         turn: q.turn,
-        online: { ...rest, queue: rest.queue.filter((id) => to.figs.some((f) => f.id === id) || id === 'monster') },
+        online: {
+          ...rest,
+          queue: rest.queue.filter((id) => to.figs.some((f) => f.id === id) || id === 'monster'),
+          wishes: rest.wishes.filter((w) => to.figs.some((f) => f.id === w.hero)),
+        },
       });
       to = { ...to, ...on };
     } else {
       to.online = settled(q, to);
-      // whoever is next may have fallen in this very step
+      // whoever is next may have fallen in this very step; somebody asleep is on only because the DM said so
       const on = to.figs.find((f) => f.id === to.turn);
-      if (on && to.turn !== q.turn && !acts(on)) to = { ...to, ...advance(to) };
+      if (on && to.turn !== q.turn && !on.hp) to = { ...to, ...advance(to) };
     }
     const more = this.cost;
     this.cost = null;
@@ -153,16 +160,7 @@ export class OnlineBoard extends QuestBoard {
     if (op?.type === 'seat')
       return (
         typeof op.id === 'string' &&
-        this.seat(
-          a,
-          op.id,
-          op.on === true,
-          String(op.name ?? '')
-            .replace(/\s+/g, ' ')
-            .trim()
-            .slice(0, 20)
-            .trim(),
-        )
+        this.seat(a, op.id, op.on === true, (typeof op.name === 'string' ? op.name : '').replace(/\s+/g, ' ').trim().slice(0, 20).trim())
       );
     return a.dm ? this.lead(op, a) : this.play(op, a);
   }
@@ -179,6 +177,16 @@ export class OnlineBoard extends QuestBoard {
         if (op.to !== 'next') return super.apply(op, a);
         this.next(a);
         return true;
+      case 'round':
+        if (q.turn || op.by !== 1) return super.apply(op, a);
+        this.next(a); // nobody has begun, so this is still the first round
+        return true;
+      case 'fight': {
+        const foe = q.figs.find((f) => f.id === op.to);
+        if (foe?.side === 'held' && q.figs.some((f) => f.id === op.id && f.hid))
+          return 'Die Spieler sehen dieses Monster noch nicht. Deck es auf, dann kann es angreifen.';
+        return super.apply(op, a);
+      }
       case 'suggest':
         this.step(a, 'Vorschlag für die Monster', { plan: this.plan('einfache Regeln', planMoves(pub(q), []).moves) });
         return true;
@@ -191,17 +199,15 @@ export class OnlineBoard extends QuestBoard {
         return set(said[op.on ? 0 : 1]!, { [op.type]: op.on });
       }
       case 'order': {
-        const all = everybody(q.figs);
+        const all = everybody(q);
         if (!Array.isArray(op.queue) || op.queue.length > all.length || new Set(op.queue).size !== op.queue.length) return false;
         if (!op.queue.every((id) => all.includes(id)) || !q.turn) return false;
         const said = `Reihenfolge: ${op.queue.map((id) => this.name(id)).join(', ') || 'niemand mehr in dieser Runde'}`;
         if (op.always !== true) return set(said, { queue: op.queue });
-        // the heroes of the list change places among themselves, everybody else stays where they are
-        const line = op.queue.flatMap((id) => q.figs.filter((f) => f.id === id));
-        const figs = q.figs.map((f) => (line.includes(f) ? line[q.figs.filter((o) => line.includes(o)).indexOf(f)]! : f));
-        this.db.addStep(a.who, a.name, `${said}, auch in den nächsten Runden`, '[]');
-        this.save({ figs, online: { ...now, queue: op.queue } });
-        return true;
+        // those of the list change places among themselves, everybody else stays where they are
+        const line = [...op.queue];
+        const order = all.map((id) => (op.queue.includes(id) ? line.shift()! : id));
+        return set(`${said}, auch in den nächsten Runden`, { queue: op.queue, order });
       }
       case 'grant': {
         if (op.what === 'zug') {
@@ -215,8 +221,13 @@ export class OnlineBoard extends QuestBoard {
         if (op.what === 'aktion')
           return set(`${on.name}: ${n > 0 ? 'eine Aktion mehr' : 'eine Aktion weniger'}`, { acts: Math.max(0, Math.min(9, now.acts + n)) });
         if (op.what !== 'felder') return false;
+        if (!now.rolled && !now.walked) {
+          const extra = Math.max(-12, Math.min(MAX_LEFT, (now.extra ?? 0) + n));
+          const how = extra < 0 ? `${-extra} weniger` : `${extra} mehr`;
+          return set(`${on.name}: ${how} als gewürfelt`, { extra: extra || undefined });
+        }
         const left = Math.max(0, Math.min(MAX_LEFT, now.left + n));
-        return set(`${on.name}: ${left} Felder übrig`, { left, rolled: true });
+        return set(`${on.name}: ${left} Felder übrig`, { left });
       }
       case 'wishdone': {
         const wish = now.wishes.find((w) => w.id === op.id);
@@ -224,10 +235,10 @@ export class OnlineBoard extends QuestBoard {
         const wishes = now.wishes.filter((w) => w !== wish);
         const back = op.back === true;
         const what = `${this.name(wish.hero)} ${wish.text}: ${back ? 'geht nicht' : 'erledigt'}`;
-        const spells = (f: Fig) => f.spells?.map((s) => (s.name === wish.spell ? { ...s, used: false } : s));
+        const spells = (f: Fig) => f.spells?.map((s, i) => (i === wish.spell ? { ...s, used: false } : s));
         this.step(a, what, {
-          online: { ...now, wishes, ...(back && wish.act && q.turn === wish.hero ? { acts: now.acts + 1 } : {}) },
-          ...(back && wish.spell ? { figs: q.figs.map((f) => (f.id === wish.hero ? { ...f, spells: spells(f) } : f)) } : {}),
+          online: { ...now, wishes, ...(back && wish.act ? { acts: now.acts + 1, left: now.left + (wish.left ?? 0) } : {}) },
+          ...(back && wish.spell !== undefined ? { figs: q.figs.map((f) => (f.id === wish.hero ? { ...f, spells: spells(f) } : f)) } : {}),
         });
         return true;
       }
@@ -269,7 +280,7 @@ export class OnlineBoard extends QuestBoard {
       return q.turn
         ? `Gerade ist ${q.turn === 'monster' ? 'der DM mit den Monstern' : this.name(q.turn)} am Zug.`
         : 'Das Spiel hat noch nicht begonnen.';
-    if (openBlow(q)) return `Erst wehrt ${openBlow(q)!.name} ab.`;
+    if (openBlow(q)) return openBlow(pub(q)) ? `Erst wehrt ${openBlow(q)!.name} ab.` : 'Gleich geht es weiter, der DM ist noch dran.';
     if (op.type === 'end') {
       if (now.wishes.length) return 'Erst entscheidet der DM, was offen ist.';
       this.next(a);
@@ -278,12 +289,13 @@ export class OnlineBoard extends QuestBoard {
     if (op.type === 'stride') {
       if (now.rolled) return true;
       if (now.walked || now.free) return 'Deine Bewegung ist vorbei.';
+      const more = now.extra ?? 0;
       // somebody hired has a fixed number of squares
-      if (hero.move) return this.online(a, `${hero.name} hat ${hero.move} Felder`, { rolled: true, left: hero.move });
+      if (hero.move) return this.online(a, `${hero.name} hat ${hero.move} Felder`, { rolled: true, left: Math.max(0, hero.move + more) });
       const dice = [this.die() + 1, this.die() + 1];
       this.step(a, `${hero.name} würfelt ${dice[0]! + dice[1]!} Felder`, {
         rolls: this.rolled(a, { who: hero.name, red: dice }),
-        online: { ...now, rolled: true, dice, left: dice[0]! + dice[1]! },
+        online: { ...now, rolled: true, dice, left: Math.max(0, dice[0]! + dice[1]! + more) },
       });
       return true;
     }
@@ -296,13 +308,21 @@ export class OnlineBoard extends QuestBoard {
 
     // from here on it takes the action
     if (now.acts < 1 && !now.free) return 'Deine Aktion ist schon verbraucht.';
+    const took: Partial<Wish> = now.free ? {} : { act: true, ...(now.walked && now.left ? { left: now.left } : {}) };
     const spent: Partial<Online> = now.free ? {} : { acts: now.acts - 1, ...(now.walked ? { left: 0 } : {}) };
     if (op.type === 'fight') {
       const foe = targets(view, hero).find((m) => m.id === op.to);
       if (!foe) return 'Dieses Monster erreichst du von hier nicht.';
       this.cost = spent;
       const done = super.apply(
-        { type: 'fight', id: hero.id, to: foe.id, attack: Math.max(1, hero.attack), defend: foe.defend, after: op.after },
+        {
+          type: 'fight',
+          id: hero.id,
+          to: foe.id,
+          attack: Math.max(1, Math.min(MAX_DICE, hero.attack)),
+          defend: Math.min(MAX_DICE, foe.defend),
+          after: op.after,
+        },
         a,
       );
       this.cost = null;
@@ -317,7 +337,7 @@ export class OnlineBoard extends QuestBoard {
         if (!room) return 'Schätze sucht ihr nur in Räumen.';
         return this.online(a, `${hero.name} sucht nach Schätzen`, {
           ...spent,
-          wishes: this.wish(hero, 'sucht nach Schätzen', { act: true }),
+          wishes: this.wish(hero, 'sucht nach Schätzen', took),
         });
       }
       const ids = new Set(
@@ -342,7 +362,7 @@ export class OnlineBoard extends QuestBoard {
       const spells = hero.spells!.map((s) => (s === spell ? { ...s, used: true } : s));
       this.step(a, `${hero.name} zaubert: ${spell.name}`, {
         figs: q.figs.map((f) => (f === hero ? { ...f, spells } : f)),
-        online: { ...now, ...spent, wishes: this.wish(hero, `zaubert: ${spell.name}`, { act: true, spell: spell.name }) },
+        online: { ...now, ...spent, wishes: this.wish(hero, `zaubert: ${spell.name}`, { ...took, spell: hero.spells!.indexOf(spell) }) },
       });
       return true;
     }
@@ -350,7 +370,7 @@ export class OnlineBoard extends QuestBoard {
       const trap = trapsAt(view, hero).find((i) => i.id === op.trap);
       if (!trap) return 'Hier ist keine Falle, die du erreichst.';
       const text = `will die Falle auf ${nameOf(trap.at)} entschärfen`;
-      return this.online(a, `${hero.name} ${text}`, { ...spent, wishes: this.wish(hero, text, { act: true, at: trap.at }) });
+      return this.online(a, `${hero.name} ${text}`, { ...spent, wishes: this.wish(hero, text, { ...took, at: trap.at }) });
     }
     return false;
   }
@@ -394,7 +414,8 @@ export class OnlineBoard extends QuestBoard {
       const before = open(next);
       const dark = sight(q.board, s).filter((o) => !isOpen(next, o));
       if (dark.length) next = uncover(next, dark, true);
-      const trap = next.items.find((i) => i.kind === 'falle' && i.hid && !i.used && squares(i).some((o) => o.join() === s.join()));
+      // somebody already stands there and nothing happened
+      const trap = free && next.items.find((i) => i.kind === 'falle' && i.hid && !i.used && squares(i).some((o) => o.join() === s.join()));
       if (trap) {
         gauges = this.counted(trap, 1);
         next = { ...next, items: next.items.map((i) => (i === trap ? { ...i, used: true, hid: undefined } : i)) };
@@ -410,8 +431,8 @@ export class OnlineBoard extends QuestBoard {
       ...{ figs: moved.figs, items: moved.items, open: moved.open, gauges },
       online: {
         ...now,
-        walked: now.walked || steps > 0,
-        left: trapped ? 0 : now.free ? now.left : now.left - steps,
+        // without the order nobody uses up the turn of somebody else
+        ...(now.free ? {} : { walked: now.walked || steps > 0, left: trapped ? 0 : now.left - steps }),
         wishes: why ? this.wish({ ...hero, at }, why) : now.wishes,
       },
       ...(trapped ? { scene: this.scene({ title: 'Eine Falle!', text: `${hero.name} ${why}.`, look: 'beben', hero: hero.id }) } : {}),
